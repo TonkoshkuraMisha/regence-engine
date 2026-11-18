@@ -149,14 +149,14 @@ and only then tick `[x]` with verification evidence.
 
 ---
 
-## Milestone 6 — E2E benchmarks, stress testing and release packaging (all but CI ✅)
+## Milestone 6 — E2E benchmarks, stress testing and release packaging ✅
 
 - [x] Concurrent async stress test: 8 `EngineClient` processes × 50 mixed commands (search, infinite + stop, MultiPV, `analyze_move`, `eval_json`, perft, SEE, `set_personality`, `ucinewgame`), plus 8 tasks × 25 commands sharing **one** client (exercises the `asyncio.Lock`): no deadlocks, no timeouts, every reply validated
 - [x] Long-running soak: **10,000 searches** of mixed commands on one engine (Hash 1 MB so the table is fully touched during warm-up), RSS sampled every 500 searches with `psutil`: worst sample after warm-up **+0.19 %** over the warm-up baseline (22.64 → 22.69 MiB; limit +5 %)
 - [x] `bench [depth N]` command (ARCHITECTURE §6.2): 8 fixed positions, neutral personality, fresh 16 MB hash per position, so the result is independent of earlier commands and of `Hash`; an interrupted bench answers `error` instead of a partial signature; `EngineClient.bench()` + `BenchResult`
 - [x] `README.md`: build, SDK install, quick starts for the coach and a bot (both executed, real output pasted), protocol summary, development commands, licences; `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md` (chess-library MIT notice, GCC runtime exception)
 - [x] `uv build` wheel + sdist with `License-Expression: MIT` and both licence files; the wheel was installed into a fresh isolated venv and used (presets load, engine found through `REGENCE_ENGINE_PATH`)
-- [ ] CI green on GitHub for Windows + Linux — **pending: no git remote**. The workflow was improved and its new steps were run locally: static-linking check (passes; a planted `libstdc++-6.dll` import fails it), smoke/perft/bench step. `mypy --platform linux` and `--platform darwin` are clean (this found and fixed a Linux-only type error in three test files). The Linux build itself has not been run: WSL Ubuntu here has no compiler toolchain.
+- [x] CI green on GitHub for Windows + Linux: run 44319190191 (commit 8f3e416), both jobs green, **432 passed** on each. The Linux bench signature is **1,221,316 nodes** with identical per-position counts, the same as on Windows: search and evaluation are deterministic across OS and compiler. The first run (44317910244) failed on Linux: the local `quoted()` helper clashed with `std::quoted` via argument-dependent lookup (`<iomanip>` is reachable transitively in libstdc++ on Linux). It was reproduced locally with `-include iomanip` and fixed by renaming it to `json_string()`.
 
 **DoD status (verified 2026-11-18, except CI):**
 - **Bench signature:** `bench` (depth 10) = **1,221,316 nodes**, per position `[194110, 482337, 44557, 71238, 114330, 68219, 203323, 43202]`, identical across runs, processes, `Hash` sizes and prior personalities. Throughput on this laptop: 1.18–1.73 M nps (705–1034 ms) over 4 runs; compare node counts, not nps.
