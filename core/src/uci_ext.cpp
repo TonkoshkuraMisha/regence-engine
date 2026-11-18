@@ -66,7 +66,7 @@ std::string json_escape(const std::string& s) {
     return out;
 }
 
-std::string quoted(const std::string& s) { return "\"" + json_escape(s) + "\""; }
+std::string json_string(const std::string& s) { return "\"" + json_escape(s) + "\""; }
 
 std::string fmt_double(double v) {
     char buf[32];
@@ -199,7 +199,7 @@ void UciEngine::emit(const std::string& line) {
 }
 
 void UciEngine::emit_error(const std::string& command, const std::string& message) {
-    emit("error {\"command\":" + quoted(command) + ",\"message\":" + quoted(message) + "}");
+    emit("error {\"command\":" + json_string(command) + ",\"message\":" + json_string(message) + "}");
 }
 
 void UciEngine::wait_search() {
@@ -574,8 +574,8 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
 }
 
 std::string UciEngine::line_json(const Board& root, const RootLine& line, bool with_traces) const {
-    std::string s = "{\"move\":" + quoted(uci::moveToUci(line.move)) + ",\"san\":" +
-                    quoted(uci::moveToSan(root, line.move)) + "," + score_json(line.score) +
+    std::string s = "{\"move\":" + json_string(uci::moveToUci(line.move)) + ",\"san\":" +
+                    json_string(uci::moveToSan(root, line.move)) + "," + score_json(line.score) +
                     ",\"normalized_cp\":" + std::to_string(normalized_cp(line.score)) +
                     ",\"depth\":" + std::to_string(line.depth) + ",\"pv\":[";
     Board b = root;
@@ -585,8 +585,8 @@ std::string UciEngine::line_json(const Board& root, const RootLine& line, bool w
             s += ',';
             san += ',';
         }
-        s += quoted(uci::moveToUci(line.pv[i]));
-        san += quoted(uci::moveToSan(b, line.pv[i]));
+        s += json_string(uci::moveToUci(line.pv[i]));
+        san += json_string(uci::moveToSan(b, line.pv[i]));
         b.makeMove(line.pv[i]);
     }
     s += "],\"pv_san\":[" + san + "]";
@@ -639,9 +639,9 @@ void UciEngine::cmd_analyse(const std::vector<std::string>& t) {
         const SearchResult res = searcher_.search(root, lim);
         double complexity = 0.0;
         const std::string cx = complexity_json(root, res, complexity);
-        std::string s = "analysis {\"fen\":" + quoted(root.getFen()) + ",\"side_to_move\":\"" +
+        std::string s = "analysis {\"fen\":" + json_string(root.getFen()) + ",\"side_to_move\":\"" +
                         (root.sideToMove() == Color::WHITE ? "white" : "black") +
-                        "\",\"personality\":" + quoted(personality_.name) + ",\"depth\":" + std::to_string(res.depth) +
+                        "\",\"personality\":" + json_string(personality_.name) + ",\"depth\":" + std::to_string(res.depth) +
                         ",\"seldepth\":" + std::to_string(res.seldepth) + ",\"nodes\":" + std::to_string(res.nodes) +
                         ",\"time_ms\":" + std::to_string(res.time_ms) + ",\"complexity\":" + cx +
                         ",\"root_trace\":" + Evaluator::trace(root).to_json(root.getFen()) + ",\"candidates\":[";
@@ -704,7 +704,7 @@ void UciEngine::cmd_explain(const std::vector<std::string>& t) {
 
         const int delta = std::max(0, normalized_cp(best.score) - normalized_cp(user_line.score));
         const std::string s =
-            "explain {\"fen\":" + quoted(root.getFen()) + ",\"side_to_move\":\"" +
+            "explain {\"fen\":" + json_string(root.getFen()) + ",\"side_to_move\":\"" +
             (root.sideToMove() == Color::WHITE ? "white" : "black") + "\",\"depth\":" + std::to_string(best_res.depth) +
             ",\"legal_moves\":" + std::to_string(legal_count) + ",\"is_best\":" + (best.move == user ? "true" : "false") +
             ",\"delta_cp\":" + std::to_string(delta) + ",\"root_trace\":" + Evaluator::trace(root).to_json(root.getFen()) +
@@ -820,15 +820,15 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
                             ",\"terms\":{";
         for (int term = 0; term < TERM_NB; ++term) {
             if (term) delta += ',';
-            delta += quoted(TERM_NAMES[term]) + ":" + std::to_string(sigma * (played_tr.cp[term] - best_tr.cp[term]));
+            delta += json_string(TERM_NAMES[term]) + ":" + std::to_string(sigma * (played_tr.cp[term] - best_tr.cp[term]));
         }
         delta += "}}";
 
         double complexity = 0.0;
         const std::string cx = complexity_json(root, res, complexity);
         const int delta_cp = std::max(0, normalized_cp(best.score) - normalized_cp(played_line.score));
-        std::string s = "analyze_move {\"fen\":" + quoted(root.getFen()) + ",\"side_to_move\":\"" +
-                        (white ? "white" : "black") + "\",\"move\":" + quoted(uci::moveToUci(played)) +
+        std::string s = "analyze_move {\"fen\":" + json_string(root.getFen()) + ",\"side_to_move\":\"" +
+                        (white ? "white" : "black") + "\",\"move\":" + json_string(uci::moveToUci(played)) +
                         ",\"depth\":" + std::to_string(res.depth) + ",\"multipv\":" + std::to_string(res.lines.size()) +
                         ",\"legal_moves\":" + std::to_string(legal_count) + ",\"nodes\":" + std::to_string(nodes) +
                         ",\"time_ms\":" + std::to_string(time_ms) + ",\"is_best\":" + (is_best ? "true" : "false") +
@@ -847,10 +847,10 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
 
 std::string UciEngine::personality_json() const {
     const Personality& p = personality_;
-    std::string s = "{\"name\":" + quoted(p.name) + ",\"weights\":{";
+    std::string s = "{\"name\":" + json_string(p.name) + ",\"weights\":{";
     for (int term = 0; term < TERM_NB; ++term) {
         if (term) s += ',';
-        s += quoted(TERM_NAMES[term]) + ":" + std::to_string(p.weights[term]);
+        s += json_string(TERM_NAMES[term]) + ":" + std::to_string(p.weights[term]);
     }
     s += "},\"ks_own\":" + std::to_string(p.caution) + ",\"ks_enemy\":" + std::to_string(p.aggression) +
          ",\"contempt\":" + std::to_string(p.contempt) + ",\"bot\":{\"enabled\":" + (p.bot_mode ? "true" : "false") +
@@ -1033,7 +1033,7 @@ void UciEngine::cmd_see(const std::vector<std::string>& t) {
         emit_error("see", "illegal move: " + t[1]);
         return;
     }
-    emit("see {\"move\":" + quoted(t[1]) + ",\"value\":" + std::to_string(Searcher::see(board_, m)) + "}");
+    emit("see {\"move\":" + json_string(t[1]) + ",\"value\":" + std::to_string(Searcher::see(board_, m)) + "}");
 }
 
 void UciEngine::cmd_bench(const std::vector<std::string>& t) {
@@ -1115,7 +1115,7 @@ void UciEngine::cmd_perft(const std::vector<std::string>& t, bool divide) {
             b.unmakeMove(m);
             total += n;
             if (!moves_json.empty()) moves_json += ',';
-            moves_json += quoted(uci::moveToUci(m)) + ":" + std::to_string(n);
+            moves_json += json_string(uci::moveToUci(m)) + ":" + std::to_string(n);
         }
     } else {
         total = perft(b, static_cast<int>(depth));
