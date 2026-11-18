@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+import regence_sdk
 from regence_sdk import EngineClient, EngineCommandError, EngineError
 from regence_sdk.engine_client import NO_WINDOW_FLAGS
 
@@ -123,7 +124,7 @@ def test_uci_handshake_raw(engine_path: Path) -> None:
     proc = _run_raw(engine_path, "uci\nquit\n")
     lines = proc.stdout.splitlines()
     assert proc.returncode == 0
-    assert lines[0] == "id name Regence 0.1.0"
+    assert lines[0] == f"id name Regence {regence_sdk.__version__}"
     assert lines[1].startswith("id author ")
     assert lines[-1] == "uciok"
     options = [ln for ln in lines if ln.startswith("option name ")]
