@@ -1,0 +1,132 @@
+#pragma once
+// Principal Variation Search with quiescence, SEE, MVV-LVA, killer/history
+// heuristics, null-move pruning, LMR, a transposition table and MultiPV.
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+#include <chess.hpp>
+
+#include "personality.hpp"
+#include "tt.hpp"
+
+namespace regence {
+
+inline constexpr int MAX_PLY = 128;
+inline constexpr int INF_SCORE = 32000;
+inline constexpr int MATE_SCORE = 31000;
+inline constexpr int MATE_BOUND = MATE_SCORE - MAX_PLY;
+
+[[nodiscard]] inline bool is_mate_score(int s) { return s >= MATE_BOUND || s <= -MATE_BOUND; }
+// Moves (not plies) to mate; positive when the side to move mates.
+[[nodiscard]] inline int mate_in_moves(int s) {
+    return s > 0 ? (MATE_SCORE - s + 1) / 2 : -(MATE_SCORE + s) / 2;
+}
+
+struct SearchLimits {
+    int depth = 0;               // 0 == unlimited (bounded by MAX_DEPTH)
+    std::int64_t movetime = 0;   // ms
+    std::uint64_t nodes = 0;     // 0 == unlimited
+    std::int64_t wtime = -1, btime = -1, winc = 0, binc = 0;
+    int movestogo = 0;
+    bool infinite = false;
+    int multipv = 1;
+    std::vector<chess::Move> searchmoves;  // empty == all legal moves
+};
+
+struct RootLine {
+    chess::Move move{};
+    int score = 0;  // side-to-move POV
+    int depth = 0;
+    int seldepth = 0;
+    std::vector<chess::Move> pv;
+};
+
+struct SearchResult {
+    std::vector<RootLine> lines;  // ordered best first
+    std::uint64_t nodes = 0;
+    std::int64_t time_ms = 0;
+    int depth = 0;
+    int seldepth = 0;
+    int hashfull = 0;
+    int aspiration_researches = 0;  // windows widened after a fail-low/high
+};
+
+// Called after each completed iteration with the current MultiPV lines.
+using InfoCallback = std::function<void(const SearchResult&)>;
+
+class Searcher {
+   public:
+    static constexpr int MAX_DEPTH = 64;
+    static constexpr int ASPIRATION_DELTA = 25;
+    static constexpr int ASPIRATION_MIN_DEPTH = 5;
+    static constexpr int ASPIRATION_MAX_FAILS = 3;
+
+    Searcher();
+
+    void set_hash(std::size_t mb) { tt_.resize(mb); }
+    void clear();
+    void set_personality(const Personality& p) {
+        personality_ = p;
+        tt_dirty_ = true;  // cached scores depend on the evaluation weights
+    }
+    [[nodiscard]] const Personality& personality() const { return personality_; }
+
+    SearchResult search(const chess::Board& board, const SearchLimits& limits, const InfoCallback& on_info = {});
+
+    // Principal variation of a full-window quiescence search from `board`
+    // (captures, promotions, check evasions) with the current personality:
+    // the moves that lead to a quiet leaf. Empty when `board` is already quiet.
+    std::vector<chess::Move> quiescence_line(const chess::Board& board);
+
+    // Stop handling is owned by the caller: reset before launching a search so
+    // that a `stop` arriving at any point after launch is never lost.
+    void request_stop() { stop_.store(true, std::memory_order_relaxed); }
+    void reset_stop() { stop_.store(false, std::memory_order_relaxed); }
+
+    // Static exchange evaluation of `move` (centipawns gained by the mover).
+    static int see(const chess::Board& board, chess::Move move);
+
+   private:
+    int negamax(int alpha, int beta, int depth, int ply, bool null_allowed);
+    int qsearch(int alpha, int beta, int ply);
+    void search_root(int depth, int alpha, int beta, const std::vector<chess::Move>& excluded, RootLine& out);
+
+    int evaluate();
+    int draw_score() const;
+    void score_moves(const chess::Movelist& moves, int* scores, chess::Move tt_move, int ply) const;
+    static chess::Move pick_next(chess::Movelist& moves, int* scores, int start);
+    void update_pv(int ply, chess::Move m);
+    void check_time();
+    [[nodiscard]] std::int64_t elapsed_ms() const;
+    [[nodiscard]] bool is_capture(chess::Move m) const;
+
+    chess::Board board_;
+    TranspositionTable tt_;
+    Personality personality_;
+    chess::Color root_color_ = chess::Color::WHITE;
+    chess::Color tt_color_ = chess::Color::WHITE;
+    bool tt_dirty_ = false;
+
+    std::atomic<bool> stop_{false};
+    bool can_stop_ = false;
+    std::chrono::steady_clock::time_point start_;
+    std::int64_t soft_ms_ = 0, hard_ms_ = 0;
+    std::uint64_t node_limit_ = 0;
+    std::uint64_t nodes_ = 0;
+    int seldepth_ = 0;
+    int aspiration_researches_ = 0;
+
+    std::vector<chess::Move> root_moves_;
+    std::vector<int> root_scores_;  // last known score per root move (ordering)
+    chess::Move killers_[MAX_PLY + 4][2]{};
+    int history_[2][64][64]{};
+    chess::Move pv_[MAX_PLY + 4][MAX_PLY + 4]{};
+    int pv_len_[MAX_PLY + 4]{};
+    int lmr_[MAX_DEPTH + 1][64]{};
+};
+
+}  // namespace regence
