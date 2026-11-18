@@ -118,7 +118,8 @@ jobs:
       - name: Runtime dependency check (C++ runtime embedded, glibc <= 2.28)
         run: |
           objdump -p build/bin/regence_engine | grep NEEDED | tee needed.txt
-          if grep -vE 'NEEDED +(libc\.so\.6|libm\.so\.6|ld-linux-x86-64\.so\.2)$' needed.txt; then
+          # Only glibc itself (before 2.34 it is split into libpthread/libdl/librt); no libstdc++/libgcc_s.
+          if grep -vE 'NEEDED +(lib(c|m|pthread|dl|rt)\.so\.[0-9]+|ld-linux-x86-64\.so\.2)$' needed.txt; then
             echo "unexpected shared library dependency" >&2
             exit 1
           fi
