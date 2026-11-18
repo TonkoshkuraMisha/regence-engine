@@ -1,0 +1,23 @@
+{
+  "name": "capablanca_clarity",
+  "display_name": "Капабланка — ясность",
+  "description": "Простые и ясные решения: гармоничная расстановка фигур, здоровая структура и точная игра в эндшпиле.",
+  "weights": {
+    "material": 100,
+    "psqt": 110,
+    "pawn_structure": 120,
+    "mobility": 110,
+    "king_safety": 100,
+    "threats": 90,
+    "space_and_outposts": 100,
+    "tempo": 100
+  },
+  "aggression": 100,
+  "caution": 110,
+  "contempt": 0,
+  "target_elo": 2700,
+  "base_temperature": 6.0,
+  "multipv": 6,
+  "depth": 8,
+  "time_model": {"base_seconds": 4.0, "complexity_factor": 1.2, "variance": 0.25, "min_seconds": 0.3}
+}

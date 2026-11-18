@@ -1,0 +1,23 @@
+{
+  "name": "tal_attacker",
+  "display_name": "Таль — атакующий",
+  "description": "Жертвует материалом ради инициативы и атаки на короля; ценит активность фигур и угрозы выше пешечной структуры.",
+  "weights": {
+    "material": 85,
+    "psqt": 100,
+    "pawn_structure": 70,
+    "mobility": 140,
+    "king_safety": 100,
+    "threats": 150,
+    "space_and_outposts": 110,
+    "tempo": 120
+  },
+  "aggression": 220,
+  "caution": 60,
+  "contempt": 25,
+  "target_elo": 2600,
+  "base_temperature": 18.0,
+  "multipv": 6,
+  "depth": 8,
+  "time_model": {"base_seconds": 5.0, "complexity_factor": 2.0, "variance": 0.4, "min_seconds": 0.3}
+}

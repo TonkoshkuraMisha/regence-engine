@@ -1,0 +1,23 @@
+{
+  "name": "petrosian_iron",
+  "display_name": "Петросян — железная защита",
+  "description": "Прежде всего безопасность короля и прочная пешечная структура; предупреждает контригру и не идёт на риск.",
+  "weights": {
+    "material": 110,
+    "psqt": 100,
+    "pawn_structure": 140,
+    "mobility": 90,
+    "king_safety": 100,
+    "threats": 80,
+    "space_and_outposts": 110,
+    "tempo": 90
+  },
+  "aggression": 60,
+  "caution": 220,
+  "contempt": -10,
+  "target_elo": 2600,
+  "base_temperature": 8.0,
+  "multipv": 6,
+  "depth": 8,
+  "time_model": {"base_seconds": 7.0, "complexity_factor": 1.4, "variance": 0.3, "min_seconds": 0.4}
+}

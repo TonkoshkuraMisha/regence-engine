@@ -1,0 +1,23 @@
+{
+  "name": "club_1400",
+  "display_name": "Клубный игрок 1400",
+  "description": "Типичный любитель: в простых позициях играет разумно, в острых часто ошибается и иногда зевает фигуры.",
+  "weights": {
+    "material": 100,
+    "psqt": 100,
+    "pawn_structure": 80,
+    "mobility": 90,
+    "king_safety": 100,
+    "threats": 100,
+    "space_and_outposts": 80,
+    "tempo": 100
+  },
+  "aggression": 110,
+  "caution": 90,
+  "contempt": 0,
+  "target_elo": 1400,
+  "base_temperature": 12.0,
+  "multipv": 8,
+  "depth": 6,
+  "time_model": {"base_seconds": 8.0, "complexity_factor": 1.0, "variance": 0.5, "min_seconds": 1.0}
+}

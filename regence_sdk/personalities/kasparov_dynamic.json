@@ -1,0 +1,23 @@
+{
+  "name": "kasparov_dynamic",
+  "display_name": "Каспаров — динамика",
+  "description": "Динамичная игра на инициативу: активные фигуры, пространство и темп, давление на короля при надёжной защите своего.",
+  "weights": {
+    "material": 100,
+    "psqt": 100,
+    "pawn_structure": 90,
+    "mobility": 150,
+    "king_safety": 100,
+    "threats": 130,
+    "space_and_outposts": 130,
+    "tempo": 130
+  },
+  "aggression": 160,
+  "caution": 90,
+  "contempt": 20,
+  "target_elo": 2800,
+  "base_temperature": 10.0,
+  "multipv": 6,
+  "depth": 9,
+  "time_model": {"base_seconds": 6.0, "complexity_factor": 1.8, "variance": 0.35, "min_seconds": 0.3}
+}
