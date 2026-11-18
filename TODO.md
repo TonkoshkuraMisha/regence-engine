@@ -166,3 +166,75 @@ and only then tick `[x]` with verification evidence.
 - `uv run pytest` → **432 passed** (12 stress/bench + 420 earlier) in about 53 s. Clean rebuild 0 warnings; static linking verified (only `KERNEL32.dll` and `api-ms-win-crt-*`); ruff, ruff format and mypy strict clean.
 
 **DoD:** stress and soak tests pass; README complete; CI green on both platforms.
+
+---
+
+## Milestone 7 — Strength measurement and SPRT testing infrastructure
+
+Nothing below M7 can be judged without it: until now, search changes were compared by node counts, which say nothing about playing strength.
+
+- [ ] Game-play harness: pinned `fastchess` (or `cutechess-cli`) version, a fixed opening book (e.g. UHO / 8-move balanced EPD, licence checked) and scripts in `tools/` that run a match between two engine builds and report W/D/L, Elo ± error and pentanomial statistics
+- [ ] SPRT protocol documented in `ARCHITECTURE.md` (new §9): STC 8+0.08 and LTC 40+0.4, gainers `[0, 5]`, non-regressions `[-5, 0]`, α = β = 0.05, `Threads=1`, `Hash=16`; every later search or eval change carries its SPRT result as evidence in this file
+- [ ] Reproducible build pairs: script that builds `base` (a git ref) and `dev` side by side with `REGENCE_PORTABLE=ON`, so tests never compare different compiler flags
+- [ ] Absolute strength anchor: gauntlet against 3+ engines with published CCRL Blitz ratings that bracket Regence; report the estimated CCRL-scale rating with its error bar in `README.md`
+- [ ] Bench stays the functional signature: harness refuses to run if `bench` of either build differs from its recorded value for that ref
+- [ ] Settle the open M3 question: SPRT aspiration windows on vs off (M3 measured +26 % nodes on one position)
+
+**DoD:** a documented one-command match runner; at least one SPRT completed end to end (aspiration windows); an absolute rating estimate with error bars published in `README.md`.
+
+---
+
+## Milestone 8 — Standard UCI compliance, GUI compatibility and hardening
+
+- [ ] Pondering: advertise `option name Ponder type check`, handle `ponderhit` (switch the running search from infinite to the clock budget computed at `go ponder`), and `stop` during ponder. Today `go ponder` runs as `infinite` and `ponderhit` is answered with `info string` (`core/src/uci_ext.cpp:486`)
+- [ ] Standard strength-limit options `UCI_LimitStrength` + `UCI_Elo`, mapped to the existing bot model (`BotMode`/`TargetElo` kept as aliases)
+- [ ] `Move Overhead` (ms subtracted from every clock budget) and `Threads` (accepted, `1` until M9 Lazy SMP)
+- [ ] `UCI_Chess960`: X-FEN/Shredder-FEN parsing, king-takes-rook castling notation in and out (chess-library supports 960)
+- [ ] GUI smoke tests: scripted games under `fastchess` with pondering on and off, increment and `movestogo` clocks, zero time losses over 500 games
+- [ ] CI hardening: Linux job built with `-fsanitize=address,undefined` running the full pytest suite; `clang-tidy` with a checked-in config, warning-free
+- [ ] Fuzzing: libFuzzer (or AFL++) targets for the JSON parser and the command line handler, run in CI for a fixed time budget; corpus checked in
+- [ ] Documentation cleanup: drop the outdated "pre-existing code" note at the top of this file, the "not yet executed on GitHub" remark in M0, and the "predates this spec" sentence in `ARCHITECTURE.md` §6.6
+
+**DoD:** 500 GUI games with pondering and 0 time losses or illegal moves; sanitizer job and fuzzers green in CI; every standard option listed above covered by a test in `tests/test_engine_uci.py`.
+
+---
+
+## Milestone 9 — Modern search (speed, pruning, histories, Lazy SMP)
+
+Every task below lands only with an SPRT pass (M7 protocol) recorded next to it, plus the new `bench` signature.
+
+- [ ] Speed: search-only evaluation path without filling `EvalTrace` (`core/src/evaluator.cpp:254` fills it on every call); static eval stored in the TT; pawn-structure hash table. Equality test: the fast path returns exactly `EvalTrace::total_stm` on the 50 M2 FENs
+- [ ] Pseudo-legal move generation with lazy legality checks in `negamax`/`qsearch`
+- [ ] Pruning and reductions: futility pruning, SEE pruning of quiet moves and captures in the main search, internal iterative reductions (IIR), ProbCut, "improving" flag feeding RFP/LMP/LMR
+- [ ] Extensions: singular extensions (plus double/negative extensions)
+- [ ] Histories: history gravity update, capture history, counter-move and continuation history (1 and 2 ply); history-adjusted LMR
+- [ ] Correction history (pawn-structure keyed static-eval correction)
+- [ ] Time management: soft limit scaled by best-move stability and score drop
+- [ ] Lazy SMP behind `Threads` with a shared lock-free TT; determinism tests keep `Threads=1`; scaling measured by SPRT 1 vs 2 vs 4 threads
+- [ ] Re-run all M3 tactical tests (mates 11/11, WAC subset) and the M4/M5 coaching tests after each change: explainability must not regress
+
+**DoD:** cumulative SPRT-verified gain over v0.1.1 recorded with the M7 gauntlet rating; 4-thread scaling ≥ +100 Elo over 1 thread at STC; all existing tests green.
+
+---
+
+## Milestone 10 — Evaluation tuning and NNUE decision
+
+- [ ] Tuning dataset: positions from self-play (M7 harness) labelled with game results, quiet-position filter; generation script in `tools/`
+- [ ] Texel / gradient-descent tuner for all HCE parameters (PSQT, feature bonuses), written from scratch; tuned values must keep exact `EvalTrace` decomposition and mirror symmetry (M2 tests unchanged)
+- [ ] SPRT: tuned vs hand-set parameters
+- [ ] **Decision required from the user before any NNUE work:** (a) stay pure HCE (explanations describe exactly the evaluation that plays), or (b) hybrid — NNUE chooses moves, HCE explains them, accepting that the explanation no longer describes the playing evaluation. The choice and its consequences for `ARCHITECTURE.md` §3/§7 are recorded here
+- [ ] If (b): NNUE architecture, trainer and net licence in `ARCHITECTURE.md`; incremental accumulator; net embedded in the binary; SIMD paths for x86-64-v3 with the bench signature fixed per net
+
+**DoD:** tuned HCE passes SPRT against the hand-set one; the NNUE decision is recorded; if (b), NNUE passes SPRT and the coaching tests still pass on the HCE explanations.
+
+---
+
+## Milestone 11 — Bot calibration against real strength
+
+- [ ] Calibration gauntlets: each `TargetElo` level (e.g. 800, 1200, 1600, 2000, 2400) played against anchors of known rating (M7 anchors, plus Regence at fixed node limits mapped to the anchor scale)
+- [ ] Fit the parameters of the temperature and blunder-cap formulas (ARCHITECTURE §5.3) so the measured rating matches the target within ±100 Elo at every level; update the spec with the fitted constants
+- [ ] Re-check each preset (`tal_attacker`, `petrosian_iron`, `capablanca_clarity`, `kasparov_dynamic`, `club_1400`): measured rating recorded; `club_1400` within ±100 of 1400
+- [ ] Style persistence after calibration: Tal vs Petrosian statistical test still passes with the fitted constants
+- [ ] Human-likeness check (optional): move-matching rate against a public human-games dataset at the matching rating band, compared with a plain node-limited engine
+
+**DoD:** a calibration table (target vs measured rating with error bars) in this file and in `README.md`; every level within ±100 Elo; all M5 bot tests green.
