@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
@@ -74,14 +75,18 @@ std::string fmt_double(double v) {
     return buf;
 }
 
+// Whole-string base-10 integer with an optional sign; false on junk or 64-bit overflow.
+// std::from_chars instead of std::stoll: no exceptions, no locale, and no strtoll call
+// (glibc >= 2.38 headers redirect it to __isoc23_strtoll, raising the minimum glibc of Linux builds).
 bool parse_int(const std::string& s, long long& out) {
-    try {
-        std::size_t pos = 0;
-        out = std::stoll(s, &pos);
-        return pos == s.size();
-    } catch (...) {
-        return false;
+    const char* first = s.data();
+    const char* const last = s.data() + s.size();
+    if (first != last && *first == '+') {  // std::stoll accepted a leading '+'; keep that
+        ++first;
+        if (first == last || *first < '0' || *first > '9') return false;  // reject "+", "++5", "+-5"
     }
+    const auto [ptr, ec] = std::from_chars(first, last, out);
+    return ec == std::errc() && ptr == last;
 }
 
 std::string score_json(int score) {

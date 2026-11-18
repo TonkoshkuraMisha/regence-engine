@@ -149,6 +149,35 @@ async def test_setoption_unknown_and_invalid_raise(engine: EngineClient) -> None
     await engine.is_ready()
 
 
+@pytest.mark.parametrize(
+    ("value", "accepted"),
+    [
+        ("150", True),
+        ("+150", True),
+        ("-20", True),
+        ("0", True),
+        ("9223372036854775807", True),  # clamped to the option range
+        ("", False),
+        ("+", False),
+        ("-", False),
+        ("++5", False),
+        ("+-5", False),
+        ("12x", False),
+        ("1.5", False),
+        ("0x10", False),
+        ("99999999999999999999", False),  # beyond 64 bits
+    ],
+)
+async def test_integer_option_values(engine: EngineClient, value: str, accepted: bool) -> None:
+    """Integer parsing of protocol values (an optional '+' is accepted, anything else must be all digits)."""
+    if accepted:
+        await engine.set_option("Contempt", value)
+    else:
+        with pytest.raises(EngineCommandError, match="invalid value"):
+            await engine.set_option("Contempt", value)
+    await engine.is_ready()
+
+
 async def test_ucinewgame_resets_to_startpos(engine: EngineClient) -> None:
     await engine.set_position(KIWIPETE)
     await engine.new_game()

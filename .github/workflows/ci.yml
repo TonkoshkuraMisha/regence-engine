@@ -105,6 +105,20 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      - name: Runtime dependency check (C++ runtime embedded, glibc <= 2.34)
+        run: |
+          objdump -p build/bin/regence_engine | grep NEEDED | tee needed.txt
+          if grep -vE 'NEEDED +(libc\.so\.6|libm\.so\.6|ld-linux-x86-64\.so\.2)$' needed.txt; then
+            echo "unexpected shared library dependency" >&2
+            exit 1
+          fi
+          max=$(objdump -T build/bin/regence_engine | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)
+          echo "highest glibc symbol version: $max"
+          if [ "$(printf '%s\n' "$max" GLIBC_2.34 | sort -V | tail -1)" != GLIBC_2.34 ]; then
+            objdump -T build/bin/regence_engine | grep -E 'GLIBC_2\.(3[5-9]|[4-9][0-9])' >&2
+            exit 1
+          fi
+
       - name: Engine smoke check and bench signature
         run: |
           out=$(printf 'uci\nisready\nposition startpos\nperft 5\nbench\n' | ./build/bin/regence_engine)

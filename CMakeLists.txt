@@ -83,4 +83,8 @@ endif()
 # dependencies and starts cleanly from Python subprocesses.
 if(MINGW OR (WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))
     target_link_options(regence_engine PRIVATE -static)
+elseif(REGENCE_PORTABLE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    # Distributed Linux builds: embed the C++ runtime so only glibc is needed at run time
+    # (fully static glibc is discouraged: NSS/locale problems). See CLAUDE.md §3.
+    target_link_options(regence_engine PRIVATE -static-libstdc++ -static-libgcc)
 endif()
