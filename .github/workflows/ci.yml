@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-mingw:
+    name: Windows (MinGW-w64 GCC, static)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 toolchain (UCRT64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-binutils
+            git
+
+      - name: Configure (CMake + Ninja + g++)
+        shell: msys2 {0}
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+
+      - name: Build
+        shell: msys2 {0}
+        run: cmake --build build
+
+      - name: Static linking check (only KERNEL32 and the UCRT API sets)
+        shell: msys2 {0}
+        run: |
+          objdump -p build/bin/regence_engine.exe | grep "DLL Name" | tee dlls.txt
+          if grep -viE "DLL Name: (KERNEL32\.dll|api-ms-win-crt-[a-z0-9-]+\.dll)" dlls.txt; then
+            echo "unexpected dynamic dependency" >&2
+            exit 1
+          fi
+
+      - name: Engine smoke check and bench signature
+        shell: pwsh
+        run: |
+          $out = "uci`nisready`nposition startpos`nperft 5`nbench" | ./build/bin/regence_engine.exe
+          $out | Select-String -Pattern "^(perft|bench) "
+          if (-not ($out -contains "uciok") -or -not ($out -contains "readyok")) { throw "handshake failed" }
+          if (-not ($out | Select-String -SimpleMatch '"nodes":4865609')) { throw "perft 5 mismatch" }
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync Python environment
+        shell: pwsh
+        run: uv sync --locked
+
+      - name: Ruff lint
+        shell: pwsh
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        shell: pwsh
+        run: uv run ruff format --check .
+
+      - name: Mypy (strict)
+        shell: pwsh
+        run: uv run mypy regence_sdk tests
+
+      - name: Pytest
+        shell: pwsh
+        run: uv run pytest -v
+
+      - name: Build wheel and sdist
+        shell: pwsh
+        run: uv build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regence-windows
+          path: |
+            build/bin/regence_engine.exe
+            dist/*
+            LICENSE
+            THIRD_PARTY_NOTICES.md
+
+  linux-gcc:
+    name: Linux (GCC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y g++ ninja-build cmake
+
+      - name: Configure
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Engine smoke check and bench signature
+        run: |
+          out=$(printf 'uci\nisready\nposition startpos\nperft 5\nbench\n' | ./build/bin/regence_engine)
+          echo "$out" | grep -E '^(perft|bench) '
+          echo "$out" | grep -qx uciok
+          echo "$out" | grep -qx readyok
+          echo "$out" | grep -q '"nodes":4865609'
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+
+      - name: Sync Python environment
+        run: uv sync --locked
+
+      - name: Lint, type-check, test
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run mypy regence_sdk tests
+          uv run pytest -v
+
+      - name: Build wheel and sdist
+        run: uv build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regence-linux
+          path: |
+            build/bin/regence_engine
+            dist/*
+            LICENSE
+            THIRD_PARTY_NOTICES.md

@@ -1,0 +1,140 @@
+# CLAUDE.md — Agent Constitution for `regence-engine`
+
+This file governs **all** AI-agent and human work in this repository. It is binding.
+When it conflicts with a task prompt, stop and ask the user before deviating.
+
+`regence-engine` is a hybrid **C++20 compute core** (`core/`) plus a **Python 3.12 async SDK** (`regence_sdk/`) for:
+
+1. **Explainable coaching**: every static evaluation decomposes exactly into an `EvalTrace` of 8 positional domains. Move quality is explained via `delta_trace = played_leaf_trace − best_leaf_trace`.
+2. **Human-like stylized bots**: personality weight vectors applied *inside* search, plus complexity-adjusted Boltzmann (softmax) sampling over MultiPV candidates.
+
+Read **`ARCHITECTURE.md`** (the spec) and **`TODO.md`** (the roadmap) before starting any task.
+
+---
+
+## 1. Environment (native Windows)
+
+| Item | Value |
+|---|---|
+| OS / shell | Windows 11, PowerShell 7.x (Git Bash also available) |
+| Python | 3.12 in `.venv`, managed **only** by `uv` |
+| C++ compiler | MinGW-w64 GCC 16.2.0 (`g++`, UCRT, POSIX threads) |
+| Build | CMake 4.4.4 + Ninja 1.13.2 |
+| VCS | git, working branch `master` |
+
+If `g++`, `cmake` or `ninja` are not on `PATH` in a fresh shell (WinGet installs update the *user* PATH only for new sessions), prepend them for the current PowerShell session:
+
+```powershell
+$W = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages"
+$env:PATH = "$W\BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\mingw64\bin;" +
+            "$W\Ninja-build.Ninja_Microsoft.Winget.Source_8wekyb3d8bbwe;C:\Program Files\CMake\bin;$env:PATH"
+```
+
+## 2. Exact toolchain commands
+
+Run everything from the repository root.
+
+```powershell
+# C++ — configure (always explicit: Ninja + g++ + Release)
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+# C++ — build
+cmake --build build
+# Binary (unified output dir for every generator/config)
+.\build\bin\regence_engine.exe
+
+# Python — dependencies (never pip, never edit [project.dependencies] by hand)
+uv add <pkg>
+uv add --dev <pkg>
+uv sync
+
+# Quality gates
+uv run ruff check .            # lint   (use --fix while iterating)
+uv run ruff format --check .   # format (use `uv run ruff format .` to apply)
+uv run mypy regence_sdk tests  # strict type check
+uv run pytest -v               # tests (needs the compiled engine)
+```
+
+Useful engine one-liners (piped stdin; EOF waits for finite searches to finish):
+
+```powershell
+"position startpos`nperft 5" | .\build\bin\regence_engine.exe
+"position startpos`ngo depth 12" | .\build\bin\regence_engine.exe
+```
+
+Do **not** run `uv init` (already initialised). Do not commit `build/`, `.venv/` or `.idea/`.
+
+## 3. C++20 standards (`core/`)
+
+### Build
+- `CMAKE_CXX_STANDARD 20`, extensions **off**.
+- Warnings: `-Wall -Wextra -Wpedantic` (GCC/Clang), `/W4` (MSVC). **The build must stay warning-free.** `chess.hpp` is included as a `SYSTEM` header, so its warnings are not ours.
+- Release optimisation via generator expressions only: GCC/Clang `-O3 -march=native -funroll-loops`; MSVC `/O2 /Ob2 /Oi /Ot /arch:AVX2`. Never hard-code GCC flags unconditionally.
+- Output directory is forced to `${CMAKE_BINARY_DIR}/bin` for **all** configurations (`CMAKE_RUNTIME_OUTPUT_DIRECTORY[_<CONFIG>]`).
+- **Static linking on MinGW is mandatory**: `target_link_options(regence_engine PRIVATE -static)`, so `libstdc++`, `libgcc` and `libwinpthread` are embedded. Verify with `objdump -p build\bin\regence_engine.exe | Select-String "DLL Name"`: only `KERNEL32.dll` and `api-ms-win-crt-*` may appear.
+
+### Windows pipe safety (non-negotiable)
+- `main()` executes `std::cout << std::unitbuf;` before any output.
+- Every protocol line is emitted through **one** mutex-guarded function that writes `line << '\n' << std::flush`. Never write to `std::cout` from anywhere else; never use `std::endl` ad hoc; never write partial lines.
+- Every request produces a deterministic terminal line (`uciok`, `readyok`, `bestmove …`, `<keyword> {json}`, or `error {json}`) so the Python reader can never block forever.
+- JSON responses are **single-line**, compact and UTF-8, prefixed by their keyword (see `ARCHITECTURE.md` §6).
+
+### Performance and memory
+- **Zero heap allocation inside the hot search loop** (`negamax`, `qsearch`, `evaluate`, `see`, move ordering): use `chess::Movelist` (fixed-capacity stack array), fixed-size stack arrays and `constexpr` tables. `std::vector`, `std::string`, `new` and `malloc` are allowed only at the root, at search start-up, and in I/O formatting.
+- Lookup tables are `constexpr` or built once at static-initialisation time.
+- Evaluation must be colour-symmetric by construction (relative ranks, mirrored tables, truncation-symmetric tapering).
+
+### Licensing
+- All code must be MIT-compatible. Move generation, Zobrist keys, FEN/SAN come from **`Disservin/chess-library`** (`chess.hpp`, MIT), fetched by CMake `FetchContent` and pinned to an exact commit SHA.
+- **Never** copy, translate or paraphrase code from Stockfish or any other GPL project. Public-domain ideas (PVS, LMR, SEE, PeSTO-style tables, etc.) are fine when written from scratch.
+
+### Style
+- Namespace `regence`. Headers in `core/include/`, sources in `core/src/`. `#pragma once`.
+- `[[nodiscard]]` on pure queries; `constexpr`/`const` wherever possible; no raw owning pointers.
+- 4-space indent, 120 columns, LF line endings (see `.editorconfig`).
+
+## 4. Python 3.12 standards (`regence_sdk/`, `tests/`)
+
+- **100% type annotations, `mypy --strict` clean** (configured in `pyproject.toml`, with the pydantic plugin). No `# type: ignore` without a justifying comment.
+- **Pydantic v2** for every IPC schema and coaching/bot model, with `ConfigDict(frozen=True, extra="forbid")`. The engine's JSON must validate *exactly*; an unknown field is a protocol bug.
+- **Async-first subprocess management**: `asyncio.create_subprocess_exec` with piped stdin/stdout, `stderr=DEVNULL`, a large stream `limit`, `CREATE_NO_WINDOW` on Windows, an explicit timeout on every read, one `asyncio.Lock` serialising commands, a clean `stop`/`quit` shutdown, and a `kill()` fallback.
+- Errors are typed: `EngineError`, `EngineCommandError` and `EngineNotFoundError`. Never swallow exceptions silently.
+- Ruff rules: `E, W, F, I, B, UP, SIM, RUF, ASYNC, PT`; line length 120; double quotes; LF.
+- Tests use `pytest` + `pytest-asyncio` (`asyncio_mode = "auto"`). Engine-backed tests use the `engine` fixture from `tests/conftest.py`. Statistical tests must use fixed RNG seeds and be deterministic.
+- User-facing coaching text is produced in **Russian** (Milestone 5 contract).
+
+## 5. Mandatory agent workflow (TDD + self-verification loop)
+
+For **every** task:
+
+1. **Read** `TODO.md` and `ARCHITECTURE.md`. Identify the milestone and the exact task. If the task changes a contract (protocol, schema, formula), update `ARCHITECTURE.md` **first**.
+2. **Write or update failing tests** in `tests/` that encode the task's Definition of Done. Run them and confirm they fail for the right reason.
+3. **Implement completely.** Forbidden in production code: `TODO`/`FIXME` comments, `pass` stubs, `NotImplementedError` placeholders, mock or hard-coded return values, and commented-out code.
+4. **Verify**, in this order, with zero errors and zero warnings:
+   ```powershell
+   cmake --build build
+   uv run ruff check --fix .
+   uv run ruff format .
+   uv run mypy regence_sdk tests
+   uv run pytest -v
+   ```
+5. **Only then** mark the task `[x]` in `TODO.md`, appending verification evidence (test counts, perft node counts and timings, nps, etc.). Never tick a box on faith.
+
+Additional rules:
+- Never weaken a test, threshold or lint rule to get green. Fix the code, or escalate to the user.
+- Keep commits scoped to one task. Commit only when the user asks.
+- Report outcomes faithfully: if a gate fails, say so and show the output.
+
+## 6. Repository map
+
+```
+CMakeLists.txt            C++20 build (FetchContent chess-library, static MinGW, bin/ output)
+pyproject.toml            uv project, ruff/mypy/pytest config
+core/include/             eval_trace.hpp evaluator.hpp personality.hpp tt.hpp search.hpp uci_ext.hpp
+                          json.hpp diagnostics.hpp
+core/src/                 evaluator.cpp search.cpp uci_ext.cpp main.cpp json.cpp diagnostics.cpp
+regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py personalities/*.json
+tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval_trace.py test_search.py
+                          test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
+LICENSE, THIRD_PARTY_NOTICES.md   MIT licence; chess-library notice and GCC runtime notes (shipped in the wheel)
+.github/workflows/ci.yml  Windows (MSYS2 UCRT64 GCC) + Linux CI running all gates
+```

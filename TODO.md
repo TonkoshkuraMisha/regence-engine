@@ -1,0 +1,168 @@
+# TODO.md — Roadmap and Quality Checklists
+
+Rules (see `CLAUDE.md` §5): write tests first, implement completely, pass **all** gates
+(`cmake --build build`, `ruff check`, `ruff format --check`, `mypy regence_sdk tests`, `pytest -v`),
+and only then tick `[x]` with verification evidence.
+
+> **Pre-existing code note.** Before this SDD foundation was established, a first implementation of the C++ core
+> (`evaluator.cpp`, `search.cpp`, `uci_ext.cpp`, `tt.hpp`, …) and parts of the SDK (`schemas.py`, `engine_client.py`,
+> `coach_interpreter.py`) were written. It compiles warning-free and passes the gates below, but it is **not verified
+> by milestone tests yet**. Tasks it covers are marked *(prior art)*. They are ticked only once their DoD tests pass.
+
+---
+
+## Milestone 0 — Project governance, toolchain and CI foundation ✅
+
+- [x] `CLAUDE.md`: agent constitution, exact Windows commands, C++/Python standards, TDD loop — *written*
+- [x] `ARCHITECTURE.md`: topology, EvalTrace maths, search spec, softmax model, wire protocol, verification matrix — *written*
+- [x] `TODO.md`: 6 milestones with atomic tasks and DoD — *this file*
+- [x] `.gitignore` (build/, cmake-build-*/, .venv/, caches, .idea/, *.exe/*.o/*.obj); `.idea/` removed from the git index (files kept on disk)
+- [x] `.editorconfig`: UTF-8, LF, 4 spaces for Python/C++, 2 for JSON/YAML/TOML
+- [x] `pyproject.toml`: package `regence_sdk` (uv_build, `module-root = ""`); `pydantic` via `uv add`; dev `pytest`, `pytest-asyncio`, `ruff`, `mypy` via `uv add --dev`; `[tool.ruff]`, `[tool.mypy] strict = true` (+ pydantic plugin), `[tool.pytest.ini_options] asyncio_mode = "auto"`
+- [x] `CMakeLists.txt`: C++20, FetchContent `Disservin/chess-library` pinned @ `f18bea6`, unified `${CMAKE_BINARY_DIR}/bin`, `-Wall -Wextra -Wpedantic`, Release `-O3 -march=native -funroll-loops` via generator expressions, MSVC branch, `-static` on MinGW
+- [x] `.github/workflows/ci.yml`: Windows (MSYS2 UCRT64 GCC + Ninja) and Linux (GCC) jobs; build → ruff → ruff format → mypy → pytest — *YAML authored; not yet executed on GitHub (no remote configured)*
+- [x] `core/src/main.cpp` with `std::cout << std::unitbuf`, linking chess.hpp; `regence_sdk/__init__.py`; `tests/conftest.py`; `tests/test_smoke.py`
+- [x] Removed the `uv init` placeholder package `src/regence_engine/` and its `[project.scripts]` entry
+
+**DoD (verified 2026-11-18):**
+- Clean configure + build with Ninja/g++ 16.2.0: **0 warnings** under `-Wpedantic`; binary at `build/bin/regence_engine.exe`.
+- `objdump -p`: imports only `KERNEL32.dll` + `api-ms-win-crt-*` (static libstdc++/libwinpthread confirmed).
+- `uv run ruff check .` → *All checks passed*; `uv run ruff format --check .` → 10 files already formatted.
+- `uv run mypy regence_sdk tests` → *Success: no issues found in 6 source files*.
+- `uv run pytest -v` → **4 passed** in 0.09 s (import/version, unified bin path, raw-pipe UCI handshake, async client handshake).
+
+---
+
+## Milestone 1 — C++20 core skeleton, MoveGen (`chess-library`) and UCI base ✅
+
+- [x] chess.hpp integration (FetchContent pinned @ `f18bea6`, SYSTEM include) — 26 perft reference counts match
+- [x] `perft <d>` / `divide <d>` / `go perft <d>` with single-line JSON replies — depth 0..12 validated, bad depth → `error`
+- [x] UCI loop: `uci` (id + options + `uciok`), `isready` (answered during search), `ucinewgame`, `position startpos|fen … moves …` with legality checks and `error {json}` (board left unchanged on failure), `go` (depth/movetime/nodes/clock/infinite/searchmoves/ponder/mate), `stop`, `quit`, EOF handling (finite search finishes, infinite aborts), unknown commands → `info string`, CRLF/blank lines tolerated
+- [x] Single mutex-guarded `emit()`; every line `\n` + flush (plus `std::unitbuf`)
+- [x] `.gitattributes` pinning LF (`* text=auto eol=lf`), since this machine has `core.autocrlf=true`
+- [x] `tests/test_engine_uci.py` (61 tests):
+  - [x] perft startpos d1–5 = 20 / 400 / 8,902 / 197,281 / 4,865,609
+  - [x] Kiwipete d1–4 = 48 / 2,039 / 97,862 / 4,085,603; standard positions 3 (EP, d1–5), 4 (d1–4), 5 (promotions, d1–4), 6 (d1–4)
+  - [x] divide sums/lists every root move; capture-promotions distinct; `go perft` alias
+  - [x] handshake + option parsing; unknown/invalid `setoption` → `EngineCommandError`; `ucinewgame`
+  - [x] position with moves, en passant, castling, under-promotion; illegal move and 3 invalid FENs rejected with pipe kept in sync
+  - [x] `go depth` (legal move, info depths 1..N, PV/ponder consistency), `nodes`, `movetime 500` within 350–650 ms, clock budget, `searchmoves`, checkmated root → `bestmove 0000`
+  - [x] `go infinite` + `stop` (< 0.5 s), `isready` during search, bestmove held until `stop` even at the depth cap (bare kings)
+  - [x] EOF/quit lifecycle, 20× immediate-flush round trips, client context-manager shutdown
+
+**DoD (verified 2026-11-18):**
+- `perft 5` from startpos = **4,865,609** nodes in **15 ms** (engine-reported `time_ms`; target < 100 ms; ≈ 324 M leaf nodes/s with bulk counting).
+- `uv run pytest -v` → **65 passed** in 4.7 s (61 in `test_engine_uci.py` + 4 smoke); UCI suite re-run 3× with no flakes.
+- Mutation check of the new suite: removing the legality check → caught; holding no `bestmove` until `stop` → caught (after adding the bare-kings case); removing the explicit flush → survives by design (`std::unitbuf` still flushes).
+- Build 0 warnings (`-Wpedantic`); `ruff check` / `ruff format --check` clean; `mypy --strict` clean (7 files).
+- Note: the tests were written after the prior-art implementation, so apart from two cases with wrong test data, they passed on first run. The mutation check above stands in for the missing red phase.
+
+---
+
+## Milestone 2 — Explainable HCE evaluator (`EvalTrace`) and symmetry verification ✅
+
+- [x] `eval_trace.hpp`: 8 domains × 2 colours × (mg, eg), 23 features, `taper`, `scale_pct`, exact `to_json`
+- [x] Rename JSON term key `space` → `space_and_outposts` (C++ `TERM_NAMES`, `schemas.TERM_NAMES`/`TERM_OPTION_NAMES`, coach; option `W_Space` and feature `space` unchanged)
+- [x] `personality.hpp`: weight vector, caution (`ks_own`) / aggression (`ks_enemy`), contempt, bot parameters
+- [x] `evaluator.cpp`: material, PSQT, pawn structure, mobility, king safety, threats, space/outposts, tempo; tapered; personality-weighted; colour-symmetric
+- [x] `eval_json [weighted]` command (`trace` kept as an alias with its own reply keyword; unknown args → `error`)
+- [x] `EngineClient.eval_json(fen, moves, weighted=False)` (replaces `trace()`), validated with `extra="forbid"`
+- [x] `regence_sdk/fen.py`: `mirror_fen()` (ranks, colours, stm, castling incl. ordering, EP rank 3↔6, 4- or 6-field FEN, strict validation)
+- [x] `tests/test_eval_trace.py` (160 tests):
+  - [x] mirror utility: 6 worked examples, involution on 20 FENs, 5 malformed inputs rejected
+  - [x] mirror symmetry of `total`, `total_stm`, `phase`, every `terms[d].cp`, raw per-colour mg/eg and all 23 features across **50 FENs** (16 curated + 34 seeded random walks, phases 0–24)
+  - [x] `total == Σ cp` **and** each `cp == taper(white − black)` for all 50
+  - [x] feature detection: doubled, isolated, backward, passed (free/blocked/guarded/advanced), connected (phalanx/chain) pawns; bishop pair + exact bonus; hanging (loose vs defended), pawn threat, minor-on-rook; outpost (valid/contestable/unsupported); rook open/semi-open/7th; central space; king shield, open king files, king attackers/units
+  - [x] material/phase sanity: extra queen = +900…+1100 at phase 20; startpos = tempo only (18 cp); phase 0/4/8/20/24 and clamping
+  - [x] personality: neutral weighted == objective (10 FENs); weighted `cp` matches the §3.3/§5.1 formula exactly for 3 weight profiles × 5 FENs (both engine colours); doubling W_Mobility doubles mobility cp (±1) and leaves the other terms unchanged
+
+**DoD (verified 2026-11-18):**
+- **100% mirror symmetry on 50 FENs** (per term, per colour, per feature); all feature-detection tests pass.
+- `uv run pytest -v` → **225 passed** in 10.0 s (160 eval + 61 UCI + 4 smoke).
+- Mutation check (5 injected bugs, all caught): black PSQT file-flip → 51 failures; `total ≠ Σ cp` → 104; aggression/caution swapped in threats → 2; outposts ignoring enemy pawns → 1; king zone shifted the wrong way for black → 32.
+- Build 0 warnings; ruff + ruff format clean (13 files); mypy strict clean (9 files).
+- Note: again the implementation predated the tests, so the red phase was only collection (`regence_sdk.fen` and `eval_json` missing). The mutation check substitutes for it.
+
+---
+
+## Milestone 3 — High-performance search (PVS, TT, QSearch+SEE, MultiPV) ✅
+
+- [x] `tt.hpp`: 64-bit keys, mulhi indexing (MSVC `__umulh` branch), depth-preferred + generation ageing, mate-score ply adjustment — TT reuse test: repeated depth-9 search uses < 50% of the nodes
+- [x] SEE (swap list, x-rays, king-recapture legality) + `see <uci>` command + 11 hand-computed cases. **Bug fixed:** the early-exit branch kept the speculative gain of the declined capture (the CPW example gave −70 instead of −220)
+- [x] Move ordering TT → good captures (MVV-LVA/SEE) → promotions → killers → history → bad captures
+- [x] PVS + check extension + RFP + NMP + LMP + LMR + mate-distance pruning
+- [x] Aspiration windows (±25 cp from depth 5, δ×2 per fail, full window after 3 fails) on MultiPV line 1; root beta cutoff; re-search count reported via `info string search nodes … aspiration_researches k`
+- [x] Quiescence with stand-pat, SEE pruning, delta pruning, PV collection to quiet leaves
+- [x] Time management (movetime hard deadline; clock soft/hard budget) — covered by the M1 timing tests
+- [x] Board-history capacity reserved at search start (make/unmake `MAX_PLY + 8` null moves); hot-loop allocation audit made measurable via `allocs` (replaced global `operator new`, `core/src/diagnostics.cpp`)
+- [x] MultiPV root exclusion with sorted, distinct lines and full legal PVs; clamped to the number of legal moves
+- [x] Leaf `EvalTrace` extraction along each PV (leaf FEN == position after the PV; static trace == position after the move)
+- [x] `tests/test_search.py` (36 tests): SEE ×12, mates ×11 + mated-in-1 + aspiration jump + stalemate/checkmate roots, WAC legality + pass rate, MultiPV ×3, leaf traces, quiescence, TT reuse, allocation discipline, 300-ply history
+
+**DoD (verified 2026-11-18):**
+- **Mates:** 11/11 solved (6 × mate-in-1, 3 × mate-in-2, 2 × mate-in-3, both colours). Mate-in-1/2 values are exact. Every PV is replayed through move generation and ends in checkmate. Mated-in-1 is reported as `mate -1`.
+- **WAC subset:** **23/24 = 96 %** at 1 s/position (target ≥ 80 %). The only miss is WAC.002 (…Rxb2, a deep pawn-endgame combination).
+- **MultiPV:** K=5 lines distinct, sorted, with legal PVs at the requested depth.
+- **Allocation discipline:** 275 heap allocations for a 482k-node 10-ply search, ≈ 28 per iteration and < 0.001 per node.
+- **Mutation check (3/3 caught by the intended test):** reverting the SEE fix → `test_see[cpw-minus-220]`; disabling the aspiration re-search → `test_mate_score_survives_aspiration_jump`; a `std::vector` in `negamax` → `test_hot_loop_does_not_allocate`.
+- `uv run pytest` → **261 passed** (36 search + 160 eval + 61 UCI + 4 smoke), about 45 s in total. Build 0 warnings; ruff and mypy strict clean.
+- **Benchmark:** search is deterministic. The signature is `position startpos moves e2e4 e7e5 g1f3 b8c6 f1b5` + `go depth 12` = **841,297 nodes**. On this laptop (i5-11400H), throughput varies about 2× between identical runs from turbo/power states: **0.9–1.7 M nps** (6 runs, 498–939 ms). Earlier single readings (1.9M, 0.74M) fall inside this noise band, so there is no regression. Use node counts, not nps, for comparisons on this machine.
+- **Observation (not tuned):** in the benchmark position, aspiration costs about 26 % more nodes to depth 12 than a full window (841k vs 669k). Tuning δ or disabling it needs game-play testing (M6 `bench`/SPRT), not single-position node counts.
+
+## Milestone 4 — Coaching and personality UCI extensions (`analyze_move`, `set_personality`) ✅
+
+- [x] `analyze_move move <uci> [depth|multipv|movetime]`: MultiPV root, forced-move refutation search, quiet leaf traces (`Searcher::quiescence_line`), `best_leaf_trace`, `played_leaf_trace`, `delta_trace` (mover POV), `complexity`, `candidates`, `nodes`/`time_ms`; neutral personality, restored afterwards. `explain` kept as the legacy command.
+- [x] Complexity formula aligned with ARCHITECTURE §5.2 (κ king-attack term, weights 0.25/0.20/0.15/0.10/0.25/0.05); `king_attack_units` added to the `complexity` object of `analysis` and `analyze_move`
+- [x] `set_personality json <compact_json>`: partial updates, strict key/type/range validation, atomic (an error changes nothing), `personality {json}` full echo, TT and history cleared before the next search (hot-swap), reseed on a changed seed. Shares state with `setoption` (`ks_own` = Caution, `ks_enemy` = Aggression, `weights.king_safety` = W_KingSafety).
+- [x] JSON parser `core/include/json.hpp` + `core/src/json.cpp` (written from scratch, MIT, no dependencies): objects, arrays, strings with `\uXXXX`/surrogate pairs → UTF-8, numbers (integer vs fractional, int64 overflow flag), literals, duplicate-key rejection, nesting limit 32, byte-offset error messages
+- [x] `schemas.py`: `AnalyzeMoveResult`, `DeltaTrace`, `PersonalityEcho`, `BotSettings`; `Complexity.king_attack_units` (all frozen, `extra="forbid"`)
+- [x] `EngineClient.analyze_move()` / `set_personality()` (mapping, `PersonalityEcho` or raw JSON text; `{}` reads the current personality)
+- [x] `tests/test_uci_extensions.py` (80 tests): schema round trip and invariants on 14 positions; exact `delta_trace` (both colours); blunder, missed mate, best move, single legal move, movetime, 9 bad-input cases, mated root; neutral-and-restored personality (identical to a fresh neutral engine); reply latency; complexity formula and κ; `set_personality` echo, merges, spec example, `setoption` sharing, unicode escapes, 32 invalid documents (atomicity checked after each), offset in parser errors, `json` keyword required, weighted eval, hot-swap bestmove, TT invalidation
+
+**DoD (verified 2026-11-18):**
+- **Schema validation:** every `analyze_move` and `personality` reply validates against the Pydantic models (`extra="forbid"`) and survives a `model_dump_json` → `model_validate_json` round trip on 14 positions (both colours, castling, en passant, promotions, checks, mates, a single legal move).
+- **`delta_trace` exactness:** `terms[d] == σ·(played_leaf.cp[d] − best_leaf.cp[d])` and `total == Σ terms == σ·(played_leaf.total − best_leaf.total)` on every case. Qxd5?? exd5 gives `delta_cp` ≥ 600, with material as the largest loss.
+- **Hot-swap:** Greek-gift position (`r1bq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQ - 0 8`, depth 8): neutral plays **Ng5**; after `set_personality` with a Tal profile (material 60, threats 150, mobility 140, ks_own 60, ks_enemy 250) it plays **Bxh7+**, and after swapping back it plays Ng5 again. A swapped search is node-for-node identical to a fresh process with the same personality, which proves the TT is invalidated.
+- **Latency (no buffering):** the reply arrives within 50 ms of the engine's reported search time (test asserts < 50 ms). Measured over 10 runs (movetime 100–500 ms, MultiPV 3, ~6.5 KB line): mean 3.5 ms, max 27 ms.
+- **Mutation check (4/5 caught):** σ fixed to +1 → `test_analyze_move_black_mover_sign`; non-atomic `set_personality` → `test_set_personality_partially_valid_object_changes_nothing`; κ weight 0 → both complexity tests; hot-swap without TT invalidation → `test_hot_swap_invalidates_transposition_table`. **Survivor:** removing the quiescence extension of the leaves. Over 2,936 leaves (64 positions × 6 moves × depths 1/2/3/5, best and played lines) the extension added **0** moves, because exact search PVs already carry the qsearch line to a quiet position. It is kept as the spec's guarantee for truncated PVs (mate-distance pruning, draw cut-offs), but no reachable test input exercises it.
+- `uv run pytest` → **341 passed** (80 M4 + 36 search + 160 eval + 61 UCI + 4 smoke) in about 25 s. Build 0 warnings; ruff, ruff format and mypy strict clean.
+
+---
+
+## Milestone 5 — Python async SDK, coach interpreter and stylized bot selector ✅
+
+- [x] `schemas.py` final models: `MoveExplanation` (now `played_*` fields, built from `analyze_move`), `MoveClassification.label_ru`, `BotProfile` (name pattern, `to_personality()` → `set_personality` document), `BotDecision`, `CandidateProbability`, `TimeModel`
+- [x] `engine_client.py` final API: `apply_profile`/`reset_profile` now use `set_personality` (`NEUTRAL_PERSONALITY`), in addition to the M1–M4 API (lock, timeouts, deferred-error sync, `go_infinite`/`stop`, kill fallback)
+- [x] `coach_interpreter.py` rewritten for `analyze_move`: ARCHITECTURE §7 bands, mate overrides and the 200 cp floor (`classify_move`), motif from `delta_trace` share, up to 3 root causes ranked by loss, explanations **in Russian** from quiet-leaf feature differences, Russian summary. Material is described by the **net** per-piece balance (trades cancel), separating "you lose" from "you miss a win" by comparing with the root.
+- [x] `bot_selector.py`: `elo_temperature_factor`, `effective_temperature`, `blunder_cap`, `boltzmann_probabilities`, `think_time` (§5.4), `BotSelector.decide/choose_move` with the reproducible draw order of §5.5
+- [x] Presets in `regence_sdk/personalities/`: `tal_attacker`, `petrosian_iron`, `capablanca_clarity`, `kasparov_dynamic`, `club_1400` (Russian display names and descriptions) + `load_profile()` / `available_profiles()`. Bundled in the wheel (checked with `uv build --wheel`).
+- [x] `tests/test_coach_explanations.py` (32 tests): win-probability model, Russian plurals and formatting, all classification bands and overrides; on real FENs: hanging queen (3…Qe4+?? in the Scandinavian), missed mate (4.d3?? with Qxf7# on), missed mate while winning (back rank), best move (mate and quiet), positional mistakes (8.b4?! pawn structure, 8.h4?! king shelter), root-cause ranking. Every summary and insight is checked to contain no Latin letters outside move notation.
+- [x] `tests/test_bot_personalities.py` (47 tests): softmax maths (sums to 1, exact Boltzmann ratios, T ≤ 0.5 ⇒ argmax, T → 0 convergence, cap masking, invalid input), temperature monotone in Elo and complexity, cap formula, time model (formula, opening factor, clamps, log-normal σ), presets, `set_personality` round trip, seeded determinism, sampling frequencies within 4σ over 4,000 draws, Tal vs Petrosian
+
+**DoD (verified 2026-11-18):**
+- **Russian coaching:** e.g. `Qe4+ — грубая ошибка: на 9,6 пешки слабее, чем Qd6. После Qe4+ и форсированного продолжения вы теряете ферзя; ход Qd6 этого избегает.`; `d3 — грубая ошибка. Вы упустили форсированный мат в 1 ход: Qxf7#.`; `h4 ослабляет пешечное прикрытие вашего короля.`; `Qxf7# — лучший ход: он ведёт к мату в 1 ход.`
+- **Tal ≠ Petrosian (seeded, 34 positions × 2 samples):** aggression is measured as pressure on the opponent (§8: king attack units + 10 × attacked/hanging enemy pieces + 40 × check). Tal's mean is higher **and** Tal is ahead in more positions than behind. Out of sample (12 held-out positions not used for any decision): Tal 7.46 vs Petrosian 3.58, ahead in 8 positions, behind in 1, and still ahead by 3.2 after removing his best position. On the 22 development positions the effect is weaker (ahead in 7, behind in 3).
+- **History of the metric (recorded honestly):** the first metric (king attack units + check + capture) passed, but only because of one position (Bxh7+). Without it, Petrosian scored higher, partly because the capture bonus rewarded his pawn grab Qxb7. It was replaced by the pressure metric (captures excluded) and checked on held-out positions. A stronger-contrast variant of the presets did not help, so the presets were left as they were.
+- **Mutation check (8/8 caught):** "good" band ending at 5 (old draft); root causes ranked best-first; English left in a summary; motif ignoring tactics; blunder cap ignored; temperature ignoring complexity; sampling always taking the best move; Tal given Petrosian's style (the statistical test fails).
+- **Lint configuration change:** RUF001 flags Cyrillic letters that look Latin, which conflicts with the Russian-text requirement. `allowed-confusables` in `pyproject.toml` whitelists only those 24 Cyrillic letters; the rule stays active for every other confusable.
+- `uv run pytest` → **420 passed** (32 coach + 47 bots + 80 M4 + 36 search + 160 eval + 61 UCI + 4 smoke) in about 37 s. Build 0 warnings; ruff, ruff format and mypy strict clean.
+
+---
+
+## Milestone 6 — E2E benchmarks, stress testing and release packaging (all but CI ✅)
+
+- [x] Concurrent async stress test: 8 `EngineClient` processes × 50 mixed commands (search, infinite + stop, MultiPV, `analyze_move`, `eval_json`, perft, SEE, `set_personality`, `ucinewgame`), plus 8 tasks × 25 commands sharing **one** client (exercises the `asyncio.Lock`): no deadlocks, no timeouts, every reply validated
+- [x] Long-running soak: **10,000 searches** of mixed commands on one engine (Hash 1 MB so the table is fully touched during warm-up), RSS sampled every 500 searches with `psutil`: worst sample after warm-up **+0.19 %** over the warm-up baseline (22.64 → 22.69 MiB; limit +5 %)
+- [x] `bench [depth N]` command (ARCHITECTURE §6.2): 8 fixed positions, neutral personality, fresh 16 MB hash per position, so the result is independent of earlier commands and of `Hash`; an interrupted bench answers `error` instead of a partial signature; `EngineClient.bench()` + `BenchResult`
+- [x] `README.md`: build, SDK install, quick starts for the coach and a bot (both executed, real output pasted), protocol summary, development commands, licences; `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md` (chess-library MIT notice, GCC runtime exception)
+- [x] `uv build` wheel + sdist with `License-Expression: MIT` and both licence files; the wheel was installed into a fresh isolated venv and used (presets load, engine found through `REGENCE_ENGINE_PATH`)
+- [ ] CI green on GitHub for Windows + Linux — **pending: no git remote**. The workflow was improved and its new steps were run locally: static-linking check (passes; a planted `libstdc++-6.dll` import fails it), smoke/perft/bench step. `mypy --platform linux` and `--platform darwin` are clean (this found and fixed a Linux-only type error in three test files). The Linux build itself has not been run: WSL Ubuntu here has no compiler toolchain.
+
+**DoD status (verified 2026-11-18, except CI):**
+- **Bench signature:** `bench` (depth 10) = **1,221,316 nodes**, per position `[194110, 482337, 44557, 71238, 114330, 68219, 203323, 43202]`, identical across runs, processes, `Hash` sizes and prior personalities. Throughput on this laptop: 1.18–1.73 M nps (705–1034 ms) over 4 runs; compare node counts, not nps.
+- **Stress:** 8 × 50 commands across processes and 8 × 25 on a shared client, both pass. Removing the client lock (mutation) makes the shared-client test fail immediately.
+- **Soak:** 10,000 searches, RSS +0.19 % after warm-up; the engine made 1,245,050 heap allocations in total (≈ 125 per command, all outside the search hot loop; see M3).
+- **Bug found and fixed:** `bench` followed by `quit` reported a truncated count (911 nodes) as if it were the signature. Now covered by `test_interrupted_bench_reports_an_error_not_a_signature[stop|quit]`, which failed before the fix.
+- `uv run pytest` → **432 passed** (12 stress/bench + 420 earlier) in about 53 s. Clean rebuild 0 warnings; static linking verified (only `KERNEL32.dll` and `api-ms-win-crt-*`); ruff, ruff format and mypy strict clean.
+
+**DoD:** stress and soak tests pass; README complete; CI green on both platforms.

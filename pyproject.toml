@@ -1,0 +1,85 @@
+[project]
+name = "regence-engine"
+version = "0.1.0"
+description = "Explainable coaching chess engine (C++20 HCE + PVS) with a Python SDK for human-like personality bots"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [
+    { name = "TonkoshkuraMisha", email = "tonkoshkura.misha@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.14.3",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "regence_sdk"
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers"
+markers = [
+    "slow: long-running search or statistical tests",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["regence_sdk", "tests"]
+extend-exclude = ["build", "cmake-build-*"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # bugbear
+    "UP",   # pyupgrade
+    "SIM",  # simplify
+    "RUF",  # ruff-specific
+    "ASYNC",# async pitfalls
+    "PT",   # pytest style
+]
+
+# User-facing coaching text is Russian (CLAUDE.md §4). RUF001-003 stay enabled for every other
+# confusable; only the Cyrillic letters that resemble Latin ones are allowed.
+allowed-confusables = ["а", "в", "е", "к", "м", "н", "о", "р", "с", "т", "у", "х",
+                       "А", "В", "Е", "К", "М", "Н", "О", "Р", "С", "Т", "У", "Х"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["regence_sdk"]
+
+[tool.ruff.format]
+quote-style = "double"
+line-ending = "lf"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+files = ["regence_sdk", "tests"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "psutil>=7.2.2",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.5",
+    "types-psutil>=7.2.2.20261111",
+]
