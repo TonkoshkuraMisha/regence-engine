@@ -1,0 +1,1132 @@
+#include "uci_ext.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <iostream>
+#include <optional>
+#include <sstream>
+#include <string_view>
+
+#include "diagnostics.hpp"
+#include "evaluator.hpp"
+#include "json.hpp"
+
+namespace regence {
+
+using namespace chess;
+
+namespace {
+
+std::vector<std::string> split(const std::string& line) {
+    std::istringstream is(line);
+    std::vector<std::string> out;
+    std::string tok;
+    while (is >> tok) out.push_back(tok);
+    return out;
+}
+
+std::string lower(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+std::string json_escape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 2);
+    for (char ch : s) {
+        switch (ch) {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (static_cast<unsigned char>(ch) < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", ch);
+                    out += buf;
+                } else {
+                    out += ch;
+                }
+        }
+    }
+    return out;
+}
+
+std::string quoted(const std::string& s) { return "\"" + json_escape(s) + "\""; }
+
+std::string fmt_double(double v) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.4f", v);
+    return buf;
+}
+
+bool parse_int(const std::string& s, long long& out) {
+    try {
+        std::size_t pos = 0;
+        out = std::stoll(s, &pos);
+        return pos == s.size();
+    } catch (...) {
+        return false;
+    }
+}
+
+std::string score_json(int score) {
+    if (is_mate_score(score)) {
+        const int m = mate_in_moves(score);
+        return "\"score_cp\":" + std::to_string(m > 0 ? 10000 - m : -10000 - m) + ",\"mate\":" + std::to_string(m);
+    }
+    return "\"score_cp\":" + std::to_string(score) + ",\"mate\":null";
+}
+
+std::string uci_score(int score) {
+    if (is_mate_score(score)) return "mate " + std::to_string(mate_in_moves(score));
+    return "cp " + std::to_string(score);
+}
+
+// Parses "depth N", "movetime MS", "nodes N", "multipv K" style limits.
+bool parse_limits(const std::vector<std::string>& t, std::size_t start, SearchLimits& lim, bool& traces,
+                  std::string& err) {
+    for (std::size_t i = start; i < t.size(); ++i) {
+        const std::string k = lower(t[i]);
+        if (k == "traces") {
+            traces = true;
+            continue;
+        }
+        if (i + 1 >= t.size()) {
+            err = "missing value for '" + k + "'";
+            return false;
+        }
+        long long v = 0;
+        if (!parse_int(t[i + 1], v) || v < 0) {
+            err = "invalid value for '" + k + "': " + t[i + 1];
+            return false;
+        }
+        if (k == "depth")
+            lim.depth = static_cast<int>(std::min<long long>(v, Searcher::MAX_DEPTH));
+        else if (k == "movetime")
+            lim.movetime = v;
+        else if (k == "nodes")
+            lim.nodes = static_cast<std::uint64_t>(v);
+        else if (k == "multipv")
+            lim.multipv = static_cast<int>(std::clamp<long long>(v, 1, 64));
+        else {
+            err = "unknown parameter '" + k + "'";
+            return false;
+        }
+        ++i;
+    }
+    return true;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------------------
+std::uint64_t perft(Board& board, int depth) {
+    Movelist moves;
+    movegen::legalmoves(moves, board);
+    if (depth <= 1) return depth == 1 ? moves.size() : 1;
+    std::uint64_t n = 0;
+    for (const Move& m : moves) {
+        board.makeMove(m);
+        n += perft(board, depth - 1);
+        board.unmakeMove(m);
+    }
+    return n;
+}
+
+int normalized_cp(int score) {
+    if (is_mate_score(score)) {
+        const int m = std::min(std::abs(mate_in_moves(score)), 100);
+        return score > 0 ? 2000 - m : -2000 + m;
+    }
+    return std::clamp(score, -1900, 1900);
+}
+
+double complexity_score(int legal_moves, int captures, int checks, bool in_check, int hanging, int king_attack_units,
+                        int best_gap_cp, bool has_gap) {
+    const double tau = std::min(1.0, (captures + checks) / 8.0);
+    const double h = std::min(1.0, hanging / 2.0);
+    const double kappa = std::min(1.0, std::max(0, king_attack_units) / 30.0);
+    const double chi = in_check ? 1.0 : 0.0;
+    const double g = has_gap ? std::min(1.0, std::max(0, best_gap_cp) / 300.0) : 0.0;
+    const double b = std::min(1.0, legal_moves / 40.0);
+    const double c = 0.25 * tau + 0.20 * h + 0.15 * kappa + 0.10 * chi + 0.25 * g + 0.05 * b;
+    return std::clamp(c, 0.0, 1.0);
+}
+
+// ---------------------------------------------------------------------------
+// UciEngine
+// ---------------------------------------------------------------------------
+UciEngine::UciEngine() : board_(constants::STARTPOS) {
+    searcher_.set_hash(hash_mb_);
+    searcher_.set_personality(personality_);
+    reseed();
+}
+
+UciEngine::~UciEngine() {
+    stop_requested_ = true;
+    searcher_.request_stop();
+    if (worker_.joinable()) worker_.join();
+}
+
+void UciEngine::reseed() {
+    if (personality_.seed != 0)
+        rng_.seed(personality_.seed);
+    else
+        rng_.seed(std::random_device{}() ^ static_cast<std::uint64_t>(
+                                               std::chrono::steady_clock::now().time_since_epoch().count()));
+}
+
+void UciEngine::emit(const std::string& line) {
+    std::lock_guard<std::mutex> lock(out_mutex_);
+    std::cout << line << '\n' << std::flush;
+}
+
+void UciEngine::emit_error(const std::string& command, const std::string& message) {
+    emit("error {\"command\":" + quoted(command) + ",\"message\":" + quoted(message) + "}");
+}
+
+void UciEngine::wait_search() {
+    if (worker_.joinable()) worker_.join();
+}
+
+void UciEngine::launch(std::function<void()> job) {
+    wait_search();
+    stop_requested_ = false;
+    searcher_.reset_stop();
+    worker_ = std::thread(std::move(job));
+}
+
+void UciEngine::loop(std::istream& in) {
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!handle(line)) return;
+    }
+    // EOF: let a finite search finish (scripted use), abort an infinite one.
+    if (infinite_running_) {
+        stop_requested_ = true;
+        searcher_.request_stop();
+    }
+    wait_search();
+    handle("quit");
+}
+
+bool UciEngine::handle(const std::string& line) {
+    const auto t = split(line);
+    if (t.empty()) return true;
+    const std::string cmd = lower(t[0]);
+
+    if (cmd == "quit") {
+        stop_requested_ = true;
+        searcher_.request_stop();
+        wait_search();
+        return false;
+    }
+    if (cmd == "stop") {
+        stop_requested_ = true;
+        searcher_.request_stop();
+        wait_search();
+        return true;
+    }
+    if (cmd == "isready") {
+        emit("readyok");
+        return true;
+    }
+    if (cmd == "uci") {
+        cmd_uci();
+        return true;
+    }
+
+    // Every remaining command needs the engine to be idle.
+    wait_search();
+
+    if (cmd == "ucinewgame") {
+        searcher_.clear();
+        board_ = Board(constants::STARTPOS);
+    } else if (cmd == "setoption") {
+        cmd_setoption(t);
+    } else if (cmd == "position") {
+        cmd_position(t);
+    } else if (cmd == "go") {
+        cmd_go(t);
+    } else if (cmd == "analyse" || cmd == "analyze") {
+        cmd_analyse(t);
+    } else if (cmd == "explain") {
+        cmd_explain(t);
+    } else if (cmd == "analyze_move") {
+        cmd_analyze_move(t);
+    } else if (cmd == "set_personality") {
+        cmd_set_personality(line);
+    } else if (cmd == "eval_json" || cmd == "trace") {
+        cmd_eval_json(t);
+    } else if (cmd == "perft") {
+        cmd_perft(t, false);
+    } else if (cmd == "divide") {
+        cmd_perft(t, true);
+    } else if (cmd == "see") {
+        cmd_see(t);
+    } else if (cmd == "bench") {
+        cmd_bench(t);
+    } else if (cmd == "allocs") {
+        emit("allocs {\"count\":" + std::to_string(allocation_count()) + "}");
+    } else if (cmd == "d") {
+        emit("fen " + board_.getFen());
+    } else {
+        emit("info string unknown command: " + t[0]);
+    }
+    return true;
+}
+
+void UciEngine::cmd_uci() {
+    emit(std::string("id name ") + ENGINE_NAME);
+    emit(std::string("id author ") + ENGINE_AUTHOR);
+    emit("option name Hash type spin default 16 min 1 max 4096");
+    emit("option name Clear Hash type button");
+    emit("option name MultiPV type spin default 1 min 1 max 64");
+    emit("option name PersonalityName type string default neutral");
+    emit("option name W_Material type spin default 100 min 0 max 400");
+    emit("option name W_PSQT type spin default 100 min 0 max 400");
+    emit("option name W_PawnStructure type spin default 100 min 0 max 400");
+    emit("option name W_Mobility type spin default 100 min 0 max 400");
+    emit("option name W_KingSafety type spin default 100 min 0 max 400");
+    emit("option name W_Threats type spin default 100 min 0 max 400");
+    emit("option name W_Space type spin default 100 min 0 max 400");
+    emit("option name W_Tempo type spin default 100 min 0 max 400");
+    emit("option name Aggression type spin default 100 min 0 max 400");
+    emit("option name Caution type spin default 100 min 0 max 400");
+    emit("option name Contempt type spin default 0 min -500 max 500");
+    emit("option name BotMode type check default false");
+    emit("option name TargetElo type spin default 3200 min 400 max 3200");
+    emit("option name Temperature type spin default 0 min 0 max 1000");
+    emit("option name BotMultiPV type spin default 6 min 1 max 32");
+    emit("option name BotSeed type spin default 0 min 0 max 2147483647");
+    emit("uciok");
+}
+
+void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
+    // setoption name <name...> [value <value...>]
+    std::string name, value;
+    bool in_value = false;
+    for (std::size_t i = 1; i < t.size(); ++i) {
+        const std::string k = lower(t[i]);
+        if (k == "name" && !in_value && name.empty()) continue;
+        if (k == "value" && !in_value) {
+            in_value = true;
+            continue;
+        }
+        std::string& dst = in_value ? value : name;
+        if (!dst.empty()) dst += ' ';
+        dst += t[i];
+    }
+    const std::string key = lower(name);
+
+    if (key == "clear hash") {
+        searcher_.clear();
+        return;
+    }
+    if (key == "personalityname") {
+        personality_.name = value.empty() ? "neutral" : value;
+        searcher_.set_personality(personality_);
+        return;
+    }
+    if (key == "botmode") {
+        personality_.bot_mode = lower(value) == "true";
+        return;
+    }
+
+    long long v = 0;
+    if (!parse_int(value, v)) {
+        emit_error("setoption", "invalid value for option '" + name + "': " + value);
+        return;
+    }
+    auto pct = [&](long long x) { return static_cast<int>(std::clamp<long long>(x, 0, 400)); };
+
+    if (key == "hash") {
+        hash_mb_ = static_cast<std::size_t>(std::clamp<long long>(v, 1, 4096));
+        searcher_.set_hash(hash_mb_);
+        return;
+    }
+    if (key == "multipv") {
+        multipv_ = static_cast<int>(std::clamp<long long>(v, 1, 64));
+        return;
+    }
+
+    static const std::pair<const char*, int> weight_names[] = {
+        {"w_material", T_MATERIAL}, {"w_psqt", T_PSQT},     {"w_pawnstructure", T_PAWNS}, {"w_mobility", T_MOBILITY},
+        {"w_kingsafety", T_KING_SAFETY}, {"w_threats", T_THREATS}, {"w_space", T_SPACE},   {"w_tempo", T_TEMPO}};
+    for (const auto& [n, term] : weight_names) {
+        if (key == n) {
+            personality_.weights[term] = pct(v);
+            searcher_.set_personality(personality_);
+            return;
+        }
+    }
+    if (key == "aggression") {
+        personality_.aggression = pct(v);
+    } else if (key == "caution") {
+        personality_.caution = pct(v);
+    } else if (key == "contempt") {
+        personality_.contempt = static_cast<int>(std::clamp<long long>(v, -500, 500));
+    } else if (key == "targetelo") {
+        personality_.target_elo = static_cast<int>(std::clamp<long long>(v, 400, 3200));
+        return;
+    } else if (key == "temperature") {
+        personality_.base_temperature = static_cast<int>(std::clamp<long long>(v, 0, 1000));
+        return;
+    } else if (key == "botmultipv") {
+        personality_.bot_multipv = static_cast<int>(std::clamp<long long>(v, 1, 32));
+        return;
+    } else if (key == "botseed") {
+        personality_.seed = static_cast<unsigned>(std::clamp<long long>(v, 0, 2147483647));
+        reseed();
+        return;
+    } else {
+        emit_error("setoption", "unknown option '" + name + "'");
+        return;
+    }
+    searcher_.set_personality(personality_);
+}
+
+void UciEngine::cmd_position(const std::vector<std::string>& t) {
+    if (t.size() < 2) {
+        emit_error("position", "expected 'startpos' or 'fen'");
+        return;
+    }
+    std::size_t i = 1;
+    Board b;
+    if (lower(t[1]) == "startpos") {
+        b = Board(constants::STARTPOS);
+        i = 2;
+    } else if (lower(t[1]) == "fen") {
+        std::string fen;
+        i = 2;
+        while (i < t.size() && lower(t[i]) != "moves") {
+            if (!fen.empty()) fen += ' ';
+            fen += t[i++];
+        }
+        if (fen.empty() || !b.setFen(fen) || b.pieces(PieceType::KING, Color::WHITE).count() != 1 ||
+            b.pieces(PieceType::KING, Color::BLACK).count() != 1) {
+            emit_error("position", "invalid FEN: " + fen);
+            return;
+        }
+    } else {
+        emit_error("position", "expected 'startpos' or 'fen'");
+        return;
+    }
+    if (i < t.size() && lower(t[i]) == "moves") {
+        for (++i; i < t.size(); ++i) {
+            Movelist legal;
+            movegen::legalmoves(legal, b);
+            Move m = Move::NO_MOVE;
+            try {
+                m = uci::uciToMove(b, t[i]);
+            } catch (...) {
+                m = Move::NO_MOVE;
+            }
+            if (m == Move::NO_MOVE || std::find(legal.begin(), legal.end(), m) == legal.end()) {
+                emit_error("position", "illegal move: " + t[i]);
+                return;
+            }
+            b.makeMove(m);
+        }
+    }
+    board_ = b;
+}
+
+void UciEngine::cmd_go(const std::vector<std::string>& t) {
+    SearchLimits lim;
+    bool limited = false;
+    for (std::size_t i = 1; i < t.size(); ++i) {
+        const std::string k = lower(t[i]);
+        auto next = [&](long long& v) -> bool { return i + 1 < t.size() && parse_int(t[++i], v); };
+        long long v = 0;
+        if (k == "infinite") {
+            lim.infinite = true;
+        } else if (k == "searchmoves") {
+            while (i + 1 < t.size()) {
+                Move m = Move::NO_MOVE;
+                try {
+                    m = uci::uciToMove(board_, t[i + 1]);
+                } catch (...) {
+                    break;
+                }
+                Movelist legal;
+                movegen::legalmoves(legal, board_);
+                if (std::find(legal.begin(), legal.end(), m) == legal.end()) break;
+                lim.searchmoves.push_back(m);
+                ++i;
+            }
+        } else if (k == "perft") {
+            std::vector<std::string> pt = {"perft"};
+            if (i + 1 < t.size()) pt.push_back(t[i + 1]);
+            cmd_perft(pt, true);
+            return;
+        } else if (k == "ponder") {
+            lim.infinite = true;
+        } else if (next(v)) {
+            if (k == "depth") {
+                lim.depth = static_cast<int>(std::clamp<long long>(v, 1, Searcher::MAX_DEPTH));
+                limited = true;
+            } else if (k == "movetime") {
+                lim.movetime = std::max<long long>(1, v);
+                limited = true;
+            } else if (k == "nodes") {
+                lim.nodes = static_cast<std::uint64_t>(std::max<long long>(1, v));
+                limited = true;
+            } else if (k == "wtime") {
+                lim.wtime = std::max<long long>(0, v);
+                limited = true;
+            } else if (k == "btime") {
+                lim.btime = std::max<long long>(0, v);
+                limited = true;
+            } else if (k == "winc") {
+                lim.winc = std::max<long long>(0, v);
+            } else if (k == "binc") {
+                lim.binc = std::max<long long>(0, v);
+            } else if (k == "movestogo") {
+                lim.movestogo = static_cast<int>(std::max<long long>(0, v));
+            } else if (k == "multipv") {
+                lim.multipv = static_cast<int>(std::clamp<long long>(v, 1, 64));
+            } else if (k == "mate") {
+                lim.depth = static_cast<int>(std::clamp<long long>(2 * v + 1, 1, Searcher::MAX_DEPTH));
+                limited = true;
+            }
+        }
+    }
+    if (!limited) lim.infinite = true;
+    if (lim.multipv == 1) lim.multipv = multipv_;
+    const bool bot = personality_.bot_mode;
+    if (bot) lim.multipv = std::max(lim.multipv, personality_.bot_multipv);
+
+    const Board root = board_;
+    infinite_running_ = lim.infinite;
+    launch([this, lim, root, bot]() {
+        auto on_info = [this](const SearchResult& r) {
+            const std::int64_t ms = std::max<std::int64_t>(1, r.time_ms);
+            for (std::size_t k = 0; k < r.lines.size(); ++k) {
+                const RootLine& l = r.lines[k];
+                std::string s = "info depth " + std::to_string(l.depth) + " seldepth " + std::to_string(l.seldepth) +
+                                " multipv " + std::to_string(k + 1) + " score " + uci_score(l.score) + " nodes " +
+                                std::to_string(r.nodes) + " nps " + std::to_string(r.nodes * 1000 / ms) +
+                                " hashfull " + std::to_string(r.hashfull) + " time " + std::to_string(r.time_ms) +
+                                " pv";
+                for (const Move& m : l.pv) s += " " + uci::moveToUci(m);
+                emit(s);
+            }
+        };
+        SearchResult res = searcher_.search(root, lim, on_info);
+
+        // UCI: in infinite/ponder mode bestmove must wait for `stop`.
+        while (lim.infinite && !stop_requested_.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
+        infinite_running_ = false;
+        emit("info string search nodes " + std::to_string(res.nodes) + " aspiration_researches " +
+             std::to_string(res.aspiration_researches));
+        if (res.lines.empty()) {
+            emit("bestmove 0000");
+            return;
+        }
+        std::size_t chosen = 0;
+        if (bot && res.lines.size() > 1) {
+            double complexity = 0.0;
+            (void)complexity_json(root, res, complexity);
+            const double temp = effective_temperature(personality_.base_temperature, personality_.target_elo, complexity);
+            const double cap = blunder_cap(personality_.target_elo, complexity);
+            const int best = normalized_cp(res.lines[0].score);
+            std::vector<double> weights;
+            for (const auto& l : res.lines) {
+                const int s = normalized_cp(l.score);
+                if (best - s > cap || temp <= 0.5)
+                    weights.push_back(&l == &res.lines[0] ? 1.0 : 0.0);
+                else
+                    weights.push_back(std::exp((s - best) / temp));
+            }
+            std::discrete_distribution<std::size_t> dist(weights.begin(), weights.end());
+            chosen = dist(rng_);
+            double sum = 0;
+            for (double w : weights) sum += w;
+            emit("info string bot personality " + personality_.name + " temperature " + fmt_double(temp) +
+                 " complexity " + fmt_double(complexity) + " chosen " + uci::moveToUci(res.lines[chosen].move) +
+                 " probability " + fmt_double(weights[chosen] / sum));
+        }
+        const RootLine& line = res.lines[chosen];
+        std::string out = "bestmove " + uci::moveToUci(line.move);
+        if (line.pv.size() > 1) out += " ponder " + uci::moveToUci(line.pv[1]);
+        emit(out);
+    });
+}
+
+std::string UciEngine::line_json(const Board& root, const RootLine& line, bool with_traces) const {
+    std::string s = "{\"move\":" + quoted(uci::moveToUci(line.move)) + ",\"san\":" +
+                    quoted(uci::moveToSan(root, line.move)) + "," + score_json(line.score) +
+                    ",\"normalized_cp\":" + std::to_string(normalized_cp(line.score)) +
+                    ",\"depth\":" + std::to_string(line.depth) + ",\"pv\":[";
+    Board b = root;
+    std::string san;
+    for (std::size_t i = 0; i < line.pv.size(); ++i) {
+        if (i) {
+            s += ',';
+            san += ',';
+        }
+        s += quoted(uci::moveToUci(line.pv[i]));
+        san += quoted(uci::moveToSan(b, line.pv[i]));
+        b.makeMove(line.pv[i]);
+    }
+    s += "],\"pv_san\":[" + san + "]";
+    if (with_traces) {
+        Board after = root;
+        after.makeMove(line.move);
+        s += ",\"static_trace\":" + Evaluator::trace(after).to_json(after.getFen());
+        s += ",\"leaf_trace\":" + Evaluator::trace(b).to_json(b.getFen());
+    }
+    s += '}';
+    return s;
+}
+
+std::string UciEngine::complexity_json(const Board& root, const SearchResult& res, double& complexity_out) const {
+    Movelist legal;
+    movegen::legalmoves(legal, root);
+    int captures = 0, checks = 0;
+    for (const Move& m : legal) {
+        if (root.isCapture(m)) ++captures;
+        if (root.givesCheck(m) != CheckType::NO_CHECK) ++checks;
+    }
+    const EvalTrace tr = Evaluator::trace(root);
+    const int hanging = tr.features[F_HANGING][0] + tr.features[F_HANGING][1];
+    const int attack_units = std::max(tr.features[F_KING_ATTACK_UNITS][0], tr.features[F_KING_ATTACK_UNITS][1]);
+    const bool has_gap = res.lines.size() >= 2;
+    const int gap = has_gap ? normalized_cp(res.lines[0].score) - normalized_cp(res.lines[1].score) : 0;
+    const bool in_check = root.inCheck();
+    complexity_out = complexity_score(static_cast<int>(legal.size()), captures, checks, in_check, hanging,
+                                      attack_units, gap, has_gap);
+    return "{\"legal_moves\":" + std::to_string(legal.size()) + ",\"captures\":" + std::to_string(captures) +
+           ",\"checks\":" + std::to_string(checks) + ",\"in_check\":" + (in_check ? "true" : "false") +
+           ",\"hanging\":" + std::to_string(hanging) + ",\"king_attack_units\":" + std::to_string(attack_units) +
+           ",\"best_gap_cp\":" + (has_gap ? std::to_string(gap) : "null") + ",\"score\":" +
+           fmt_double(complexity_out) + "}";
+}
+
+void UciEngine::cmd_analyse(const std::vector<std::string>& t) {
+    SearchLimits lim;
+    bool traces = false;
+    std::string err;
+    lim.multipv = multipv_;
+    if (!parse_limits(t, 1, lim, traces, err)) {
+        emit_error("analyse", err);
+        return;
+    }
+    if (lim.depth == 0 && lim.movetime == 0 && lim.nodes == 0) lim.depth = 8;
+
+    const Board root = board_;
+    launch([this, lim, root, traces]() {
+        const SearchResult res = searcher_.search(root, lim);
+        double complexity = 0.0;
+        const std::string cx = complexity_json(root, res, complexity);
+        std::string s = "analysis {\"fen\":" + quoted(root.getFen()) + ",\"side_to_move\":\"" +
+                        (root.sideToMove() == Color::WHITE ? "white" : "black") +
+                        "\",\"personality\":" + quoted(personality_.name) + ",\"depth\":" + std::to_string(res.depth) +
+                        ",\"seldepth\":" + std::to_string(res.seldepth) + ",\"nodes\":" + std::to_string(res.nodes) +
+                        ",\"time_ms\":" + std::to_string(res.time_ms) + ",\"complexity\":" + cx +
+                        ",\"root_trace\":" + Evaluator::trace(root).to_json(root.getFen()) + ",\"candidates\":[";
+        for (std::size_t i = 0; i < res.lines.size(); ++i) {
+            if (i) s += ',';
+            s += line_json(root, res.lines[i], traces);
+        }
+        s += "]}";
+        emit(s);
+    });
+}
+
+void UciEngine::cmd_explain(const std::vector<std::string>& t) {
+    if (t.size() < 2) {
+        emit_error("explain", "usage: explain <uci-move> [depth N] [movetime MS]");
+        return;
+    }
+    Move user = Move::NO_MOVE;
+    try {
+        user = uci::uciToMove(board_, t[1]);
+    } catch (...) {
+        user = Move::NO_MOVE;
+    }
+    Movelist legal;
+    movegen::legalmoves(legal, board_);
+    if (user == Move::NO_MOVE || std::find(legal.begin(), legal.end(), user) == legal.end()) {
+        emit_error("explain", "illegal move: " + t[1]);
+        return;
+    }
+    SearchLimits lim;
+    bool traces = true;
+    std::string err;
+    if (!parse_limits(t, 2, lim, traces, err)) {
+        emit_error("explain", err);
+        return;
+    }
+    if (lim.depth == 0 && lim.movetime == 0 && lim.nodes == 0) lim.depth = 8;
+    lim.multipv = 1;
+
+    const Board root = board_;
+    launch([this, lim, root, user, legal_count = legal.size()]() {
+        // Coaching is objective: search with the neutral personality.
+        const Personality saved = searcher_.personality();
+        searcher_.set_personality(Personality{});
+
+        const SearchResult best_res = searcher_.search(root, lim);
+        RootLine best = best_res.lines.front();
+        RootLine user_line;
+        if (best.move == user) {
+            user_line = best;
+        } else {
+            SearchLimits ul = lim;
+            ul.searchmoves = {user};
+            const SearchResult ur = searcher_.search(root, ul);
+            user_line = ur.lines.front();
+            // A deeper look at the user's move can reveal it is actually best.
+            if (user_line.score > best.score) best = user_line;
+        }
+        searcher_.set_personality(saved);
+
+        const int delta = std::max(0, normalized_cp(best.score) - normalized_cp(user_line.score));
+        const std::string s =
+            "explain {\"fen\":" + quoted(root.getFen()) + ",\"side_to_move\":\"" +
+            (root.sideToMove() == Color::WHITE ? "white" : "black") + "\",\"depth\":" + std::to_string(best_res.depth) +
+            ",\"legal_moves\":" + std::to_string(legal_count) + ",\"is_best\":" + (best.move == user ? "true" : "false") +
+            ",\"delta_cp\":" + std::to_string(delta) + ",\"root_trace\":" + Evaluator::trace(root).to_json(root.getFen()) +
+            ",\"best\":" + line_json(root, best, true) + ",\"user\":" + line_json(root, user_line, true) + "}";
+        emit(s);
+    });
+}
+
+Board UciEngine::quiet_leaf(const Board& root, const std::vector<Move>& pv) {
+    Board b = root;
+    for (const Move& m : pv) b.makeMove(m);
+    for (const Move& m : searcher_.quiescence_line(b)) b.makeMove(m);
+    return b;
+}
+
+void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
+    // analyze_move move <uci> [depth N] [multipv K] [movetime MS]
+    std::string move_text;
+    bool has_move = false;
+    SearchLimits lim;
+    int requested_multipv = 1;
+    for (std::size_t i = 1; i < t.size(); i += 2) {
+        const std::string k = lower(t[i]);
+        if (k != "move" && k != "depth" && k != "multipv" && k != "movetime") {
+            emit_error("analyze_move", "unknown parameter '" + t[i] +
+                                           "' (usage: analyze_move move <uci> [depth N] [multipv K] [movetime MS])");
+            return;
+        }
+        if (i + 1 >= t.size()) {
+            emit_error("analyze_move", "missing value for '" + k + "'");
+            return;
+        }
+        if (k == "move") {
+            move_text = t[i + 1];
+            has_move = true;
+            continue;
+        }
+        long long v = 0;
+        if (!parse_int(t[i + 1], v) || v < 1) {
+            emit_error("analyze_move", "'" + k + "' must be a positive integer, got " + t[i + 1]);
+            return;
+        }
+        if (k == "depth")
+            lim.depth = static_cast<int>(std::min<long long>(v, Searcher::MAX_DEPTH));
+        else if (k == "multipv")
+            requested_multipv = static_cast<int>(std::min<long long>(v, 64));
+        else
+            lim.movetime = v;
+    }
+    if (!has_move) {
+        emit_error("analyze_move", "missing 'move <uci>' (usage: analyze_move move <uci> [depth N] [multipv K])");
+        return;
+    }
+    Movelist legal;
+    movegen::legalmoves(legal, board_);
+    if (legal.empty()) {
+        emit_error("analyze_move", "no legal moves in this position");
+        return;
+    }
+    Move played = Move::NO_MOVE;
+    try {
+        played = uci::uciToMove(board_, move_text);
+    } catch (...) {
+        played = Move::NO_MOVE;
+    }
+    if (played == Move::NO_MOVE || std::find(legal.begin(), legal.end(), played) == legal.end()) {
+        emit_error("analyze_move", "illegal move: " + move_text);
+        return;
+    }
+    if (lim.depth == 0 && lim.movetime == 0) lim.depth = 10;
+    lim.multipv = std::min(requested_multipv, static_cast<int>(legal.size()));
+
+    const Board root = board_;
+    launch([this, lim, root, played, legal_count = legal.size()]() {
+        const auto started = std::chrono::steady_clock::now();
+        // Coaching is objective: search with the neutral personality, restore it afterwards.
+        const Personality saved = searcher_.personality();
+        searcher_.set_personality(Personality{});
+
+        const SearchResult res = searcher_.search(root, lim);
+        if (res.lines.empty()) {
+            searcher_.set_personality(saved);
+            emit_error("analyze_move", "search produced no result");
+            return;
+        }
+        std::uint64_t nodes = res.nodes;
+        RootLine best = res.lines.front();
+        RootLine played_line = best;
+        if (best.move != played) {
+            SearchLimits forced = lim;
+            forced.multipv = 1;
+            forced.searchmoves = {played};
+            const SearchResult fr = searcher_.search(root, forced);
+            nodes += fr.nodes;
+            played_line = fr.lines.front();
+            // A dedicated search can show that the played move is in fact the best.
+            if (played_line.score > best.score) best = played_line;
+        }
+        const auto time_ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
+        const bool is_best = best.move == played;
+
+        const Board best_leaf = quiet_leaf(root, best.pv);
+        const Board played_leaf = is_best ? best_leaf : quiet_leaf(root, played_line.pv);
+        searcher_.set_personality(saved);
+
+        const EvalTrace best_tr = Evaluator::trace(best_leaf);
+        const EvalTrace played_tr = Evaluator::trace(played_leaf);
+        const bool white = root.sideToMove() == Color::WHITE;
+        const int sigma = white ? 1 : -1;
+        std::string delta = std::string("{\"perspective\":\"") + (white ? "white" : "black") +
+                            "\",\"total\":" + std::to_string(sigma * (played_tr.total - best_tr.total)) +
+                            ",\"terms\":{";
+        for (int term = 0; term < TERM_NB; ++term) {
+            if (term) delta += ',';
+            delta += quoted(TERM_NAMES[term]) + ":" + std::to_string(sigma * (played_tr.cp[term] - best_tr.cp[term]));
+        }
+        delta += "}}";
+
+        double complexity = 0.0;
+        const std::string cx = complexity_json(root, res, complexity);
+        const int delta_cp = std::max(0, normalized_cp(best.score) - normalized_cp(played_line.score));
+        std::string s = "analyze_move {\"fen\":" + quoted(root.getFen()) + ",\"side_to_move\":\"" +
+                        (white ? "white" : "black") + "\",\"move\":" + quoted(uci::moveToUci(played)) +
+                        ",\"depth\":" + std::to_string(res.depth) + ",\"multipv\":" + std::to_string(res.lines.size()) +
+                        ",\"legal_moves\":" + std::to_string(legal_count) + ",\"nodes\":" + std::to_string(nodes) +
+                        ",\"time_ms\":" + std::to_string(time_ms) + ",\"is_best\":" + (is_best ? "true" : "false") +
+                        ",\"delta_cp\":" + std::to_string(delta_cp) + ",\"best\":" + line_json(root, best, false) +
+                        ",\"played\":" + line_json(root, played_line, false) + ",\"candidates\":[";
+        for (std::size_t i = 0; i < res.lines.size(); ++i) {
+            if (i) s += ',';
+            s += line_json(root, res.lines[i], false);
+        }
+        s += "],\"complexity\":" + cx + ",\"root_trace\":" + Evaluator::trace(root).to_json(root.getFen()) +
+             ",\"best_leaf_trace\":" + best_tr.to_json(best_leaf.getFen()) +
+             ",\"played_leaf_trace\":" + played_tr.to_json(played_leaf.getFen()) + ",\"delta_trace\":" + delta + "}";
+        emit(s);
+    });
+}
+
+std::string UciEngine::personality_json() const {
+    const Personality& p = personality_;
+    std::string s = "{\"name\":" + quoted(p.name) + ",\"weights\":{";
+    for (int term = 0; term < TERM_NB; ++term) {
+        if (term) s += ',';
+        s += quoted(TERM_NAMES[term]) + ":" + std::to_string(p.weights[term]);
+    }
+    s += "},\"ks_own\":" + std::to_string(p.caution) + ",\"ks_enemy\":" + std::to_string(p.aggression) +
+         ",\"contempt\":" + std::to_string(p.contempt) + ",\"bot\":{\"enabled\":" + (p.bot_mode ? "true" : "false") +
+         ",\"target_elo\":" + std::to_string(p.target_elo) + ",\"temperature\":" + std::to_string(p.base_temperature) +
+         ",\"multipv\":" + std::to_string(p.bot_multipv) + ",\"seed\":" + std::to_string(p.seed) + "}}";
+    return s;
+}
+
+namespace {
+
+// Reads an integer field in [lo, hi]; on failure sets `err`.
+bool read_int(const json::Value& v, const std::string& path, long long lo, long long hi, int& out, std::string& err) {
+    if (v.type != json::Value::Type::Number || !v.integral) {
+        err = "'" + path + "' must be an integer in [" + std::to_string(lo) + ", " + std::to_string(hi) + "], got " +
+              (v.type == json::Value::Type::Number ? "a non-integer number" : std::string("a ") + v.type_name());
+        return false;
+    }
+    if (!v.fits_int64 || v.integer < lo || v.integer > hi) {
+        err = "'" + path + "' must be an integer in [" + std::to_string(lo) + ", " + std::to_string(hi) + "]";
+        return false;
+    }
+    out = static_cast<int>(v.integer);
+    return true;
+}
+
+bool require_object(const json::Value& v, const std::string& path, std::string& err) {
+    if (v.type == json::Value::Type::Object) return true;
+    err = "'" + path + "' must be an object, got a " + v.type_name();
+    return false;
+}
+
+// Applies a set_personality document to `p`. Returns false (with `err`) on the first violation.
+bool apply_personality(const json::Value& doc, Personality& p, std::string& err) {
+    if (doc.type != json::Value::Type::Object) {
+        err = std::string("expected a JSON object, got a ") + doc.type_name();
+        return false;
+    }
+    for (const json::Member& m : doc.object) {
+        const json::Value& v = m.value;
+        if (m.key == "name") {
+            if (v.type != json::Value::Type::String) {
+                err = std::string("'name' must be a string, got a ") + v.type_name();
+                return false;
+            }
+            const bool printable = std::all_of(v.string.begin(), v.string.end(), [](char c) {
+                return static_cast<unsigned char>(c) > 0x20 && static_cast<unsigned char>(c) < 0x7F;
+            });
+            if (v.string.empty() || v.string.size() > 64 || !printable) {
+                err = "'name' must be 1-64 printable ASCII characters without spaces";
+                return false;
+            }
+            p.name = v.string;
+        } else if (m.key == "weights") {
+            if (!require_object(v, "weights", err)) return false;
+            for (const json::Member& w : v.object) {
+                const auto it = std::find(TERM_NAMES.begin(), TERM_NAMES.end(), w.key);
+                if (it == TERM_NAMES.end()) {
+                    err = "unknown key 'weights." + w.key + "'";
+                    return false;
+                }
+                const auto term = static_cast<std::size_t>(it - TERM_NAMES.begin());
+                if (!read_int(w.value, "weights." + w.key, 0, 400, p.weights[term], err)) return false;
+            }
+        } else if (m.key == "ks_own") {
+            if (!read_int(v, "ks_own", 0, 400, p.caution, err)) return false;
+        } else if (m.key == "ks_enemy") {
+            if (!read_int(v, "ks_enemy", 0, 400, p.aggression, err)) return false;
+        } else if (m.key == "contempt") {
+            if (!read_int(v, "contempt", -500, 500, p.contempt, err)) return false;
+        } else if (m.key == "bot") {
+            if (!require_object(v, "bot", err)) return false;
+            for (const json::Member& b : v.object) {
+                if (b.key == "enabled") {
+                    if (b.value.type != json::Value::Type::Bool) {
+                        err = std::string("'bot.enabled' must be a boolean, got a ") + b.value.type_name();
+                        return false;
+                    }
+                    p.bot_mode = b.value.boolean;
+                } else if (b.key == "target_elo") {
+                    if (!read_int(b.value, "bot.target_elo", 400, 3200, p.target_elo, err)) return false;
+                } else if (b.key == "temperature") {
+                    if (!read_int(b.value, "bot.temperature", 0, 1000, p.base_temperature, err)) return false;
+                } else if (b.key == "multipv") {
+                    if (!read_int(b.value, "bot.multipv", 1, 32, p.bot_multipv, err)) return false;
+                } else if (b.key == "seed") {
+                    int seed = 0;
+                    if (!read_int(b.value, "bot.seed", 0, 2147483647, seed, err)) return false;
+                    p.seed = static_cast<unsigned>(seed);
+                } else {
+                    err = "unknown key 'bot." + b.key + "'";
+                    return false;
+                }
+            }
+        } else {
+            err = "unknown key '" + m.key + "'";
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+void UciEngine::cmd_set_personality(const std::string& line) {
+    // set_personality json <compact-json>: the JSON is the raw remainder of the line.
+    static constexpr const char* usage = "usage: set_personality json <json-object>";
+    const auto skip_ws = [&](std::size_t i) {
+        while (i < line.size() && std::isspace(static_cast<unsigned char>(line[i]))) ++i;
+        return i;
+    };
+    const auto token_end = [&](std::size_t i) {
+        while (i < line.size() && !std::isspace(static_cast<unsigned char>(line[i]))) ++i;
+        return i;
+    };
+    std::size_t pos = token_end(skip_ws(0));  // past "set_personality"
+    const std::size_t kw_begin = skip_ws(pos);
+    const std::size_t kw_end = token_end(kw_begin);
+    if (lower(line.substr(kw_begin, kw_end - kw_begin)) != "json") {
+        emit_error("set_personality", usage);
+        return;
+    }
+    pos = skip_ws(kw_end);
+    std::string_view payload(line);
+    payload.remove_prefix(pos);
+
+    json::ParseError perr;
+    const std::optional<json::Value> doc = json::parse(payload, perr);
+    if (!doc) {
+        emit_error("set_personality", perr.describe());
+        return;
+    }
+    Personality next = personality_;
+    std::string err;
+    if (!apply_personality(*doc, next, err)) {
+        emit_error("set_personality", err);
+        return;
+    }
+    const bool reseed_needed = next.seed != personality_.seed;
+    personality_ = next;
+    searcher_.set_personality(personality_);  // hot-swap: the TT is cleared before the next search
+    if (reseed_needed) reseed();
+    emit("personality " + personality_json());
+}
+
+void UciEngine::cmd_eval_json(const std::vector<std::string>& t) {
+    // eval_json            -> objective (neutral personality) breakdown
+    // eval_json weighted   -> current personality, engine colour = side to move
+    const std::string keyword = lower(t[0]) == "trace" ? "trace" : "eval_json";
+    bool weighted = false;
+    for (std::size_t i = 1; i < t.size(); ++i) {
+        if (lower(t[i]) == "weighted") {
+            weighted = true;
+        } else {
+            emit_error(keyword, "unknown argument '" + t[i] + "' (usage: eval_json [weighted])");
+            return;
+        }
+    }
+    EvalTrace tr;
+    if (weighted)
+        Evaluator::evaluate(board_, personality_, board_.sideToMove(), &tr);
+    else
+        tr = Evaluator::trace(board_);
+    emit(keyword + " " + tr.to_json(board_.getFen()));
+}
+
+void UciEngine::cmd_see(const std::vector<std::string>& t) {
+    if (t.size() != 2) {
+        emit_error("see", "usage: see <uci-move>");
+        return;
+    }
+    Move m = Move::NO_MOVE;
+    try {
+        m = uci::uciToMove(board_, t[1]);
+    } catch (...) {
+        m = Move::NO_MOVE;
+    }
+    Movelist legal;
+    movegen::legalmoves(legal, board_);
+    if (m == Move::NO_MOVE || std::find(legal.begin(), legal.end(), m) == legal.end()) {
+        emit_error("see", "illegal move: " + t[1]);
+        return;
+    }
+    emit("see {\"move\":" + quoted(t[1]) + ",\"value\":" + std::to_string(Searcher::see(board_, m)) + "}");
+}
+
+void UciEngine::cmd_bench(const std::vector<std::string>& t) {
+    // bench [depth N]: fixed positions, neutral personality, fresh hash per position.
+    int depth = BENCH_DEFAULT_DEPTH;
+    for (std::size_t i = 1; i < t.size(); i += 2) {
+        if (lower(t[i]) != "depth") {
+            emit_error("bench", "unknown parameter '" + t[i] + "' (usage: bench [depth 1..20])");
+            return;
+        }
+        long long v = 0;
+        if (i + 1 >= t.size() || !parse_int(t[i + 1], v) || v < 1 || v > BENCH_MAX_DEPTH) {
+            emit_error("bench", "usage: bench [depth 1..20]");
+            return;
+        }
+        depth = static_cast<int>(v);
+    }
+    static const std::array<const char*, 8> positions = {
+        "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+        "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1",
+        "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8",
+        "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+        "r1bq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQ - 0 8",
+        "8/5pk1/6p1/8/3R4/6P1/5PK1/3r4 w - - 0 1",
+    };
+    launch([this, depth]() {
+        const Personality saved = searcher_.personality();
+        searcher_.set_personality(Personality{});
+        // The signature must not depend on the user's Hash setting: bench always uses the default size.
+        if (hash_mb_ != DEFAULT_HASH_MB) searcher_.set_hash(DEFAULT_HASH_MB);
+        SearchLimits lim;
+        lim.depth = depth;
+        std::uint64_t total = 0;
+        std::string per;
+        const auto start = std::chrono::steady_clock::now();
+        for (const char* fen : positions) {
+            if (stop_requested_.load()) break;
+            searcher_.clear();
+            const SearchResult r = searcher_.search(Board(fen), lim);
+            total += r.nodes;
+            if (!per.empty()) per += ',';
+            per += std::to_string(r.nodes);
+        }
+        const auto ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+        if (hash_mb_ != DEFAULT_HASH_MB) searcher_.set_hash(hash_mb_);
+        searcher_.clear();
+        searcher_.set_personality(saved);
+        // A stopped search returns early: its node counts are not the signature, so never report them as one.
+        if (stop_requested_.load()) {
+            emit_error("bench", "interrupted by stop/quit before completion; no signature reported");
+            return;
+        }
+        emit("bench {\"depth\":" + std::to_string(depth) + ",\"positions\":" + std::to_string(positions.size()) +
+             ",\"nodes\":" + std::to_string(total) + ",\"time_ms\":" + std::to_string(ms) + ",\"nps\":" +
+             std::to_string(total * 1000 / static_cast<std::uint64_t>(std::max<long long>(1, ms))) +
+             ",\"per_position\":[" + per + "]}");
+    });
+}
+
+void UciEngine::cmd_perft(const std::vector<std::string>& t, bool divide) {
+    long long depth = 0;
+    if (t.size() < 2 || !parse_int(t[1], depth) || depth < 0 || depth > 12) {
+        emit_error(divide ? "divide" : "perft", "usage: perft <depth 0..12>");
+        return;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    Board b = board_;
+    std::uint64_t total = 0;
+    std::string moves_json;
+    if (divide && depth >= 1) {
+        Movelist moves;
+        movegen::legalmoves(moves, b);
+        for (const Move& m : moves) {
+            b.makeMove(m);
+            const std::uint64_t n = perft(b, static_cast<int>(depth) - 1);
+            b.unmakeMove(m);
+            total += n;
+            if (!moves_json.empty()) moves_json += ',';
+            moves_json += quoted(uci::moveToUci(m)) + ":" + std::to_string(n);
+        }
+    } else {
+        total = perft(b, static_cast<int>(depth));
+    }
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    std::string s = std::string(divide ? "divide" : "perft") + " {\"depth\":" + std::to_string(depth) +
+                    ",\"nodes\":" + std::to_string(total) + ",\"time_ms\":" + std::to_string(ms) +
+                    ",\"nps\":" + std::to_string(total * 1000 / static_cast<std::uint64_t>(std::max<long long>(1, ms)));
+    if (divide) s += ",\"moves\":{" + moves_json + "}";
+    s += "}";
+    emit(s);
+}
+
+}  // namespace regence

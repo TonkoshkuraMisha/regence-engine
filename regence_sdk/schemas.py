@@ -1,0 +1,391 @@
+"""Pydantic v2 models mirroring the engine's JSON protocol and SDK outputs."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+TERM_NAMES: tuple[str, ...] = (
+    "material",
+    "psqt",
+    "pawn_structure",
+    "mobility",
+    "king_safety",
+    "threats",
+    "space_and_outposts",
+    "tempo",
+)
+
+# UCI option names for each personality weight (see core/src/uci_ext.cpp).
+TERM_OPTION_NAMES: dict[str, str] = {
+    "material": "W_Material",
+    "psqt": "W_PSQT",
+    "pawn_structure": "W_PawnStructure",
+    "mobility": "W_Mobility",
+    "king_safety": "W_KingSafety",
+    "threats": "W_Threats",
+    "space_and_outposts": "W_Space",
+    "tempo": "W_Tempo",
+}
+
+Side = Literal["white", "black"]
+
+
+def opposite(side: Side) -> Side:
+    return "black" if side == "white" else "white"
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+# ---------------------------------------------------------------------------
+# Static evaluation trace
+# ---------------------------------------------------------------------------
+class PhaseScore(_Model):
+    mg: int
+    eg: int
+
+
+class TermBreakdown(_Model):
+    white: PhaseScore
+    black: PhaseScore
+    cp: int = Field(description="Final white-POV tapered contribution in centipawns")
+
+
+class EvalTrace(_Model):
+    """Exact decomposition of a static evaluation: ``total == sum(term.cp)``."""
+
+    fen: str
+    side_to_move: Side
+    phase: int = Field(ge=0, le=24)
+    total: int = Field(description="White-POV evaluation in centipawns")
+    total_stm: int = Field(description="Side-to-move-POV evaluation in centipawns")
+    terms: dict[str, TermBreakdown]
+    features: dict[Side, dict[str, int]]
+
+    @field_validator("terms")
+    @classmethod
+    def _all_terms_present(cls, v: dict[str, TermBreakdown]) -> dict[str, TermBreakdown]:
+        missing = set(TERM_NAMES) - set(v)
+        if missing:
+            raise ValueError(f"trace is missing terms: {sorted(missing)}")
+        return v
+
+    def term_cp(self, term: str, perspective: Side = "white") -> int:
+        cp = self.terms[term].cp
+        return cp if perspective == "white" else -cp
+
+    def total_for(self, perspective: Side) -> int:
+        return self.total if perspective == "white" else -self.total
+
+    def feature(self, name: str, side: Side) -> int:
+        return self.features[side][name]
+
+    def material_balance(self, perspective: Side) -> int:
+        """Material balance in pawn units (P=1, N=B=3, R=5, Q=9) for ``perspective``."""
+        values = {"pawns": 1, "knights": 3, "bishops": 3, "rooks": 5, "queens": 9}
+
+        def total(side: Side) -> int:
+            return sum(self.features[side][k] * v for k, v in values.items())
+
+        return total(perspective) - total(opposite(perspective))
+
+
+# ---------------------------------------------------------------------------
+# Search / analysis
+# ---------------------------------------------------------------------------
+class Complexity(_Model):
+    legal_moves: int
+    captures: int
+    checks: int
+    in_check: bool
+    hanging: int
+    king_attack_units: int = Field(ge=0, description="Max king attack units over both colours (kappa)")
+    best_gap_cp: int | None
+    score: float = Field(ge=0.0, le=1.0)
+
+
+class Candidate(_Model):
+    move: str
+    san: str
+    score_cp: int = Field(description="Side-to-move POV; mates map to +-(10000 - moves)")
+    mate: int | None = None
+    normalized_cp: int = Field(description="Bounded score used by the Boltzmann sampler")
+    depth: int
+    pv: list[str]
+    pv_san: list[str]
+    static_trace: EvalTrace | None = None
+    leaf_trace: EvalTrace | None = None
+
+
+class Analysis(_Model):
+    fen: str
+    side_to_move: Side
+    personality: str
+    depth: int
+    seldepth: int
+    nodes: int
+    time_ms: int
+    complexity: Complexity
+    root_trace: EvalTrace
+    candidates: list[Candidate]
+
+    @property
+    def best(self) -> Candidate:
+        if not self.candidates:
+            raise ValueError("position has no legal moves")
+        return self.candidates[0]
+
+
+class EngineExplain(_Model):
+    fen: str
+    side_to_move: Side
+    depth: int
+    legal_moves: int
+    is_best: bool
+    delta_cp: int
+    root_trace: EvalTrace
+    best: Candidate
+    user: Candidate
+
+
+class DeltaTrace(_Model):
+    """Per-domain loss of the played move vs the best move, from the mover's point of view.
+
+    ``terms[d] = sigma * (played_leaf.terms[d].cp - best_leaf.terms[d].cp)``; negative means worse.
+    """
+
+    perspective: Side
+    total: int
+    terms: dict[str, int]
+
+    @field_validator("terms")
+    @classmethod
+    def _exact_terms(cls, v: dict[str, int]) -> dict[str, int]:
+        if set(v) != set(TERM_NAMES):
+            raise ValueError(f"delta_trace terms must be exactly {list(TERM_NAMES)}, got {sorted(v)}")
+        return v
+
+
+class AnalyzeMoveResult(_Model):
+    """Reply to ``analyze_move`` (ARCHITECTURE.md §6.4)."""
+
+    fen: str
+    side_to_move: Side
+    move: str
+    depth: int = Field(ge=0)
+    multipv: int = Field(ge=1)
+    legal_moves: int = Field(ge=1)
+    nodes: int = Field(ge=0)
+    time_ms: int = Field(ge=0)
+    is_best: bool
+    delta_cp: int = Field(ge=0)
+    best: Candidate
+    played: Candidate
+    candidates: list[Candidate]
+    complexity: Complexity
+    root_trace: EvalTrace
+    best_leaf_trace: EvalTrace
+    played_leaf_trace: EvalTrace
+    delta_trace: DeltaTrace
+
+
+class BotSettings(_Model):
+    enabled: bool
+    target_elo: int = Field(ge=400, le=3200)
+    temperature: int = Field(ge=0, le=1000)
+    multipv: int = Field(ge=1, le=32)
+    seed: int = Field(ge=0, le=2_147_483_647)
+
+
+class PersonalityEcho(_Model):
+    """Full effective personality echoed by ``set_personality`` (ARCHITECTURE.md §6.5)."""
+
+    name: str = Field(min_length=1, max_length=64)
+    weights: dict[str, int]
+    ks_own: int = Field(ge=0, le=400)
+    ks_enemy: int = Field(ge=0, le=400)
+    contempt: int = Field(ge=-500, le=500)
+    bot: BotSettings
+
+    @field_validator("weights")
+    @classmethod
+    def _all_weights(cls, v: dict[str, int]) -> dict[str, int]:
+        if set(v) != set(TERM_NAMES):
+            raise ValueError(f"weights must contain exactly {list(TERM_NAMES)}, got {sorted(v)}")
+        for term, w in v.items():
+            if not 0 <= w <= 400:
+                raise ValueError(f"weight for {term} must be in [0, 400], got {w}")
+        return v
+
+
+class BenchResult(_Model):
+    """Reply to ``bench``: ``nodes`` is the engine's deterministic search signature."""
+
+    depth: int = Field(ge=1, le=20)
+    positions: int = Field(ge=1)
+    nodes: int = Field(ge=0)
+    time_ms: int = Field(ge=0)
+    nps: int = Field(ge=0)
+    per_position: list[int]
+
+
+class InfoLine(_Model):
+    depth: int
+    seldepth: int | None = None
+    multipv: int = 1
+    score_cp: int | None = None
+    mate: int | None = None
+    nodes: int | None = None
+    nps: int | None = None
+    time_ms: int | None = None
+    pv: list[str] = Field(default_factory=list)
+
+
+class BestMove(_Model):
+    move: str
+    ponder: str | None = None
+    info: list[InfoLine] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list, description="'info string' lines emitted during search")
+
+
+class PerftResult(_Model):
+    depth: int
+    nodes: int
+    time_ms: int
+    nps: int
+    moves: dict[str, int] | None = None
+
+
+# ---------------------------------------------------------------------------
+# Coaching
+# ---------------------------------------------------------------------------
+class MoveClassification(StrEnum):
+    BEST = "best"
+    EXCELLENT = "excellent"
+    GOOD = "good"
+    INACCURACY = "inaccuracy"
+    MISTAKE = "mistake"
+    BLUNDER = "blunder"
+
+    @property
+    def severity(self) -> int:
+        return list(MoveClassification).index(self)
+
+    @property
+    def label_ru(self) -> str:
+        return _CLASSIFICATION_RU[self]
+
+
+_CLASSIFICATION_RU: dict[MoveClassification, str] = {
+    MoveClassification.BEST: "лучший ход",
+    MoveClassification.EXCELLENT: "отличный ход",
+    MoveClassification.GOOD: "хороший ход",
+    MoveClassification.INACCURACY: "неточность",
+    MoveClassification.MISTAKE: "ошибка",
+    MoveClassification.BLUNDER: "грубая ошибка",
+}
+
+
+class CoachingInsight(_Model):
+    term: str = Field(description="Evaluation domain, or 'mate' for forced-mate insights")
+    category: Literal["tactical", "positional"]
+    impact_cp: int = Field(description="Mover-POV effect vs. the best line (negative = worse)")
+    message: str = Field(description="Russian explanation")
+
+
+class MoveExplanation(_Model):
+    """Coaching verdict for one move (ARCHITECTURE.md §7); all text is in Russian."""
+
+    fen: str
+    side_to_move: Side
+    depth: int
+    played_move: str
+    played_san: str
+    best_move: str
+    best_san: str
+    classification: MoveClassification
+    motif: Literal["tactical", "positional", "none"]
+    delta_cp: int = Field(ge=0)
+    win_prob_loss: float = Field(ge=0, description="Expected-score loss in percentage points")
+    played_score_cp: int
+    best_score_cp: int
+    played_mate: int | None
+    best_mate: int | None
+    term_deltas: dict[str, int] = Field(description="delta_trace.terms: mover POV, played leaf - best leaf")
+    insights: list[CoachingInsight]
+    summary: str
+    best_line_san: list[str]
+    played_line_san: list[str]
+
+
+# ---------------------------------------------------------------------------
+# Bots
+# ---------------------------------------------------------------------------
+class TimeModel(_Model):
+    base_seconds: float = Field(default=6.0, gt=0)
+    complexity_factor: float = Field(default=1.6, ge=0)
+    variance: float = Field(default=0.35, ge=0, description="Sigma of the log-normal noise")
+    min_seconds: float = Field(default=0.3, gt=0)
+
+
+class BotProfile(_Model):
+    name: str = Field(pattern=r"^[!-~]{1,64}$", description="Engine personality name: printable ASCII, no spaces")
+    display_name: str
+    description: str
+    weights: dict[str, int] = Field(default_factory=lambda: {t: 100 for t in TERM_NAMES})
+    aggression: int = Field(default=100, ge=0, le=400)
+    caution: int = Field(default=100, ge=0, le=400)
+    contempt: int = Field(default=0, ge=-500, le=500)
+    target_elo: int = Field(default=2600, ge=400, le=3200)
+    base_temperature: float = Field(default=10.0, ge=0, description="Centipawns at 2600 Elo, zero complexity")
+    multipv: int = Field(default=6, ge=1, le=32)
+    depth: int = Field(default=8, ge=1, le=64)
+    movetime_ms: int | None = Field(default=None, ge=1)
+    time_model: TimeModel = Field(default_factory=TimeModel)
+
+    @field_validator("weights")
+    @classmethod
+    def _validate_weights(cls, v: dict[str, int]) -> dict[str, int]:
+        unknown = set(v) - set(TERM_NAMES)
+        if unknown:
+            raise ValueError(f"unknown evaluation terms: {sorted(unknown)}")
+        for term, w in v.items():
+            if not 0 <= w <= 400:
+                raise ValueError(f"weight for {term} must be in [0, 400], got {w}")
+        return {t: v.get(t, 100) for t in TERM_NAMES}
+
+    def to_personality(self) -> dict[str, Any]:
+        """``set_personality`` document (ARCHITECTURE.md §6.5). Engine-side bot mode stays off:
+        sampling is done by :class:`regence_sdk.bot_selector.BotSelector`."""
+        return {
+            "name": self.name,
+            "weights": dict(self.weights),
+            "ks_own": self.caution,
+            "ks_enemy": self.aggression,
+            "contempt": self.contempt,
+            "bot": {"enabled": False},
+        }
+
+
+class CandidateProbability(_Model):
+    move: str
+    san: str
+    normalized_cp: int
+    probability: float
+
+
+class BotDecision(_Model):
+    profile: str
+    move: str
+    san: str
+    probability: float
+    temperature: float
+    complexity: float
+    blunder_cap: float
+    think_time_s: float
+    candidates: list[CandidateProbability]
+    analysis: Analysis

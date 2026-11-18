@@ -1,0 +1,100 @@
+#pragma once
+// Standard UCI protocol plus single-line JSON extensions for coaching and bots.
+//
+// Extension commands (each answers with exactly one line "<keyword> <json>"):
+//   eval_json [weighted]                    -> eval_json {EvalTrace}   (alias: trace)
+//   perft <depth>                           -> perft {"depth","nodes","time_ms","nps"}
+//   divide <depth>                          -> divide {"depth","nodes","moves":{uci:count}}
+//   analyse [depth N] [movetime MS] [nodes N] [multipv K] [traces]
+//                                           -> analysis {...candidates, complexity...}
+//   analyze_move move <uci> [depth N] [multipv K] [movetime MS]
+//                                           -> analyze_move {...best/played leaf traces, delta_trace...}
+//   explain <uci> [depth N] [movetime MS]   -> explain {...user vs best, traces...}   (legacy)
+//   set_personality json <compact-json>     -> personality {...full effective personality...}
+//   d                                       -> fen <fen>
+//   see <uci>                               -> see {"move","value"}      (static exchange evaluation)
+//   allocs                                  -> allocs {"count"}          (heap allocations since start)
+//   bench [depth N]                         -> bench {"depth","positions","nodes","time_ms","nps","per_position"}
+// Failures answer with: error {"command": ..., "message": ...}
+
+#include <atomic>
+#include <istream>
+#include <mutex>
+#include <random>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <chess.hpp>
+
+#include "personality.hpp"
+#include "search.hpp"
+
+namespace regence {
+
+inline constexpr const char* ENGINE_NAME = "Regence 0.1.0";
+inline constexpr const char* ENGINE_AUTHOR = "Regence Engine Authors";
+inline constexpr std::size_t DEFAULT_HASH_MB = 16;
+inline constexpr int BENCH_DEFAULT_DEPTH = 10;
+inline constexpr int BENCH_MAX_DEPTH = 20;
+
+class UciEngine {
+   public:
+    UciEngine();
+    ~UciEngine();
+
+    // Reads commands until EOF or `quit`.
+    void loop(std::istream& in);
+
+    // Handles one command line. Returns false when the engine should exit.
+    bool handle(const std::string& line);
+
+   private:
+    void cmd_uci();
+    void cmd_setoption(const std::vector<std::string>& tokens);
+    void cmd_position(const std::vector<std::string>& tokens);
+    void cmd_go(const std::vector<std::string>& tokens);
+    void cmd_analyse(const std::vector<std::string>& tokens);
+    void cmd_explain(const std::vector<std::string>& tokens);
+    void cmd_analyze_move(const std::vector<std::string>& tokens);
+    void cmd_set_personality(const std::string& line);
+    void cmd_eval_json(const std::vector<std::string>& tokens);
+    void cmd_perft(const std::vector<std::string>& tokens, bool divide);
+    void cmd_see(const std::vector<std::string>& tokens);
+    void cmd_bench(const std::vector<std::string>& tokens);
+
+    void launch(std::function<void()> job);
+    void wait_search();
+    void emit(const std::string& line);
+    void emit_error(const std::string& command, const std::string& message);
+    void reseed();
+
+    [[nodiscard]] std::string line_json(const chess::Board& root, const RootLine& line, bool with_traces) const;
+    [[nodiscard]] std::string complexity_json(const chess::Board& root, const SearchResult& result,
+                                              double& complexity_out) const;
+    [[nodiscard]] std::string personality_json() const;
+    // Plays `pv` from `root`, extends it by quiescence to a quiet leaf (worker thread only).
+    [[nodiscard]] chess::Board quiet_leaf(const chess::Board& root, const std::vector<chess::Move>& pv);
+
+    chess::Board board_;
+    Searcher searcher_;
+    Personality personality_;
+    int multipv_ = 1;
+    std::size_t hash_mb_ = DEFAULT_HASH_MB;
+
+    std::thread worker_;
+    std::atomic<bool> stop_requested_{false};
+    std::atomic<bool> infinite_running_{false};
+    std::mutex out_mutex_;
+    std::mt19937_64 rng_;
+};
+
+// Shared helpers (exposed for reuse/testing).
+std::uint64_t perft(chess::Board& board, int depth);
+// Bounded centipawn score used by the Boltzmann sampler (mates -> +-2000).
+int normalized_cp(int score);
+// Position complexity C in [0, 1] (ARCHITECTURE.md §5.2).
+double complexity_score(int legal_moves, int captures, int checks, bool in_check, int hanging, int king_attack_units,
+                        int best_gap_cp, bool has_gap);
+
+}  // namespace regence
