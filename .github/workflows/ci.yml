@@ -91,13 +91,23 @@ jobs:
             THIRD_PARTY_NOTICES.md
 
   linux-gcc:
-    name: Linux (GCC)
+    # Built inside manylinux_2_28 (AlmaLinux 8, glibc 2.28, GCC 14 toolset) so the binary runs on
+    # Ubuntu 20.04+, Debian 10+, RHEL/Rocky/Alma 8+; a glibc-2.39 host would raise that floor.
+    name: Linux (manylinux_2_28, GCC 14)
     runs-on: ubuntu-24.04
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    env:
+      UV_PYTHON: /opt/python/cp312-cp312/bin/python3.12
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y g++ ninja-build cmake
+      - name: Install Ninja (cmake, uv and Python 3.12 come with the image)
+        run: |
+          pipx install ninja
+          g++ --version | head -1
+          cmake --version | head -1
+          ninja --version
+          uv --version
 
       - name: Configure
         run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DREGENCE_PORTABLE=ON
@@ -105,7 +115,7 @@ jobs:
       - name: Build
         run: cmake --build build
 
-      - name: Runtime dependency check (C++ runtime embedded, glibc <= 2.34)
+      - name: Runtime dependency check (C++ runtime embedded, glibc <= 2.28)
         run: |
           objdump -p build/bin/regence_engine | grep NEEDED | tee needed.txt
           if grep -vE 'NEEDED +(libc\.so\.6|libm\.so\.6|ld-linux-x86-64\.so\.2)$' needed.txt; then
@@ -114,8 +124,8 @@ jobs:
           fi
           max=$(objdump -T build/bin/regence_engine | grep -oE 'GLIBC_[0-9.]+' | sort -uV | tail -1)
           echo "highest glibc symbol version: $max"
-          if [ "$(printf '%s\n' "$max" GLIBC_2.34 | sort -V | tail -1)" != GLIBC_2.34 ]; then
-            objdump -T build/bin/regence_engine | grep -E 'GLIBC_2\.(3[5-9]|[4-9][0-9])' >&2
+          if [ "$(printf '%s\n' "$max" GLIBC_2.28 | sort -V | tail -1)" != GLIBC_2.28 ]; then
+            objdump -T build/bin/regence_engine | grep -E 'GLIBC_2\.(29|[3-9][0-9])' >&2
             exit 1
           fi
 
@@ -126,10 +136,6 @@ jobs:
           echo "$out" | grep -qx uciok
           echo "$out" | grep -qx readyok
           echo "$out" | grep -q '"nodes":4865609'
-
-      - uses: astral-sh/setup-uv@v10.3.3
-        with:
-          python-version: "3.12"
 
       - name: Sync Python environment
         run: uv sync --locked
