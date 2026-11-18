@@ -24,6 +24,8 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
 cmake --build build
 ```
 
+This optimises for the build machine (`-march=native`). To build a binary for other machines, add `-DREGENCE_PORTABLE=ON` (targets x86-64-v3: any CPU with AVX2, roughly 2015 and newer); the release binaries are built this way.
+
 The binary is `build/bin/regence_engine.exe` (Windows) or `build/bin/regence_engine` (Linux). MinGW builds are fully static: the only DLL imports are `KERNEL32.dll` and the `api-ms-win-crt-*` runtime.
 
 ```powershell

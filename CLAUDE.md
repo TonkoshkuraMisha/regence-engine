@@ -69,6 +69,7 @@ Do **not** run `uv init` (already initialised). Do not commit `build/`, `.venv/`
 - `CMAKE_CXX_STANDARD 20`, extensions **off**.
 - Warnings: `-Wall -Wextra -Wpedantic` (GCC/Clang), `/W4` (MSVC). **The build must stay warning-free.** `chess.hpp` is included as a `SYSTEM` header, so its warnings are not ours.
 - Release optimisation via generator expressions only: GCC/Clang `-O3 -march=native -funroll-loops`; MSVC `/O2 /Ob2 /Oi /Ot /arch:AVX2`. Never hard-code GCC flags unconditionally.
+- **Distributed binaries are built with `-DREGENCE_PORTABLE=ON`**, which replaces `-march=native` with `-march=x86-64-v3` (AVX2). CI always uses it, so release artifacts run on any x86-64 CPU from about 2015 on. A native build on a developer machine may contain AVX-512 instructions and must never be distributed. Search results do not depend on this option (same `bench` signature).
 - Output directory is forced to `${CMAKE_BINARY_DIR}/bin` for **all** configurations (`CMAKE_RUNTIME_OUTPUT_DIRECTORY[_<CONFIG>]`).
 - **Static linking on MinGW is mandatory**: `target_link_options(regence_engine PRIVATE -static)`, so `libstdc++`, `libgcc` and `libwinpthread` are embedded. Verify with `objdump -p build\bin\regence_engine.exe | Select-String "DLL Name"`: only `KERNEL32.dll` and `api-ms-win-crt-*` may appear.
 

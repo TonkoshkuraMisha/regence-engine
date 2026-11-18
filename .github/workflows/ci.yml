@@ -30,7 +30,7 @@ jobs:
 
       - name: Configure (CMake + Ninja + g++)
         shell: msys2 {0}
-        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DREGENCE_PORTABLE=ON
 
       - name: Build
         shell: msys2 {0}
@@ -100,7 +100,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y g++ ninja-build cmake
 
       - name: Configure
-        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DREGENCE_PORTABLE=ON
 
       - name: Build
         run: cmake --build build

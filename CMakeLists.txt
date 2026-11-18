@@ -57,13 +57,22 @@ set(REGENCE_MSVC "$<CXX_COMPILER_ID:MSVC>")
 set(REGENCE_GCC_CLANG "$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>")
 set(REGENCE_RELEASE "$<CONFIG:Release>")
 
+# Distributed binaries (CI, releases) must run on any reasonably modern x86-64 CPU, not only on the build
+# machine: REGENCE_PORTABLE targets x86-64-v3 (AVX2, BMI2, FMA; Intel Haswell / AMD Excavator, 2013-2015+).
+option(REGENCE_PORTABLE "Target x86-64-v3 instead of -march=native (for distributed binaries)" OFF)
+if(REGENCE_PORTABLE)
+    set(REGENCE_GCC_ARCH "-march=x86-64-v3")
+else()
+    set(REGENCE_GCC_ARCH "-march=native")
+endif()
+
 target_compile_options(regence_engine PRIVATE
     # Warnings (all configurations)
     "$<${REGENCE_MSVC}:/W4;/EHsc;/utf-8;/permissive->"
     "$<${REGENCE_GCC_CLANG}:-Wall;-Wextra;-Wpedantic>"
-    # Optimisation (Release)
+    # Optimisation (Release); MSVC's /arch:AVX2 is already the x86-64-v3 baseline
     "$<$<AND:${REGENCE_MSVC},${REGENCE_RELEASE}>:/O2;/Ob2;/Oi;/Ot;/arch:AVX2>"
-    "$<$<AND:${REGENCE_GCC_CLANG},${REGENCE_RELEASE}>:-O3;-march=native;-funroll-loops>"
+    "$<$<AND:${REGENCE_GCC_CLANG},${REGENCE_RELEASE}>:-O3;${REGENCE_GCC_ARCH};-funroll-loops>"
 )
 
 if(MSVC)
