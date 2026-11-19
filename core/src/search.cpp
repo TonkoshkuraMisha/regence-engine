@@ -20,8 +20,11 @@ constexpr int GOOD_CAPTURE_SCORE = 2'000'000;
 constexpr int PROMOTION_SCORE = 1'900'000;
 constexpr int KILLER0_SCORE = 900'000;
 constexpr int KILLER1_SCORE = 800'000;
+constexpr int COUNTER_SCORE = 700'000;
 constexpr int BAD_CAPTURE_SCORE = -2'000'000;
-constexpr int HISTORY_MAX = 400'000;
+
+// History bonus for a cutoff at `depth` (ARCHITECTURE.md §4).
+int history_bonus(int depth) { return std::min(16 * depth * depth + 32 * depth + 16, 1200); }
 
 int score_to_tt(int s, int ply) {
     if (s >= MATE_BOUND) return s + ply;
@@ -58,8 +61,50 @@ Searcher::Searcher() {
 
 void Searcher::clear() {
     tt_.clear();
-    std::memset(history_, 0, sizeof(history_));
+    clear_histories();
     for (auto& k : killers_) k[0] = k[1] = Move(Move::NO_MOVE);
+}
+
+void Searcher::clear_histories() {
+    std::memset(history_, 0, sizeof(history_));
+    std::fill(cont_hist_.begin(), cont_hist_.end(), std::int16_t{0});
+    std::memset(capture_hist_, 0, sizeof(capture_hist_));
+    for (Move& m : counter_) m = Move(Move::NO_MOVE);
+}
+
+int Searcher::piece_to(Move m) const { return static_cast<int>(board_.at(m.from())) * 64 + m.to().index(); }
+
+int Searcher::quiet_history(Move m, int stm, int ply) const {
+    int h = history_[stm][m.from().index()][m.to().index()];
+    const auto cur = static_cast<std::size_t>(piece_to(m));
+    for (int back = 1; back <= 2 && back <= ply; ++back) {
+        const int prev = stack_move_[ply - back];
+        if (prev >= 0) h += cont_hist_[static_cast<std::size_t>(prev) * PIECE_TO + cur];
+    }
+    return h;
+}
+
+int Searcher::capture_history(Move m) const {
+    const int captured = m.typeOf() == Move::ENPASSANT ? 0 : static_cast<int>(board_.at<PieceType>(m.to()));
+    return capture_hist_[piece_to(m)][captured];
+}
+
+void Searcher::gravity(std::int16_t& h, int bonus) {
+    h = static_cast<std::int16_t>(h + bonus - h * std::abs(bonus) / HIST_LIMIT);
+}
+
+void Searcher::update_quiet(Move m, int stm, int ply, int bonus) {
+    gravity(history_[stm][m.from().index()][m.to().index()], bonus);
+    const auto cur = static_cast<std::size_t>(piece_to(m));
+    for (int back = 1; back <= 2 && back <= ply; ++back) {
+        const int prev = stack_move_[ply - back];
+        if (prev >= 0) gravity(cont_hist_[static_cast<std::size_t>(prev) * PIECE_TO + cur], bonus);
+    }
+}
+
+void Searcher::update_capture(Move m, int bonus) {
+    const int captured = m.typeOf() == Move::ENPASSANT ? 0 : static_cast<int>(board_.at<PieceType>(m.to()));
+    gravity(capture_hist_[piece_to(m)][captured], bonus);
 }
 
 int Searcher::evaluate() { return Evaluator::evaluate(board_, personality_, root_color_, pawn_cache_); }
@@ -157,17 +202,18 @@ void Searcher::score_moves(const Movelist& moves, int* scores, Move tt_move, int
             scores[i] = TT_MOVE_SCORE;
         } else if (board_.isCapture(m)) {
             const int victim = m.typeOf() == Move::ENPASSANT ? 0 : static_cast<int>(board_.at<PieceType>(m.to()));
-            const int attacker = static_cast<int>(board_.at<PieceType>(m.from()));
-            const int mvv_lva = Evaluator::see_value(type_of(victim)) * 16 - attacker;
-            scores[i] = (see(board_, m) >= 0 ? GOOD_CAPTURE_SCORE : BAD_CAPTURE_SCORE) + mvv_lva;
+            const int key = Evaluator::see_value(type_of(victim)) * 16 + capture_history(m) / 8;
+            scores[i] = (see(board_, m) >= 0 ? GOOD_CAPTURE_SCORE : BAD_CAPTURE_SCORE) + key;
         } else if (m.typeOf() == Move::PROMOTION) {
             scores[i] = PROMOTION_SCORE + Evaluator::see_value(m.promotionType());
         } else if (m == killers_[ply][0]) {
             scores[i] = KILLER0_SCORE;
         } else if (m == killers_[ply][1]) {
             scores[i] = KILLER1_SCORE;
+        } else if (ply >= 1 && stack_move_[ply - 1] >= 0 && m == counter_[stack_move_[ply - 1]]) {
+            scores[i] = COUNTER_SCORE;
         } else {
-            scores[i] = history_[stm][m.from().index()][m.to().index()];
+            scores[i] = quiet_history(m, stm, ply);
         }
     }
 }
@@ -234,6 +280,7 @@ int Searcher::qsearch(int alpha, int beta, int ply) {
                 if (stand_pat + victim + 200 < alpha) continue;  // delta pruning
             }
         }
+        stack_move_[ply] = piece_to(m);
         board_.makeMove(m);
         const int score = -qsearch(-beta, -alpha, ply + 1);
         board_.unmakeMove(m);
@@ -294,6 +341,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
         // Null-move pruning.
         if (null_allowed && depth >= 3 && static_eval >= beta && board_.hasNonPawnMaterial(board_.sideToMove())) {
             const int r = 3 + depth / 6;
+            stack_move_[ply] = -1;
             board_.makeNullMove();
             const int s = -negamax(-beta, -beta + 1, depth - 1 - r, ply + 1, false);
             board_.unmakeNullMove();
@@ -315,6 +363,8 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     Move best_move(Move::NO_MOVE);
     Move quiets[64];
     int quiet_count = 0;
+    Move captures[32];
+    int capture_count = 0;
     int searched = 0;
 
     for (int i = 0; i < static_cast<int>(moves.size()); ++i) {
@@ -326,6 +376,8 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
         if (!pv_node && !in_check && quiet && depth <= 3 && searched >= 4 + 2 * depth * depth && best > -MATE_BOUND)
             continue;
 
+        const int hist = quiet ? quiet_history(m, stm, ply) : 0;
+        stack_move_[ply] = piece_to(m);
         board_.makeMove(m);
         const bool gives_check = board_.inCheck();
         const int new_depth = depth - 1;
@@ -338,6 +390,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
                 r = lmr_[std::min(depth, MAX_DEPTH)][std::min(searched, 63)];
                 if (pv_node) --r;
                 if (m == killers_[ply][0] || m == killers_[ply][1]) --r;
+                r -= hist / 8192;
                 r = std::clamp(r, 0, std::max(0, new_depth - 1));
             }
             score = -negamax(-alpha - 1, -alpha, new_depth - r, ply + 1, true);
@@ -355,24 +408,25 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
                 best_move = m;
                 update_pv(ply, m);
                 if (score >= beta) {
+                    const int bonus = history_bonus(depth);
                     if (quiet) {
                         if (killers_[ply][0] != m) {
                             killers_[ply][1] = killers_[ply][0];
                             killers_[ply][0] = m;
                         }
-                        const int bonus = depth * depth;
-                        int& h = history_[stm][m.from().index()][m.to().index()];
-                        h = std::min(HISTORY_MAX, h + bonus);
-                        for (int q = 0; q < quiet_count; ++q) {
-                            int& hq = history_[stm][quiets[q].from().index()][quiets[q].to().index()];
-                            hq = std::max(-HISTORY_MAX, hq - bonus);
-                        }
+                        if (ply >= 1 && stack_move_[ply - 1] >= 0) counter_[stack_move_[ply - 1]] = m;
+                        update_quiet(m, stm, ply, bonus);
+                        for (int q = 0; q < quiet_count; ++q) update_quiet(quiets[q], stm, ply, -bonus);
+                    } else if (capture) {
+                        update_capture(m, bonus);
                     }
+                    for (int c = 0; c < capture_count; ++c) update_capture(captures[c], -bonus);
                     break;
                 }
             }
         }
         if (quiet && quiet_count < 64) quiets[quiet_count++] = m;
+        if (capture && capture_count < 32) captures[capture_count++] = m;
     }
 
     const Bound bound = best >= beta ? BOUND_LOWER : (alpha > orig_alpha ? BOUND_EXACT : BOUND_UPPER);
@@ -390,6 +444,7 @@ void Searcher::search_root(int depth, int alpha, int beta, const std::vector<Mov
         const Move m = root_moves_[i];
         if (std::find(excluded.begin(), excluded.end(), m) != excluded.end()) continue;
 
+        stack_move_[0] = piece_to(m);
         board_.makeMove(m);
         ++nodes_;
         int score;
@@ -430,7 +485,7 @@ std::vector<Move> Searcher::quiescence_line(const Board& board) {
     start_ticks_.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
     if (tt_dirty_ || (!personality_.is_neutral() && tt_color_ != root_color_)) {
         tt_.clear();
-        std::memset(history_, 0, sizeof(history_));
+        clear_histories();
         tt_dirty_ = false;
     }
     tt_color_ = root_color_;
@@ -453,7 +508,7 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     // the engine's colour changed since they were stored.
     if (tt_dirty_ || (!personality_.is_neutral() && tt_color_ != root_color_)) {
         tt_.clear();
-        std::memset(history_, 0, sizeof(history_));
+        clear_histories();
         tt_dirty_ = false;
     }
     tt_color_ = root_color_;
@@ -461,7 +516,7 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     for (auto& k : killers_) k[0] = k[1] = Move(Move::NO_MOVE);
     for (auto& side : history_)
         for (auto& row : side)
-            for (int& h : row) h /= 2;
+            for (auto& h : row) h = static_cast<std::int16_t>(h / 2);
 
     // Time management.
     soft_ms_ = hard_ms_ = 0;

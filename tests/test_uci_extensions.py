@@ -429,12 +429,15 @@ async def test_weighted_eval_follows_set_personality(engine: EngineClient) -> No
 
 
 async def test_hot_swap_changes_bestmove_in_style_sensitive_position(engine: EngineClient) -> None:
-    # Greek gift: the neutral engine prefers Ng5, the attacker sacrifices on h7.
-    assert (await engine.go(GREEK_GIFT, depth=8)).move == "f3g5"
+    # Greek gift: at depth 8 the neutral engine plays a quiet move (which one depends on move ordering; it
+    # sees the sacrifice only from depth 9-10), the attacker sacrifices on h7, and swapping back restores
+    # the neutral choice.
+    neutral = (await engine.go(GREEK_GIFT, depth=8)).move
+    assert neutral != "d3h7"
     await engine.set_personality(TAL)
     assert (await engine.go(GREEK_GIFT, depth=8)).move == "d3h7"
     await engine.set_personality(DEFAULT_ECHO)
-    assert (await engine.go(GREEK_GIFT, depth=8)).move == "f3g5"
+    assert (await engine.go(GREEK_GIFT, depth=8)).move == neutral
 
 
 async def test_hot_swap_invalidates_transposition_table(engine_path: Path) -> None:

@@ -130,10 +130,27 @@ class Searcher {
     int seldepth_ = 0;
     int aspiration_researches_ = 0;
 
+    // Histories (ARCHITECTURE.md §4): values in [-HIST_LIMIT, HIST_LIMIT], kept there by the gravity update.
+    static constexpr int HIST_LIMIT = 16384;
+    static constexpr int PIECE_TO = 12 * 64;  // index of a move by its moving piece and target square
+    void clear_histories();
+    [[nodiscard]] int piece_to(chess::Move m) const;
+    [[nodiscard]] int quiet_history(chess::Move m, int stm, int ply) const;
+    [[nodiscard]] int capture_history(chess::Move m) const;
+    void update_quiet(chess::Move m, int stm, int ply, int bonus);
+    void update_capture(chess::Move m, int bonus);
+    static void gravity(std::int16_t& h, int bonus);
+
     std::vector<chess::Move> root_moves_;
     std::vector<int> root_scores_;  // last known score per root move (ordering)
     chess::Move killers_[MAX_PLY + 4][2]{};
-    int history_[2][64][64]{};
+    std::int16_t history_[2][64][64]{};
+    // cont_hist_[prev * PIECE_TO + cur]: prev = piece_to of the move 1 or 2 plies back, cur = this move.
+    std::vector<std::int16_t> cont_hist_ = std::vector<std::int16_t>(std::size_t{PIECE_TO} * PIECE_TO);
+    std::int16_t capture_hist_[PIECE_TO][6]{};
+    chess::Move counter_[PIECE_TO]{};
+    // piece_to of the move made at each ply (from ply to ply + 1); -1 for a null move.
+    int stack_move_[MAX_PLY + 4]{};
     chess::Move pv_[MAX_PLY + 4][MAX_PLY + 4]{};
     int pv_len_[MAX_PLY + 4]{};
     int lmr_[MAX_DEPTH + 1][64]{};
