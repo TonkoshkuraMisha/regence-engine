@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import psutil
@@ -470,10 +471,18 @@ def _orphan_survives(tied: bool, wait_s: float) -> bool:
     finally:
         helper.kill()
         helper.wait(timeout=10)
-    _, alive = psutil.wait_procs([child], timeout=wait_s)
-    for p in alive:
-        p.kill()
-    return bool(alive)
+    # A killed orphan whose new parent never reaps it (PID 1 of a container is often `tail -f /dev/null`)
+    # stays a zombie: terminated, but its PID still exists. It counts as dead.
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        try:
+            if child.status() == psutil.STATUS_ZOMBIE:
+                return False
+        except psutil.NoSuchProcess:
+            return False
+        time.sleep(0.05)
+    child.kill()
+    return True
 
 
 def test_spawned_children_die_with_the_runner() -> None:
