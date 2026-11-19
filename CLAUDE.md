@@ -50,7 +50,7 @@ uv sync
 # Quality gates
 uv run ruff check .            # lint   (use --fix while iterating)
 uv run ruff format --check .   # format (use `uv run ruff format .` to apply)
-uv run mypy regence_sdk tests  # strict type check
+uv run mypy regence_sdk tests tools  # strict type check
 uv run pytest -v               # tests (needs the compiled engine)
 ```
 
@@ -115,7 +115,7 @@ For **every** task:
    cmake --build build
    uv run ruff check --fix .
    uv run ruff format .
-   uv run mypy regence_sdk tests
+   uv run mypy regence_sdk tests tools
    uv run pytest -v
    ```
 5. **Only then** mark the task `[x]` in `TODO.md`, appending verification evidence (test counts, perft node counts and timings, nps, etc.). Never tick a box on faith.
@@ -123,6 +123,7 @@ For **every** task:
 Additional rules:
 - Never weaken a test, threshold or lint rule to get green. Fix the code, or escalate to the user.
 - Keep commits scoped to one task. Commit only when the user asks.
+- **Playing strength is judged only by games** (ARCHITECTURE §9). A commit that changes search or evaluation ends its message with `Bench: <n>` (the `bench` node count of that commit); `tools/build.py` refuses to build a ref whose bench differs. Such a change is accepted only with an SPRT result from `uv run python -m tools.match sprt`, recorded in `TODO.md`.
 - Report outcomes faithfully: if a gate fails, say so and show the output.
 
 ## 6. Repository map
@@ -136,6 +137,8 @@ core/src/                 evaluator.cpp search.cpp uci_ext.cpp main.cpp json.cpp
 regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py personalities/*.json
 tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval_trace.py test_search.py
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
+                          test_match_tools.py
+tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py (downloads in .cache/)
 LICENSE, THIRD_PARTY_NOTICES.md   MIT licence; chess-library notice and GCC runtime notes (shipped in the wheel)
 .github/workflows/ci.yml  Windows (MSYS2 UCRT64 GCC) + Linux CI running all gates
 ```

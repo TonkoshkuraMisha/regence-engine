@@ -71,7 +71,7 @@ jobs:
 
       - name: Mypy (strict)
         shell: pwsh
-        run: uv run mypy regence_sdk tests
+        run: uv run mypy regence_sdk tests tools
 
       - name: Pytest
         shell: pwsh
@@ -145,7 +145,7 @@ jobs:
         run: |
           uv run ruff check .
           uv run ruff format --check .
-          uv run mypy regence_sdk tests
+          uv run mypy regence_sdk tests tools
           uv run pytest -v
 
       - name: Build wheel and sdist

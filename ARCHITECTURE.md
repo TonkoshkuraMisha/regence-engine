@@ -315,7 +315,73 @@ The code in `core/` predates this spec and is tracked as unverified in `TODO.md`
 | Classification on real FENs, tactical vs positional motif, Russian summaries | `test_coach_explanations.py` |
 | Softmax maths, Elo/complexity monotonicity, Tal vs Petrosian divergence (seeded) | `test_bot_personalities.py` |
 | `bench` determinism and signature; 8 concurrent clients × 50 mixed commands; 10,000-search soak with RSS sampling | `test_stress.py` |
+| Elo/score conversion, pentanomial statistics, LLR and bounds, gauntlet fit, PGN pairing, bench guard | `test_match_tools.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.
 
 **Aggression metric** (Tal vs Petrosian test): pressure that a chosen move *m* puts on the opponent, $A(m) = U_{opp} + 10\cdot(\text{threatened}_{opp} + \text{hanging}_{opp}) + 40\cdot[m \text{ gives check}]$, read from the opponent's features in the neutral `eval_json` of the position after *m* (`king_attack_units`, `threatened_pieces`, `hanging_pieces`). Captures earn nothing: winning material is not aggression. The test requires Tal's mean to be higher **and** Tal to be ahead in more positions than behind, so a single position cannot decide it.
+
+## 9. Strength measurement (`tools/`)
+
+Playing strength is measured only by games. Node counts and `bench` say whether two builds search *the same* tree, never which one plays better.
+
+### 9.1 Components
+
+| Piece | Role | Pin |
+|---|---|---|
+| `fastchess` (Disservin, MIT) | plays the games, runs the SPRT, writes PGN | release tag + SHA-256 of the downloaded archive (`tools/pins.py`) |
+| Opening books from official-stockfish/books (CC0): `UHO_Lichess_4852_v1.epd` for SPRT, `noob_3moves.epd` (balanced) for gauntlets | every opening is played twice with colours reversed (a *game pair*); EPD books make every game carry a `[FEN]` tag, which identifies its pair | repository commit + SHA-256 of each archive |
+| Anchor engines (§9.5) | opponents with published CCRL Blitz ratings | source commit SHA of each tag; built locally from source |
+| `tools/sprt.py` | statistics written from scratch: Elo, confidence intervals, LLR, gauntlet fit | — |
+| `tools/build.py` | builds any git ref of Regence with `REGENCE_PORTABLE=ON` in its own worktree and checks its `bench` | — |
+| `tools/match.py` | command line: `sprt`, `gauntlet`, `verify` | — |
+
+Downloads and builds live in `.cache/` (git-ignored). Every downloaded file is checked against its pinned SHA-256 before use; a mismatch aborts.
+
+### 9.2 Build pairs and the bench guard
+
+`tools/build.py <ref>` resolves `<ref>` to a commit, checks it out into `.cache/worktrees/<sha>` (`git worktree add --detach`), configures `-G Ninja -DCMAKE_BUILD_TYPE=Release -DREGENCE_PORTABLE=ON`, builds, and copies the binary to `.cache/engines/regence-<sha12>[.exe]`. Both sides of a test are therefore built by the same script with the same flags; the developer's `build/` (with `-march=native`) is never used for games.
+
+**Bench guard.** After building, the tool runs `bench` (depth 10) and compares the node count with the *expected* value: the last line of the form `Bench: <n>` in the commit message, or `--expect-bench <n>` given explicitly. A missing expectation or a mismatch aborts the match. Commits that change search or evaluation therefore end their message with `Bench: <n>` (CLAUDE.md §5).
+
+### 9.3 SPRT protocol
+
+| Setting | STC | LTC |
+|---|---|---|
+| Time control | 8 s + 0.08 s | 40 s + 0.4 s |
+| Engine options | `Hash=16`, one thread | `Hash=64`, one thread |
+| Book | `UHO_Lichess_4852_v1.epd` (unbalanced openings: fewer draws, so fewer games per decision; pairs cancel the colour bias), random order, fixed seed | same |
+| Adjudication | fishtest rules: resign after 3 consecutive moves with both engines reporting ≥ 600 cp for the same side; draw from move 34 after 8 consecutive moves within ±20 cp | same |
+
+Hypotheses are in **logistic Elo**: *gainers* test `[elo0, elo1] = [0, 5]`, *non-regressions* (simplifications, refactors that change `bench`) test `[-5, 0]`. α = β = 0.05, so the LLR bounds are $\ln\frac{\beta}{1-\alpha} = -2.944$ and $\ln\frac{1-\beta}{\alpha} = 2.944$. A change is accepted after passing STC and then LTC; a non-functional change (same `bench`) needs no test.
+
+**Statistics** (`tools/sprt.py`, computed from the PGN independently of fastchess). Games are paired by their `[FEN]` tag (two games from the same opening with colours reversed; repeated openings are paired in round order); an incomplete pair (an interrupted run) is reported and left out. Game pairs are the sampling unit, since the two games of a pair share an opening and are correlated. A pair scores $x \in \{0, \tfrac14, \tfrac12, \tfrac34, 1\}$ (points out of 2, halved); with $N$ pairs, $\bar x$ is the mean and $\hat\sigma^2$ the variance of $x$ (the *pentanomial* model).
+
+- Expected score of an Elo difference: $s(e) = 1/(1 + 10^{-e/400})$; its inverse $e(s) = -400\log_{10}(1/s - 1)$.
+- Elo estimate $e(\bar x)$; 95 % interval $e(\bar x \pm 1.96\,\hat\sigma/\sqrt N)$.
+- Log-likelihood ratio (normal approximation of the generalised SPRT): $\mathrm{LLR} = \dfrac{N\,(s_1 - s_0)\,(2\bar x - s_0 - s_1)}{2\,\hat\sigma^2}$ with $s_k = s(\text{elo}_k)$.
+- `verify` recomputes W/D/L, the pentanomial counts, the Elo interval and the LLR from the PGN and fails if the verdict (H1 accepted, H0 accepted, or undecided) differs from fastchess's. The two LLR values are not required to be identical, since fastchess uses an exact maximum-likelihood form.
+
+### 9.4 Gauntlet and absolute rating
+
+Regence plays every anchor in one fastchess gauntlet at **10 s + 0.1 s** (`Hash=16`, one thread, same adjudication) from the balanced `noob_3moves.epd`, closer to the balanced books of rating lists. For anchor $i$ with rating $r_i \pm u_i$, $N_i$ pairs, mean pair score $\bar x_i$ and variance $\hat\sigma_i^2$, the rating $R$ solves
+
+$$\sum_i w_i\, s'(R - r_i)\,\bigl(\bar x_i - s(R - r_i)\bigr) = 0,\qquad w_i = N_i/\hat\sigma_i^2,$$
+
+(weighted least squares in score space, the normal approximation of the maximum-likelihood fit; $\hat\sigma_i^2$ is floored at $1/64$, the variance of a pair sample split evenly between $\tfrac12$ and $\tfrac34$, so a small one-sided sample cannot dominate), found by bisection on $[r_{\min} - 800,\ r_{\max} + 800]$. Uncertainty: statistical $\sigma_{\text{stat}} = \bigl(\sum_i w_i s_i'^2\bigr)^{-1/2}$; anchor $\sigma_{\text{anchor}} = \sqrt{\sum_i (\partial R/\partial r_i\, u_i)^2}$ with $\partial R/\partial r_i = w_i s_i'^2 / \sum_j w_j s_j'^2$; reported total $\sqrt{\sigma_{\text{stat}}^2 + \sigma_{\text{anchor}}^2}$, as a 95 % interval ($\pm 1.96\,\sigma$).
+
+Anchors where Regence scores outside $[0.1, 0.9]$ carry little information; they are kept in the fit but flagged. **Caveats** (stated wherever the rating is quoted): CCRL Blitz is played at 2'+1" on CCRL hardware, the gauntlet at a shorter time control on this machine; anchor errors within one engine family are correlated, so $\sigma_{\text{anchor}}$ is a lower bound.
+
+### 9.5 Anchors
+
+Several versions of **Stash** (Morgan Houppin, GPL-3.0; only the compiled binaries are used as opponents, no code is read or copied), with CCRL Blitz (404) ratings as of 2026-11-18:
+
+| Tag | CCRL Blitz | ± |
+|---|---|---|
+| `v14` | 2058 | 20 |
+| `v17.0` | 2296 | 19 |
+| `v19.0` | 2472 | 18 |
+| `v21.0` | 2713 | 14 |
+| `v25.0` | 2932 | 18 |
+
+A first 8-game probe scored 7.5/8 against `v12` (1882) and `v14`, so `v12` was replaced by `v25.0` to bracket Regence from above. The list's ± is used as one standard deviation, which is conservative if it is a 95 % margin. Anchors are compiled from their pinned commits with the host `gcc` (`-O3`, SSE3 + POPCNT, the generic configuration of their own build files), one thread.

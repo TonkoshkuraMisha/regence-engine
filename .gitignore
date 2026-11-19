@@ -5,6 +5,9 @@ cmake-build-*/
 *.o
 *.obj
 
+# Match tools: downloads, worktrees, engines, games (ARCHITECTURE §9)
+.cache/
+
 # Python
 .venv/
 __pycache__/

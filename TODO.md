@@ -1,7 +1,7 @@
 # TODO.md — Roadmap and Quality Checklists
 
 Rules (see `CLAUDE.md` §5): write tests first, implement completely, pass **all** gates
-(`cmake --build build`, `ruff check`, `ruff format --check`, `mypy regence_sdk tests`, `pytest -v`),
+(`cmake --build build`, `ruff check`, `ruff format --check`, `mypy regence_sdk tests tools`, `pytest -v`),
 and only then tick `[x]` with verification evidence.
 
 > **Pre-existing code note.** Before this SDD foundation was established, a first implementation of the C++ core
@@ -173,12 +173,12 @@ and only then tick `[x]` with verification evidence.
 
 Nothing below M7 can be judged without it: until now, search changes were compared by node counts, which say nothing about playing strength.
 
-- [ ] Game-play harness: pinned `fastchess` (or `cutechess-cli`) version, a fixed opening book (e.g. UHO / 8-move balanced EPD, licence checked) and scripts in `tools/` that run a match between two engine builds and report W/D/L, Elo ± error and pentanomial statistics
-- [ ] SPRT protocol documented in `ARCHITECTURE.md` (new §9): STC 8+0.08 and LTC 40+0.4, gainers `[0, 5]`, non-regressions `[-5, 0]`, α = β = 0.05, `Threads=1`, `Hash=16`; every later search or eval change carries its SPRT result as evidence in this file
-- [ ] Reproducible build pairs: script that builds `base` (a git ref) and `dev` side by side with `REGENCE_PORTABLE=ON`, so tests never compare different compiler flags
-- [ ] Absolute strength anchor: gauntlet against 3+ engines with published CCRL Blitz ratings that bracket Regence; report the estimated CCRL-scale rating with its error bar in `README.md`
-- [ ] Bench stays the functional signature: harness refuses to run if `bench` of either build differs from its recorded value for that ref
-- [ ] Settle the open M3 question: SPRT aspiration windows on vs off (M3 measured +26 % nodes on one position)
+- [x] Game-play harness: pinned `fastchess` v1.8.3-alpha (MIT; SHA-256 per platform in `tools/pins.py`), CC0 books `UHO_Lichess_4852_v1.epd` (SPRT) and `noob_3moves.epd` (gauntlet) pinned by commit + SHA-256, `uv run python -m tools.match sprt|gauntlet|verify`. Statistics are recomputed from the PGN by `tools/sprt.py` (pentanomial, logistic Elo with 95 % interval, normal-approximation LLR, gauntlet fit), independently of fastchess; games are paired by their `[FEN]` tag. The runner puts itself into a kill-on-close job (Windows) / parent-death signal (Linux), so fastchess and its engines cannot outlive it
+- [x] SPRT protocol documented in `ARCHITECTURE.md` §9: STC 8+0.08 (`Hash=16`) and LTC 40+0.4 (`Hash=64`), gainers `[0, 5]`, non-regressions `[-5, 0]`, logistic Elo, α = β = 0.05, one thread, fishtest adjudication; CLAUDE.md §5 requires an SPRT result for every change to search or evaluation
+- [x] Reproducible build pairs: `tools/build.py <ref>` checks the ref out into its own worktree under `.cache/`, builds it with `REGENCE_PORTABLE=ON` and caches `regence-<sha12>`; both sides of every match come from it
+- [x] Absolute strength anchor: gauntlet against 3+ engines with published CCRL Blitz ratings that bracket Regence; report the estimated CCRL-scale rating with its error bar in `README.md` → **about 2750 CCRL Blitz (95 %: 2728–2779)** for `dfdb5ec`. Anchors Stash 14/17/19/21/25 (2058/2296/2472/2713/2932, GPL-3, built from pinned commits, used only as opponents), 200 pairs each at 10+0.1, `noob_3moves.epd`, concurrency 5, 2,000 games in 2 h 32 min, 0 crashes. Scores 97.0 / 91.6 / 80.9 / 61.8 / 24.6 %; fit 2753.6, σ_stat 9.4, σ_anchor 8.8; Stash 14 and 17 flagged (outside [0.1, 0.9]). Two games lost on time, one by each side (Regence: game 1786, 103 ms overrun at 0.1 s increment under concurrency 5); the `Move Overhead` option of M8 exists for exactly this. Caveats (shorter TC than CCRL, correlated anchor errors) are stated in `README.md`
+- [x] Bench stays the functional signature: the expected value is the last `Bench: <n>` line of the commit message (or `--expect-bench`); a missing or different value aborts with exit code 2 (checked: HEAD without a Bench line → refused; `--expect-bench 1221317` → refused; 1221316 → built)
+- [x] Settle the open M3 question: SPRT aspiration windows on vs off → **aspiration windows stay**. `dev` = local branch `exp/no-aspiration` (`aa85ed4`: `ASPIRATION_MIN_DEPTH = MAX_DEPTH + 1`, Bench 1,222,016) vs `base` = `dfdb5ec` (Bench 1,221,316), STC, non-regression bounds `[-5, 0]`: **H0 accepted** after 2,580 games (2 h 59 min, concurrency 5): +775 −910 =895, pentanomial `[125, 333, 475, 266, 91]`, **−18.2 Elo (95 %: −28.3 … −8.1)**, LLR −2.95 (fastchess) / −2.98 (`tools/sprt.py`), verdicts agree. The 26 % extra nodes on one position were not a loss: without the windows the engine is about 18 Elo weaker
 
 **DoD:** a documented one-command match runner; at least one SPRT completed end to end (aspiration windows); an absolute rating estimate with error bars published in `README.md`.
 

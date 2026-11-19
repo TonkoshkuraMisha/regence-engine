@@ -23,6 +23,7 @@ module-root = ""
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers"
@@ -33,7 +34,7 @@ markers = [
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-src = ["regence_sdk", "tests"]
+src = ["regence_sdk", "tests", "tools"]
 extend-exclude = ["build", "cmake-build-*"]
 
 [tool.ruff.lint]
@@ -56,7 +57,7 @@ allowed-confusables = ["а", "в", "е", "к", "м", "н", "о", "р", "с", "т
                        "А", "В", "Е", "К", "М", "Н", "О", "Р", "С", "Т", "У", "Х"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["regence_sdk"]
+known-first-party = ["regence_sdk", "tools"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -67,7 +68,7 @@ python_version = "3.12"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
-files = ["regence_sdk", "tests"]
+files = ["regence_sdk", "tests", "tools"]
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

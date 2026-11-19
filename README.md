@@ -108,6 +108,26 @@ d4 p=0.48 think 1.1 s
 
 The bot searches with its personality applied inside the evaluation, then samples among the MultiPV candidates with a temperature that grows as its Elo drops and as the position gets more complex. Candidates that lose more than an Elo-dependent cap are never played. Presets live in `regence_sdk/personalities/*.json` (validated by `BotProfile`); the formulas are in ARCHITECTURE.md §5.
 
+## Playing strength
+
+Estimated **CCRL Blitz-scale rating: about 2750 (95 % interval 2728–2779)**, measured on 2026-11-19 for commit `dfdb5ec` (bench 1,221,316) in a 2,000-game gauntlet against five Stash releases with published CCRL Blitz ratings (ARCHITECTURE.md §9.4):
+
+| Anchor | CCRL Blitz | Games | Regence score |
+|---|---|---|---|
+| Stash 14 | 2058 | 400 | 97.0 % |
+| Stash 17 | 2296 | 400 | 91.6 % |
+| Stash 19 | 2472 | 400 | 80.9 % |
+| Stash 21 | 2713 | 400 | 61.8 % |
+| Stash 25 | 2932 | 400 | 24.6 % |
+
+Time control 10 s + 0.1 s, `Hash=16`, one thread each, balanced `noob_3moves.epd` openings played with both colours. Fit: 2753.6, statistical σ 9.4, anchor σ 8.8. Stash 14 and 17 are outside the informative score range [10 %, 90 %] and are flagged.
+
+Read this number with its caveats. CCRL Blitz is played at 2'+1" on CCRL hardware, this gauntlet at a much shorter time control on one desktop machine. All five anchors come from one engine family, so their rating errors are correlated and the interval is a lower bound on the real uncertainty. Reproduce with:
+
+```powershell
+uv run python -m tools.match gauntlet --engine dfdb5ec --expect-bench 1221316 --pairs 200
+```
+
 ## Protocol summary
 
 The engine speaks UCI on stdin/stdout, plus single-line JSON extensions (`<keyword> {json}`; failures answer `error {"command":...,"message":...}`). Every line is flushed immediately.
@@ -129,7 +149,7 @@ Details and schemas: ARCHITECTURE.md §6.
 ```powershell
 uv run ruff check .            # lint
 uv run ruff format --check .   # formatting
-uv run mypy regence_sdk tests  # strict type checking
+uv run mypy regence_sdk tests tools  # strict type checking
 uv run pytest -v               # 400+ tests, about 1 minute (needs the built engine)
 uv run pytest -m "not slow"    # skip the stress, soak and statistical tests
 uv build                       # wheel + sdist of the SDK into dist/
