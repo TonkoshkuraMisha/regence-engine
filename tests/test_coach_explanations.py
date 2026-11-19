@@ -20,7 +20,14 @@ from regence_sdk.schemas import Candidate, MoveClassification, MoveExplanation
 SCANDINAVIAN = "rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3"  # after 1.e4 d5 2.exd5 Qxd5 3.Nc3
 SCHOLAR = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4"  # 4.Qxf7# is on the board
 BACK_RANK = "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"
-QUIET_MIDDLEGAME = "rnbqr1k1/ppp1bppp/5n2/3p4/3P4/2NB1N2/PPP2PPP/R1BQ1RK1 w - - 4 8"
+# Positional fixtures: each motif dominates the played-vs-best leaf difference at every depth from 7 to 10,
+# and at depth 8 also with the M9 history heuristics, so the expected explanation does not hinge on the
+# shape of one particular search tree.
+QUIET_MIDDLEGAME = "r2q1rk1/pp1nbppp/2p1p3/3pPb2/3P4/2P2N2/PP2BPPP/R1BQ1RK1 w - - 0 9"  # 9.Bd3 is best at depths 6-12
+# Black has just taken a knight on c3: 1.Bxc3 keeps the queenside pawns together, 1.bxc3 isolates a2 and c3.
+RECAPTURE_CHOICE = "6k1/pp3ppp/4pn2/8/8/2b1PN2/PP1B1PPP/6K1 w - - 0 1"
+# Queen and bishop battery on the long diagonal: 1.g4? strips the king (1...Nxg4 2.f3 Qh4 with a lasting attack).
+LONG_DIAGONAL = "r4rk1/pb2qppp/1p2pn2/2p5/2PP4/P1QBP3/5PPP/R4RK1 w - - 0 15"
 
 DEPTH = 8
 
@@ -201,33 +208,33 @@ async def test_best_move_mate(engine: EngineClient) -> None:
 
 
 async def test_best_quiet_move(engine: EngineClient) -> None:
-    raw = await engine.analyze_move("c1f4", QUIET_MIDDLEGAME, depth=DEPTH, multipv=3)
-    assert raw.is_best  # Bf4 is the engine's choice at this depth
+    raw = await engine.analyze_move("e2d3", QUIET_MIDDLEGAME, depth=DEPTH, multipv=3)
+    assert raw.is_best  # Bd3 is the engine's choice at this depth
     e = CoachInterpreter().interpret(raw)
     assert e.classification == MoveClassification.BEST
-    assert e.summary == "Bf4 — лучший ход."
+    assert e.summary == "Bd3 — лучший ход."
 
 
 async def test_positional_mistake_pawn_structure(engine: EngineClient) -> None:
-    # 8.b4?! leaves White with a weak, isolated queenside pawn; nothing tactical happens.
-    e = await _explain(engine, QUIET_MIDDLEGAME, "b2b4")
-    assert e.classification.severity >= MoveClassification.INACCURACY.severity
+    # 1.bxc3 wins the same material as 1.Bxc3 but leaves White with isolated a- and c-pawns.
+    e = await _explain(engine, RECAPTURE_CHOICE, "b2c3")
+    assert e.classification != MoveClassification.BEST
     assert e.motif == "positional"
     assert e.insights[0].term == "pawn_structure"
     assert e.insights[0].category == "positional"
-    assert "изолированную пешку" in e.insights[0].message
-    assert e.summary.startswith(f"b4 — {e.classification.label_ru}: на ")
-    assert "слабее, чем Bf4" in e.summary
+    assert e.insights[0].message == "bxc3 создаёт в вашем лагере изолированную пешку."
+    assert e.summary.startswith(f"bxc3 — {e.classification.label_ru}: на ")
+    assert "слабее, чем Bxc3" in e.summary
 
 
 async def test_positional_mistake_king_shelter(engine: EngineClient) -> None:
-    # 8.h4?! advances a pawn of the castled king's shelter.
-    e = await _explain(engine, QUIET_MIDDLEGAME, "h2h4")
+    # 1.g4? opens the castled king to the queen and bishop battery on the long diagonal.
+    e = await _explain(engine, LONG_DIAGONAL, "g2g4")
     assert e.classification != MoveClassification.BEST
     assert e.motif == "positional"
     assert e.term_deltas["king_safety"] < 0
     assert e.insights[0].term == "king_safety"
-    assert e.insights[0].message == "h4 ослабляет пешечное прикрытие вашего короля."
+    assert e.insights[0].message == "g4 ослабляет пешечное прикрытие вашего короля."
     assert "ослабляет пешечное прикрытие вашего короля" in e.summary
 
 

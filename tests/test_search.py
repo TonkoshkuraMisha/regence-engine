@@ -265,17 +265,18 @@ async def test_transposition_table_reuse_reduces_nodes(engine: EngineClient) -> 
 
 async def test_hot_loop_does_not_allocate(engine: EngineClient) -> None:
     """Heap allocations must scale with iterations (root bookkeeping), not with nodes."""
+    depth = 12  # deep enough for more than 100k nodes with the M9 pruning (190k)
     await engine.set_position(KIWIPETE)
     before = await engine.allocations()
-    best = await engine.go(KIWIPETE, depth=10)
+    best = await engine.go(KIWIPETE, depth=depth)
     after = await engine.allocations()
     nodes = best.info[-1].nodes
     assert nodes is not None
     assert nodes > 100_000
     allocs = after - before
-    per_iteration = allocs / 10
+    per_iteration = allocs / depth
     print(f"\nallocations: {allocs} for {nodes} nodes ({per_iteration:.0f} per iteration)")
-    assert per_iteration < 300, f"{allocs} allocations in a 10-ply search"
+    assert per_iteration < 300, f"{allocs} allocations in a {depth}-ply search"
     assert allocs / nodes < 0.002
 
 
