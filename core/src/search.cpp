@@ -332,11 +332,26 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
             return s;
     }
 
+    // Internal iterative reduction: without a TT move this node is searched one ply shallower.
+    if (depth >= 4 && tt_move.move() == Move::NO_MOVE) --depth;
+
     const int static_eval = in_check ? -INF_SCORE : evaluate();
+    eval_stack_[ply] = static_eval;
+    // Improving: the static eval is higher than at our previous turn (4 plies back when 2 back was in check).
+    bool improving = false;
+    if (!in_check) {
+        if (ply >= 2 && eval_stack_[ply - 2] != -INF_SCORE)
+            improving = static_eval > eval_stack_[ply - 2];
+        else if (ply >= 4 && eval_stack_[ply - 4] != -INF_SCORE)
+            improving = static_eval > eval_stack_[ply - 4];
+        else
+            improving = true;
+    }
 
     if (!pv_node && !in_check) {
         // Reverse futility pruning.
-        if (depth <= 6 && std::abs(beta) < MATE_BOUND && static_eval - 80 * depth >= beta) return static_eval;
+        if (depth <= 6 && std::abs(beta) < MATE_BOUND && static_eval - 80 * (depth - (improving ? 1 : 0)) >= beta)
+            return static_eval;
 
         // Null-move pruning.
         if (null_allowed && depth >= 3 && static_eval >= beta && board_.hasNonPawnMaterial(board_.sideToMove())) {
@@ -372,9 +387,20 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
         const bool capture = board_.isCapture(m);
         const bool quiet = !capture && m.typeOf() != Move::PROMOTION;
 
-        // Late move pruning of quiet moves near the leaves.
-        if (!pv_node && !in_check && quiet && depth <= 3 && searched >= 4 + 2 * depth * depth && best > -MATE_BOUND)
-            continue;
+        if (searched > 0 && best > -MATE_BOUND) {
+            if (!pv_node && !in_check && quiet) {
+                // Late move pruning of quiet moves near the leaves.
+                if (depth <= 3 && searched >= (improving ? 4 + 2 * depth * depth : 2 + depth * depth)) continue;
+                // Futility pruning: a quiet move that does not give check cannot lift the static eval to alpha.
+                if (depth <= 6 && static_eval + 120 + 100 * depth <= alpha && board_.givesCheck(m) == CheckType::NO_CHECK)
+                    continue;
+            }
+            // SEE pruning: losing captures, and quiet moves that put a piece en prise.
+            if (depth <= 8) {
+                if (quiet && see(board_, m) < -30 * depth * depth) continue;
+                if (capture && scores[i] < 0 && see(board_, m) < -100 * depth) continue;
+            }
+        }
 
         const int hist = quiet ? quiet_history(m, stm, ply) : 0;
         stack_move_[ply] = piece_to(m);
@@ -390,6 +416,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
                 r = lmr_[std::min(depth, MAX_DEPTH)][std::min(searched, 63)];
                 if (pv_node) --r;
                 if (m == killers_[ply][0] || m == killers_[ply][1]) --r;
+                if (!improving) ++r;
                 r -= hist / 8192;
                 r = std::clamp(r, 0, std::max(0, new_depth - 1));
             }
@@ -445,6 +472,7 @@ void Searcher::search_root(int depth, int alpha, int beta, const std::vector<Mov
         if (std::find(excluded.begin(), excluded.end(), m) != excluded.end()) continue;
 
         stack_move_[0] = piece_to(m);
+        eval_stack_[0] = -INF_SCORE;  // the root has no static eval: its children compare with ply 4 or count as improving
         board_.makeMove(m);
         ++nodes_;
         int score;

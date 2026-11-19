@@ -151,6 +151,8 @@ class Searcher {
     chess::Move counter_[PIECE_TO]{};
     // piece_to of the move made at each ply (from ply to ply + 1); -1 for a null move.
     int stack_move_[MAX_PLY + 4]{};
+    // Static eval of the negamax node at each ply; -INF_SCORE when in check (or at the root).
+    int eval_stack_[MAX_PLY + 4]{};
     chess::Move pv_[MAX_PLY + 4][MAX_PLY + 4]{};
     int pv_len_[MAX_PLY + 4]{};
     int lmr_[MAX_DEPTH + 1][64]{};
