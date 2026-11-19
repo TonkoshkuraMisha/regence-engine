@@ -252,6 +252,15 @@ EvalTrace Evaluator::trace(const Board& board) {
 }
 
 int Evaluator::evaluate(const Board& board, const Personality& pers, Color engine, EvalTrace* out) {
+    return evaluate_impl(board, pers, engine, out, nullptr);
+}
+
+int Evaluator::evaluate(const Board& board, const Personality& pers, Color engine, PawnCache& pawns) {
+    return evaluate_impl(board, pers, engine, nullptr, &pawns);
+}
+
+int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color engine, EvalTrace* out,
+                             PawnCache* pawns) {
     EvalTrace local;
     EvalTrace& tr = out ? *out : local;
     auto& T = tr.terms;
@@ -301,7 +310,16 @@ int Evaluator::evaluate(const Board& board, const Personality& pers, Color engin
     phase = std::min(phase, MAX_PHASE);
 
     // ---------------- Pawn structure ----------------
-    for (int c = 0; c < 2; ++c) {
+    // Depends only on the pawn bitboards. A traced call always computes it (the feature counts are not
+    // cached); the search path reads the cache on an exact match.
+    PawnCache::Entry* pawn_entry = pawns != nullptr ? &pawns->slot(bb[0][PAWN], bb[1][PAWN]) : nullptr;
+    const bool pawn_hit =
+        pawn_entry != nullptr && pawn_entry->white == bb[0][PAWN] && pawn_entry->black == bb[1][PAWN];
+    if (pawn_hit) {
+        T[T_PAWNS][0] += pawn_entry->score[0];
+        T[T_PAWNS][1] += pawn_entry->score[1];
+    }
+    for (int c = 0; c < 2 && !pawn_hit; ++c) {
         const int them = c ^ 1;
         const U64 P = bb[c][PAWN], E = bb[them][PAWN];
         for (int f = 0; f < 8; ++f) {
@@ -342,6 +360,11 @@ int Evaluator::evaluate(const Board& board, const Personality& pers, Color engin
                 F[F_PASSED][c]++;
             }
         }
+    }
+    if (pawn_entry != nullptr && !pawn_hit) {
+        pawn_entry->white = bb[0][PAWN];
+        pawn_entry->black = bb[1][PAWN];
+        pawn_entry->score = {T[T_PAWNS][0], T[T_PAWNS][1]};
     }
 
     // ---------------- Mobility, piece activity, king attacks ----------------

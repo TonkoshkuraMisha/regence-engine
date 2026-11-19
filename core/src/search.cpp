@@ -62,7 +62,7 @@ void Searcher::clear() {
     for (auto& k : killers_) k[0] = k[1] = Move(Move::NO_MOVE);
 }
 
-int Searcher::evaluate() { return Evaluator::evaluate(board_, personality_, root_color_); }
+int Searcher::evaluate() { return Evaluator::evaluate(board_, personality_, root_color_, pawn_cache_); }
 
 int Searcher::draw_score() const {
     // Contempt: the engine dislikes draws by `contempt` centipawns.

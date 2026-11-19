@@ -99,6 +99,7 @@ $$cp_d = \operatorname{taper}\big(\operatorname{scale}(T_{d,W}, \pi_{d,W}) - \op
 | Aspiration windows | From depth ≥ 5 (and not after a mate score), window = prev ± 25 cp. On fail-low or fail-high the root search stops (beta cutoff at the root), δ doubles, and the failed bound moves to `score ∓ δ`; after 3 failures the window is full. Applied to MultiPV line 1; other lines use a full window. The re-search count is reported per `go`. |
 | PVS | First move full window; later moves null window, then a re-search on `alpha < score < beta`. |
 | Transposition table | 64-bit Zobrist keys from chess.hpp; entry {key, score (int16, mate scores ply-adjusted), move (uint16), depth (int8), bound, generation}. Index = `mulhi64(key, size)`. Replacement is depth-preferred with ageing: an entry from the current generation that is > 2 plies deeper is kept unless the new bound is EXACT. The TT is cleared when personality weights or (for asymmetric styles) the engine colour change. |
+| Pawn cache | The pawn-structure term depends only on the two pawn bitboards, so the search's evaluations read it from a per-searcher cache: 16,384 entries of {white pawns, black pawns, raw per-colour score}, index = top 14 bits of `white·0x9E3779B97F4A7C15 ⊕ black·0xC2B2AE3D27D4EB4F`, used only when both bitboards match (no collisions), always replaced. The value is unweighted, so it does not depend on the personality and is never cleared. Traced evaluations (`eval_json`, coaching) always compute the term and its feature counts. Search results are identical with or without the cache (same `bench`). |
 | Quiescence | Stand pat, captures (and all evasions when in check), SEE < 0 captures pruned, delta pruning (stand-pat + victim + 200 < α). TT probed at depth 0. PV collected so leaf traces are quiet. |
 | SEE | Swap-list algorithm with x-ray re-discovery; the king may only recapture onto an undefended square. Values {P 100, N 320, B 330, R 500, Q 950, K 20000}. |
 | Move ordering | TT move → good captures (SEE ≥ 0, MVV-LVA) → promotions → killer 1 → killer 2 → history → bad captures. |
@@ -318,7 +319,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | perft (startpos d1–5, Kiwipete, EP/castling/promotion positions) | `test_engine_uci.py` |
 | UCI handshake, `go` limits, `stop`, MultiPV distinct and sorted, mates found | `test_engine_uci.py` |
 | Mirror symmetry (50 FENs), exact decomposition, feature detection | `test_eval_trace.py` |
-| SEE, mates, WAC tactics, MultiPV, TT reuse, allocation discipline | `test_search.py` |
+| SEE, mates, WAC tactics, MultiPV, TT reuse, allocation discipline, searches independent of earlier searches (pawn cache) | `test_search.py` |
 | `analyze_move` schema and `delta_trace` exactness, complexity formula, `set_personality` validation and hot-swap, reply latency | `test_uci_extensions.py` |
 | Classification on real FENs, tactical vs positional motif, Russian summaries | `test_coach_explanations.py` |
 | Softmax maths, Elo/complexity monotonicity, Tal vs Petrosian divergence (seeded) | `test_bot_personalities.py` |

@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from regence_sdk import EngineClient, EngineCommandError
+from regence_sdk import BestMove, EngineClient, EngineCommandError
 from regence_sdk.fen import mirror_fen
+from test_eval_trace import FEN_CORPUS
 
 KIWIPETE = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"
 
@@ -283,3 +284,21 @@ async def test_long_game_history_does_not_break_search(engine: EngineClient) -> 
     shuffle = ["g1f3", "g8f6", "f3g1", "f6g8"] * 75
     best = await engine.go(None, shuffle, depth=6)
     assert best.move != "0000"
+
+
+async def test_search_does_not_depend_on_earlier_searches(engine: EngineClient) -> None:
+    """The pawn-structure cache survives `ucinewgame` (it is a pure function of the pawn sets), so after
+    `ucinewgame` every search must be exactly what a fresh engine computes, whatever was searched before:
+    the 50 M2 positions are searched in order and then in reverse, and both passes must agree node for node."""
+
+    def signature(result: BestMove) -> tuple[str, int | None, int | None, int | None, list[str]]:
+        last = result.info[-1]
+        return result.move, last.score_cp, last.mate, last.nodes, last.pv
+
+    first: dict[str, tuple[str, int | None, int | None, int | None, list[str]]] = {}
+    for fen in FEN_CORPUS:
+        await engine.new_game()
+        first[fen] = signature(await engine.go(fen, depth=6))
+    for fen in reversed(FEN_CORPUS):
+        await engine.new_game()
+        assert signature(await engine.go(fen, depth=6)) == first[fen], fen

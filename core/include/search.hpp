@@ -10,6 +10,7 @@
 
 #include <chess.hpp>
 
+#include "evaluator.hpp"
 #include "personality.hpp"
 #include "tt.hpp"
 
@@ -112,6 +113,7 @@ class Searcher {
 
     chess::Board board_;
     TranspositionTable tt_;
+    PawnCache pawn_cache_;  // pure function of the pawn sets: never needs clearing
     Personality personality_;
     chess::Color root_color_ = chess::Color::WHITE;
     chess::Color tt_color_ = chess::Color::WHITE;
