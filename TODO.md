@@ -164,7 +164,7 @@ and only then tick `[x]` with verification evidence.
 
 ---
 
-## Milestone 7 — Strength measurement and SPRT testing infrastructure
+## Milestone 7 — Strength measurement and SPRT testing infrastructure ✅
 
 Nothing below M7 can be judged without it: until now, search changes were compared by node counts, which say nothing about playing strength.
 
@@ -179,15 +179,15 @@ Nothing below M7 can be judged without it: until now, search changes were compar
 
 ---
 
-## Milestone 8 — Standard UCI compliance, GUI compatibility and hardening
+## Milestone 8 — Standard UCI compliance, GUI compatibility and hardening ✅
 
 - [x] Pondering: `option name Ponder type check`; `go ponder` searches with no time limit and holds `bestmove`; `ponderhit` starts the clock budget of that `go` at the moment of ponderhit (searcher start time is atomic and reset from the protocol thread); `stop` and EOF end a ponder search at once; a ponder search that already finished answers immediately on ponderhit; `ponderhit` while idle → `info string`
 - [x] Standard strength-limit options `UCI_LimitStrength` + `UCI_Elo`, the same state as `BotMode`/`TargetElo`
 - [x] `Move Overhead` (spin 0–5000, default 10; subtracted from `movetime` and clock budgets) and `Threads` (spin 1–1; other values → `info string … using 1`)
 - [x] `UCI_Chess960`: Shredder/X-FEN castling letters, king-takes-rook castling in and out (`move_str()` for every protocol move), standard mode rejects non-`KQkq` castling fields
 - [x] GUI smoke tests: scripted games with pondering on and off, increment and `movestogo` clocks, zero time losses over 500 games. fastchess cannot ponder, so `tools/gui_games.py` acts as the GUI: it charges each clock with wall time from `go`/`ponderhit` to `bestmove`, sends `go ponder` after every `bestmove … ponder …`, answers with `ponderhit` or `stop` + `go`, and checks every move against a referee engine. Run on 2026-11-19: 500 games (`--ponder mixed`, concurrency 4, `noob_3moves.epd`, `Hash=16`, `Move Overhead=30`), controls 2 s+20 ms, 3 s/20 moves, 1 s+50 ms, 4 s/40 moves: 69,061 moves, 22,792 ponderhits and 10,756 ponder misses, **0 time losses, 0 illegal moves, 0 failures**, lowest clock left 34 ms, 24.7 min
-- [ ] CI hardening: Linux job built with `-fsanitize=address,undefined` running the full pytest suite; `clang-tidy` with a checked-in config, warning-free — *done locally, not yet run in CI (not pushed)*: `.clang-tidy` (pinned clang-tidy 23.1.4) is clean on `core/` and `fuzz/`; CI jobs `sanitizers` (pytest `-m "not slow and not timing"`, sanitizer logs to files) and `clang-tidy` added; the 11 wall-clock tests carry the new `timing` marker. Local stand-in for the sanitizer job: the functional suite against a Debug engine with `_GLIBCXX_ASSERTIONS` → **495 passed** (after the no-king fix below)
-- [ ] Fuzzing: libFuzzer targets for the JSON parser and the command line handler, run in CI for a fixed time budget; corpus checked in — *done locally, CI job added but not yet run*: `fuzz/fuzz_json.cpp`, `fuzz/fuzz_uci.cpp`, `fuzz/standalone_main.cpp` (seeded mutator, crash handler, hang watchdog) for MinGW, `fuzz/corpus/` with 6 `regression_*` inputs (one per crash or hang)
+- [x] CI hardening: Linux job built with `-fsanitize=address,undefined` running the full pytest suite; `clang-tidy` with a checked-in config, warning-free. `.clang-tidy` pins clang-tidy 23.1.4 (warnings are errors, header filter matches both path separators so Windows runs check `core/include` too); CI jobs `sanitizers` (RelWithDebInfo ASan+UBSan engine, pytest `-m "not slow and not timing"`, sanitizer logs to files) and `clang-tidy` (`core/src`, `fuzz/`); the 11 wall-clock tests carry the `timing` marker. **CI run 44455987954 (`a7fda7c`, 2026-11-19): sanitizers 568 passed, 16 deselected, no sanitizer report; clang-tidy clean.** The first run (`7b7be54`) found 4 header findings missed locally (path separator), a Linux-only mypy error in `tools/gui_games.py` and a build-dir mismatch with `test_smoke.py`; fixed in `e36a277`
+- [x] Fuzzing: libFuzzer targets for the JSON parser and the command line handler, run in CI for a fixed time budget; corpus checked in. `fuzz/fuzz_json.cpp`, `fuzz/fuzz_uci.cpp`, `fuzz/standalone_main.cpp` (seeded mutator, crash handler, hang watchdog) for MinGW, `fuzz/corpus/` with the `regression_*` inputs (one per crash or hang). **CI run 44455987954: libFuzzer + ASan/UBSan, JSON 8,022,687 runs in 121 s, command handler 6,952 runs in 241 s, no finding**
 - [x] Documentation cleanup: dropped the outdated "pre-existing code" note at the top of this file, the "not yet executed on GitHub" remark in M0, and the "predates this spec" sentence in `ARCHITECTURE.md` §6.6
 
 **Bugs found by fuzzing and the assertion builds (each fixed, each with a test and a corpus input):**
