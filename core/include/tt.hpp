@@ -73,7 +73,7 @@ class TranspositionTable {
         const std::size_t n = std::min<std::size_t>(1000, table_.size());
         for (std::size_t i = 0; i < n; ++i)
             if (table_[i].bound != BOUND_NONE && table_[i].generation == generation_) ++used;
-        return static_cast<int>(used * 1000 / n);
+        return static_cast<int>(used * std::size_t{1000} / n);
     }
 
    private:

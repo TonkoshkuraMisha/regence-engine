@@ -11,7 +11,7 @@
 
 namespace regence {
 
-enum Term : int {
+enum Term : std::uint8_t {
     T_MATERIAL,
     T_PSQT,
     T_PAWNS,
@@ -26,7 +26,7 @@ enum Term : int {
 inline constexpr std::array<const char*, TERM_NB> TERM_NAMES = {
     "material", "psqt", "pawn_structure", "mobility", "king_safety", "threats", "space_and_outposts", "tempo"};
 
-enum Feature : int {
+enum Feature : std::uint8_t {
     F_PAWNS,
     F_KNIGHTS,
     F_BISHOPS,

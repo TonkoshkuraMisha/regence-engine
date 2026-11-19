@@ -28,5 +28,5 @@ Checks: >
   readability-inconsistent-declaration-parameter-name,
   cppcoreguidelines-slicing,
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*core/include/.*'
+HeaderFilterRegex: '.*core[/\\]include[/\\].*'  # both separators: Windows runs check headers too
 SystemHeaders: false

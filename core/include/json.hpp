@@ -19,7 +19,7 @@ namespace regence::json {
 struct Member;
 
 struct Value {
-    enum class Type { Null, Bool, Number, String, Array, Object };
+    enum class Type : std::uint8_t { Null, Bool, Number, String, Array, Object };
 
     Type type = Type::Null;
     bool boolean = false;

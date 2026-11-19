@@ -27,6 +27,11 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+if sys.platform == "win32":
+    NO_WINDOW_FLAGS = subprocess.CREATE_NO_WINDOW
+else:
+    NO_WINDOW_FLAGS = 0
+
 MAX_PLIES = 300
 GRACE_S = 5.0  # extra wait before declaring an engine unresponsive (on top of its clock)
 
@@ -38,7 +43,7 @@ class EngineFailure(RuntimeError):
 class Engine:
     def __init__(self, path: Path, name: str, options: dict[str, str]) -> None:
         self.name = name
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        flags = NO_WINDOW_FLAGS
         self.proc = subprocess.Popen(
             [str(path)],
             stdin=subprocess.PIPE,

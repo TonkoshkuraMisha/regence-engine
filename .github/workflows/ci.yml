@@ -181,18 +181,18 @@ jobs:
 
       - name: Configure (RelWithDebInfo, -fsanitize=address,undefined)
         run: >-
-          cmake -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=g++
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=g++
           -DREGENCE_SANITIZE=address,undefined
 
       - name: Build
-        run: cmake --build build-asan
+        run: cmake --build build
 
       - name: Bench under sanitizers (same signature as Release)
         env:
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: |
-          out=$(printf 'position startpos\nperft 5\nbench\n' | ./build-asan/bin/regence_engine)
+          out=$(printf 'position startpos\nperft 5\nbench\n' | ./build/bin/regence_engine)
           echo "$out" | grep -E '^(perft|bench) '
           echo "$out" | grep -q '"nodes":4865609'
           echo "$out" | grep -q '"nodes":1221316'
@@ -206,7 +206,7 @@ jobs:
 
       - name: Pytest against the sanitized engine
         env:
-          REGENCE_ENGINE_PATH: ${{ github.workspace }}/build-asan/bin/regence_engine
+          REGENCE_ENGINE_PATH: ${{ github.workspace }}/build/bin/regence_engine
           # The SDK discards the engine's stderr, so sanitizer reports go to files.
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:log_path=${{ github.workspace }}/sanitizer-logs/asan
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1:log_path=${{ github.workspace }}/sanitizer-logs/ubsan
