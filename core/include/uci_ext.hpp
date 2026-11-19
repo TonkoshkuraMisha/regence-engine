@@ -15,6 +15,8 @@
 //   see <uci>                               -> see {"move","value"}      (static exchange evaluation)
 //   allocs                                  -> allocs {"count"}          (heap allocations since start)
 //   bench [depth N]                         -> bench {"depth","positions","nodes","time_ms","nps","per_position"}
+// Standard UCI also handled: go ponder + ponderhit, options Ponder, Move Overhead, Threads (1),
+// UCI_LimitStrength + UCI_Elo (the bot model), UCI_Chess960.
 // Failures answer with: error {"command": ..., "message": ...}
 
 #include <atomic>
@@ -37,6 +39,8 @@ inline constexpr const char* ENGINE_AUTHOR = "Regence Engine Authors";
 inline constexpr std::size_t DEFAULT_HASH_MB = 16;
 inline constexpr int BENCH_DEFAULT_DEPTH = 10;
 inline constexpr int BENCH_MAX_DEPTH = 20;
+inline constexpr long long DEFAULT_MOVE_OVERHEAD_MS = 10;
+inline constexpr long long MAX_MOVE_OVERHEAD_MS = 5000;
 
 class UciEngine {
    public:
@@ -73,6 +77,8 @@ class UciEngine {
     [[nodiscard]] std::string complexity_json(const chess::Board& root, const SearchResult& result,
                                               double& complexity_out) const;
     [[nodiscard]] std::string personality_json() const;
+    // UCI text of a move: king-takes-rook castling when UCI_Chess960 is on, e1g1-style otherwise.
+    [[nodiscard]] std::string move_str(const chess::Move& m) const;
     // Plays `pv` from `root`, extends it by quiescence to a quiet leaf (worker thread only).
     [[nodiscard]] chess::Board quiet_leaf(const chess::Board& root, const std::vector<chess::Move>& pv);
 
@@ -81,10 +87,13 @@ class UciEngine {
     Personality personality_;
     int multipv_ = 1;
     std::size_t hash_mb_ = DEFAULT_HASH_MB;
+    long long move_overhead_ = DEFAULT_MOVE_OVERHEAD_MS;
+    bool chess960_ = false;
 
     std::thread worker_;
     std::atomic<bool> stop_requested_{false};
     std::atomic<bool> infinite_running_{false};
+    std::atomic<bool> ponder_running_{false};  // `go ponder` is running and has not seen ponderhit
     std::mutex out_mutex_;
     std::mt19937_64 rng_;
 };

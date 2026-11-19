@@ -1,0 +1,5 @@
+position startpos moves e2e4 e7e5 g1f3
+eval_json weighted
+see f3e5
+go depth 3
+d

@@ -134,7 +134,7 @@ The engine speaks UCI on stdin/stdout, plus single-line JSON extensions (`<keywo
 
 | Command | Reply |
 |---|---|
-| `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, `stop`, `quit` | standard UCI (`go` supports depth, movetime, nodes, clock, infinite, searchmoves, multipv, mate) |
+| `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, `ponderhit`, `stop`, `quit` | standard UCI (`go` supports depth, movetime, nodes, clock, infinite, ponder, searchmoves, multipv, mate); standard options `Ponder`, `Move Overhead`, `Threads`, `UCI_LimitStrength`/`UCI_Elo`, `UCI_Chess960` |
 | `eval_json [weighted]` | `eval_json {EvalTrace}`: 8 domains × colour × (mg, eg), 23 features, `total == Σ cp` |
 | `analyse [depth N] [movetime MS] [nodes N] [multipv K] [traces]` | `analysis {...}`: candidates, complexity, root trace |
 | `analyze_move move <uci> [depth N] [multipv K] [movetime MS]` | `analyze_move {...}`: best vs played lines, quiet-leaf traces, `delta_trace` |
@@ -152,6 +152,7 @@ uv run ruff format --check .   # formatting
 uv run mypy regence_sdk tests tools  # strict type checking
 uv run pytest -v               # 400+ tests, about 1 minute (needs the built engine)
 uv run pytest -m "not slow"    # skip the stress, soak and statistical tests
+uv run pytest -m "not timing"  # skip wall-clock checks (for sanitizer or Debug engines)
 uv build                       # wheel + sdist of the SDK into dist/
 ```
 

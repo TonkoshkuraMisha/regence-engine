@@ -72,11 +72,18 @@ int Searcher::draw_score() const {
 bool Searcher::is_capture(Move m) const { return board_.isCapture(m); }
 
 std::int64_t Searcher::elapsed_ms() const {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_).count();
+    const std::chrono::steady_clock::duration since(std::chrono::steady_clock::now().time_since_epoch().count() -
+                                                    start_ticks_.load(std::memory_order_acquire));
+    return std::chrono::duration_cast<std::chrono::milliseconds>(since).count();
+}
+
+void Searcher::ponderhit() {
+    start_ticks_.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+    pondering_.store(false, std::memory_order_release);
 }
 
 void Searcher::check_time() {
-    if (!can_stop_) return;
+    if (!can_stop_ || pondering_.load(std::memory_order_acquire)) return;
     if ((hard_ms_ > 0 && elapsed_ms() >= hard_ms_) || (node_limit_ > 0 && nodes_ >= node_limit_))
         stop_.store(true, std::memory_order_relaxed);
 }
@@ -219,7 +226,8 @@ int Searcher::qsearch(int alpha, int beta, int ply) {
     for (int i = 0; i < static_cast<int>(moves.size()); ++i) {
         const Move m = pick_next(moves, scores, i);
         if (!in_check) {
-            if (scores[i] < GOOD_CAPTURE_SCORE - 1'000'000 && scores[i] != TT_MOVE_SCORE) continue;  // SEE < 0
+            // SEE < 0 (the TT move scores TT_MOVE_SCORE, far above this bound, so it is never skipped).
+            if (scores[i] < GOOD_CAPTURE_SCORE - 1'000'000) continue;
             if (m.typeOf() != Move::PROMOTION) {
                 const int victim = m.typeOf() == Move::ENPASSANT ? Evaluator::see_value(PieceType::PAWN)
                                                                   : Evaluator::see_value(board_.at<PieceType>(m.to()));
@@ -419,7 +427,7 @@ std::vector<Move> Searcher::quiescence_line(const Board& board) {
     seldepth_ = 0;
     soft_ms_ = hard_ms_ = 0;
     node_limit_ = 0;
-    start_ = std::chrono::steady_clock::now();
+    start_ticks_.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
     if (tt_dirty_ || (!personality_.is_neutral() && tt_color_ != root_color_)) {
         tt_.clear();
         std::memset(history_, 0, sizeof(history_));
@@ -438,7 +446,8 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     can_stop_ = false;
     nodes_ = 0;
     seldepth_ = 0;
-    start_ = std::chrono::steady_clock::now();
+    start_ticks_.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+    pondering_.store(limits.ponder, std::memory_order_release);
 
     // Cached scores are invalid when the weights or (for asymmetric styles)
     // the engine's colour changed since they were stored.
@@ -462,11 +471,11 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     const std::int64_t our_inc = white ? limits.winc : limits.binc;
     if (limits.movetime > 0) {
         // Fixed move time: iterate until the hard deadline (no early exit).
-        hard_ms_ = std::max<std::int64_t>(1, limits.movetime - 5);
+        hard_ms_ = std::max<std::int64_t>(1, limits.movetime - 5 - limits.move_overhead);
     } else if (our_time >= 0 && !limits.infinite) {
         const int mtg = limits.movestogo > 0 ? limits.movestogo : 30;
         const std::int64_t reserve = std::min<std::int64_t>(50, our_time / 10);
-        const std::int64_t usable = std::max<std::int64_t>(1, our_time - reserve);
+        const std::int64_t usable = std::max<std::int64_t>(1, our_time - reserve - limits.move_overhead);
         const std::int64_t base = usable / mtg + our_inc * 3 / 4;
         soft_ms_ = std::max<std::int64_t>(1, std::min(base, usable));
         hard_ms_ = std::max<std::int64_t>(1, std::min(usable / 3 + 1, base * 3));
@@ -584,7 +593,7 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
 
         if (on_info) on_info(result);
 
-        if (limits.infinite) continue;
+        if (limits.infinite || pondering_.load(std::memory_order_acquire)) continue;
         if (soft_ms_ > 0 && elapsed_ms() >= soft_ms_ * 6 / 10) break;
         if (node_limit_ > 0 && nodes_ >= node_limit_) break;
         // A forced mate found with a full-width search cannot improve further.

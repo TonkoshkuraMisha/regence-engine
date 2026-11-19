@@ -61,7 +61,21 @@ Useful engine one-liners (piped stdin; EOF waits for finite searches to finish):
 "position startpos`ngo depth 12" | .\build\bin\regence_engine.exe
 ```
 
-Do **not** run `uv init` (already initialised). Do not commit `build/`, `.venv/` or `.idea/`.
+Static analysis and fuzzing (run before committing C++ changes; CI runs the same plus ASan/UBSan):
+
+```powershell
+# clang-tidy, pinned (warnings are errors; checks and exclusions in .clang-tidy)
+uvx --from clang-tidy==23.1.4 clang-tidy -p build --extra-arg=--target=x86_64-w64-windows-gnu core/src/*.cpp
+# Fuzz targets (fuzz/) in a separate build dir: MinGW uses the standalone driver with _GLIBCXX_ASSERTIONS
+cmake -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DREGENCE_FUZZ=ON
+cmake --build build-fuzz
+.\build-fuzz\bin\fuzz_json.exe -runs=2000000 -seed=1 fuzz\corpus\json
+.\build-fuzz\bin\fuzz_uci.exe -runs=20000 -seed=1 fuzz\corpus\uci   # writes crash-input / timeout-input on failure
+```
+
+Every input that ever crashed or hung a fuzz target stays in `fuzz/corpus/` as `regression_*`, so every run replays it.
+
+Do **not** run `uv init` (already initialised). Do not commit `build/`, `build-*/`, `.venv/` or `.idea/`.
 
 ## 3. C++20 standards (`core/`)
 
@@ -71,6 +85,7 @@ Do **not** run `uv init` (already initialised). Do not commit `build/`, `.venv/`
 - Release optimisation via generator expressions only: GCC/Clang `-O3 -march=native -funroll-loops`; MSVC `/O2 /Ob2 /Oi /Ot /arch:AVX2`. Never hard-code GCC flags unconditionally.
 - **Distributed binaries are built with `-DREGENCE_PORTABLE=ON`**, which replaces `-march=native` with `-march=x86-64-v3` (AVX2). CI always uses it, so release artifacts run on any x86-64 CPU from about 2015 on. A native build on a developer machine may contain AVX-512 instructions and must never be distributed. Search results do not depend on this option (same `bench` signature). On Linux it also embeds libstdc++/libgcc (`-static-libstdc++ -static-libgcc`); the CI Linux job builds inside the `manylinux_2_28` container (glibc 2.28) and fails if the binary needs anything beyond `libc`/`libm`/`ld-linux` or a glibc symbol newer than 2.28.
 - Output directory is forced to `${CMAKE_BINARY_DIR}/bin` for **all** configurations (`CMAKE_RUNTIME_OUTPUT_DIRECTORY[_<CONFIG>]`).
+- The core sources form the static library `regence_core`, linked by the engine and by the fuzz targets. `-DREGENCE_SANITIZE=address,undefined` instruments everything that links it (CI only; never for release binaries).
 - **Static linking on MinGW is mandatory**: `target_link_options(regence_engine PRIVATE -static)`, so `libstdc++`, `libgcc` and `libwinpthread` are embedded. Verify with `objdump -p build\bin\regence_engine.exe | Select-String "DLL Name"`: only `KERNEL32.dll` and `api-ms-win-crt-*` may appear.
 
 ### Windows pipe safety (non-negotiable)
@@ -137,8 +152,11 @@ core/src/                 evaluator.cpp search.cpp uci_ext.cpp main.cpp json.cpp
 regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py personalities/*.json
 tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval_trace.py test_search.py
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
-                          test_match_tools.py
-tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py (downloads in .cache/)
+                          test_match_tools.py test_uci_compliance.py
+tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py (downloads in .cache/);
+                          gui_games.py (GUI-style referee for pondering and clock tests)
+fuzz/                     fuzz_json.cpp fuzz_uci.cpp (libFuzzer entry points), standalone_main.cpp, corpus/{json,uci}
+.clang-tidy               static-analysis checks (pinned clang-tidy 23.1.4)
 LICENSE, THIRD_PARTY_NOTICES.md   MIT licence; chess-library notice and GCC runtime notes (shipped in the wheel)
-.github/workflows/ci.yml  Windows (MSYS2 UCRT64 GCC) + Linux CI running all gates
+.github/workflows/ci.yml  Windows (MSYS2 UCRT64 GCC) + Linux CI running all gates; ASan/UBSan, libFuzzer, clang-tidy
 ```

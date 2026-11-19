@@ -225,6 +225,7 @@ async def test_analyze_move_uses_neutral_personality_and_restores_it(engine_path
     assert r.model_copy(update={"time_ms": 0}) == reference.model_copy(update={"time_ms": 0})
 
 
+@pytest.mark.timing
 async def test_analyze_move_reply_arrives_without_buffering(engine_path: Path) -> None:
     """The reply line must reach the reader within 50 ms of the engine finishing its searches."""
     proc = await asyncio.create_subprocess_exec(

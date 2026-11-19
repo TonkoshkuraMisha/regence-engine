@@ -105,7 +105,7 @@ $$cp_d = \operatorname{taper}\big(\operatorname{scale}(T_{d,W}, \pi_{d,W}) - \op
 | Pruning and reductions | Check extension. RFP: non-PV, not in check, depth ≤ 6, `eval − 80·depth ≥ β`. NMP: non-PV, depth ≥ 3, `eval ≥ β`, side has non-pawn material, R = 3 + depth/6. LMP: quiet moves at depth ≤ 3 after `4 + 2·depth²` moves. LMR: `R = ⌊0.75 + ln(d)·ln(m)/2.25⌋`, −1 at PV nodes, −1 for killers, only for quiet non-checking moves after 3 moves. Mate-distance pruning. |
 | Draws | Repetition (1-fold within search), 50-move rule, insufficient material → `draw = −contempt` from the engine's perspective. |
 | MultiPV | For k = 1..K, search the root excluding the moves of lines 1..k−1; lines are sorted by score. Each line keeps its full PV. |
-| Time | `movetime` → hard deadline (`movetime − 5` ms). Clock → `base = usable/mtg + 0.75·inc` (mtg = 30 if unknown); soft = base, hard = min(usable/3, 3·base); a new iteration starts only if elapsed < 0.6·soft. Node limits are checked every 1024 nodes. |
+| Time | `movetime` → hard deadline (`movetime − 5 − Move Overhead` ms). Clock → `usable = time − min(50, time/10) − Move Overhead`, `base = usable/mtg + 0.75·inc` (mtg = 30 if unknown); soft = base, hard = min(usable/3, 3·base); a new iteration starts only if elapsed < 0.6·soft. Node limits are checked every 1024 nodes. |
 | Memory | No heap allocation in `negamax`, `qsearch`, `evaluate`, `see` or ordering: `chess::Movelist` and fixed-size arrays. chess.hpp keeps the board history in a private `std::vector`, so at search start the engine makes and unmakes `MAX_PLY + 8` null moves, growing its capacity once. This is verified by `test_hot_loop_does_not_allocate` through the `allocs` counter (a replaced global `operator new`): a 10-ply search makes about 28 allocations per iteration, all root bookkeeping, and fewer than 0.002 per node. |
 
 Mate scores: `MATE = 31000`, bound `MATE − 128`; `mate_in_moves(s) = (MATE − s + 1)/2` for s > 0.
@@ -178,9 +178,17 @@ Transport: UTF-8 lines over stdin/stdout. Every JSON reply is exactly one line: 
 
 ### 6.1 Standard UCI (subset)
 
-`uci`, `isready`, `ucinewgame`, `setoption name <N> value <V>`, `position (startpos|fen <FEN>) [moves <uci>...]`, `go [depth|movetime|nodes|wtime|btime|winc|binc|movestogo|multipv|mate N] [infinite] [searchmoves <uci>...]`, `stop`, `quit`. `info` lines: `info depth D seldepth S multipv K score (cp X|mate M) nodes N nps R hashfull H time T pv <moves>`.
+`uci`, `isready`, `ucinewgame`, `setoption name <N> value <V>`, `position (startpos|fen <FEN>) [moves <uci>...]`, `go [depth|movetime|nodes|wtime|btime|winc|binc|movestogo|multipv|mate N] [infinite] [ponder] [searchmoves <uci>...]`, `ponderhit`, `stop`, `quit`. `info` lines: `info depth D seldepth S multipv K score (cp X|mate M) nodes N nps R hashfull H time T pv <moves>`.
 
-Options: `Hash`, `Clear Hash`, `MultiPV`, `PersonalityName`, `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo`, `Aggression`, `Caution`, `Contempt`, `BotMode`, `TargetElo`, `Temperature`, `BotMultiPV`, `BotSeed`.
+**Input validation.** `go`: a numeric keyword (`depth`, `movetime`, `nodes`, `wtime`, `btime`, `winc`, `binc`, `movestogo`, `multipv`, `mate`) must be followed by an integer, otherwise the reply is `error` and nothing is searched; unknown words are skipped one at a time. `position fen`: the placement must have exactly 8 ranks of 8 squares; there must be one king per side, the side that just moved must not be in check (so kings never touch), and no pawn may stand on the first or last rank; every castling right needs its king on the back rank and an own rook on the right's file (standard chess: king on e1/e8, rooks on a/h). Move text must match `[a-h][1-8][a-h][1-8][qrbn]?` before it is looked up. The board is left unchanged on any error. These rules close inputs that chess-library accepts silently and that crashed or hung the engine under fuzzing (§8).
+
+**Pondering.** `go ponder …` searches the expected position with no time limit; `bestmove` is held until `ponderhit` or `stop`. On `ponderhit` the clock budget of that `go` command starts counting from the moment of `ponderhit` (the time spent pondering was the opponent's), and a search that already ended (depth limit, forced mate) answers at once. `stop` during ponder answers at once. `ponderhit` with no ponder search running is answered with `info string` and otherwise ignored.
+
+**Standard options:** `Ponder` (check; announces support, configures nothing), `Move Overhead` (spin 0–5000 ms, default 10; subtracted from every time budget: `movetime − 5 − overhead`, `usable = time − reserve − overhead`), `Threads` (spin 1–1; any other value is answered with `info string … using 1` until Lazy SMP), `UCI_LimitStrength` (check; the same switch as `BotMode`), `UCI_Elo` (spin 400–3200; the same value as `TargetElo`), `UCI_Chess960` (check). Check options accept only `true`/`false`; anything else is an `error`.
+
+**Chess960.** With `UCI_Chess960` on, FENs may use Shredder/X-FEN castling letters (`HFhf`), castling moves are read and written as king-takes-rook (`e1h1`), and every move in protocol output (`bestmove`, `pv`, JSON replies) uses that notation. With it off, a FEN whose castling field is not made of `KQkq-` is rejected (`invalid FEN: … need UCI_Chess960`), and castling is written `e1g1`.
+
+Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `PersonalityName`, `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo`, `Aggression`, `Caution`, `Contempt`, `BotMode`, `TargetElo`, `Temperature`, `BotMultiPV`, `BotSeed`.
 
 ### 6.2 Utility extensions
 
@@ -284,7 +292,7 @@ The JSON parser (`core/include/json.hpp`) is a small recursive-descent reader wr
 
 ### 6.6 Implementation status (known deviations from this spec)
 
-The code in `core/` predates this spec and is tracked as unverified in `TODO.md`. Known gaps, each with a `TODO.md` task:
+Every known deviation from this spec has been closed; the list records where each was resolved. New deviations are added here together with a `TODO.md` task.
 
 - ~~`analyze_move` / `set_personality`~~: done in M4. `explain` is kept as a legacy command (§6.4).
 - ~~`trace` / term key `space`~~: done in M2 (`eval_json`, `space_and_outposts`; `trace` kept as an alias).
@@ -315,6 +323,10 @@ The code in `core/` predates this spec and is tracked as unverified in `TODO.md`
 | Classification on real FENs, tactical vs positional motif, Russian summaries | `test_coach_explanations.py` |
 | Softmax maths, Elo/complexity monotonicity, Tal vs Petrosian divergence (seeded) | `test_bot_personalities.py` |
 | `bench` determinism and signature; 8 concurrent clients × 50 mixed commands; 10,000-search soak with RSS sampling | `test_stress.py` |
+| Pondering (`ponderhit`, `stop`, clock from ponderhit, EOF), `Move Overhead`, `Threads`, `UCI_LimitStrength`/`UCI_Elo`, Chess960 perft and castling notation; input validation (`go` values, FEN placement and legality, castling rights, move text) | `test_uci_compliance.py` |
+| Real-clock games with pondering on/off, increment and `movestogo` controls: no time loss, illegal move or protocol error | `tools/gui_games.py` (a GUI-style referee: fastchess does not ponder) |
+| No crash, hang or out-of-bounds access on arbitrary JSON and command scripts; JSON reader invariants (error offset in range, depth limit, unique keys, exact integers) | `fuzz/` (libFuzzer + ASan/UBSan in CI; standalone driver with `_GLIBCXX_ASSERTIONS` on MinGW) |
+| No memory error or undefined behaviour in the functional suite | CI job `sanitizers` (pytest `-m "not slow and not timing"` against an ASan/UBSan engine) |
 | Elo/score conversion, pentanomial statistics, LLR and bounds, gauntlet fit, PGN pairing, bench guard | `test_match_tools.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.

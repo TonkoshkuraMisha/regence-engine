@@ -1,5 +1,6 @@
 # Build outputs
 build/
+build-*/
 cmake-build-*/
 *.exe
 *.o
@@ -7,6 +8,11 @@ cmake-build-*/
 
 # Match tools: downloads, worktrees, engines, games (ARCHITECTURE §9)
 .cache/
+
+# Fuzzing output of the standalone driver
+crash-input
+timeout-input
+current-input
 
 # Python
 .venv/

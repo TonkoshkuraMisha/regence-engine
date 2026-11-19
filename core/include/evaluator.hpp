@@ -13,10 +13,10 @@ class Evaluator {
    public:
     // Evaluates `board` from the side-to-move's perspective (centipawns).
     // `engine` is the colour the personality plays: aggression/caution are
-    // applied asymmetrically relative to it. When `trace` is non-null the full
+    // applied asymmetrically relative to it. When `out` is non-null the full
     // breakdown is written into it.
-    static int evaluate(const chess::Board& board, const Personality& personality, chess::Color engine,
-                        EvalTrace* trace = nullptr);
+    static int evaluate(const chess::Board& board, const Personality& pers, chess::Color engine,
+                        EvalTrace* out = nullptr);
 
     // Objective (neutral personality) breakdown of a position.
     static EvalTrace trace(const chess::Board& board);

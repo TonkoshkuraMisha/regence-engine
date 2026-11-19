@@ -77,6 +77,14 @@ jobs:
         shell: pwsh
         run: uv run pytest -v
 
+      - name: Fuzz targets with the standalone driver (corpus replay + seeded mutations)
+        shell: msys2 {0}
+        run: |
+          cmake -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DREGENCE_FUZZ=ON
+          cmake --build build-fuzz --target fuzz_json fuzz_uci
+          ./build-fuzz/bin/fuzz_json.exe -runs=2000000 -seed=1 fuzz/corpus/json
+          ./build-fuzz/bin/fuzz_uci.exe -runs=5000 -seed=1 fuzz/corpus/uci
+
       - name: Build wheel and sdist
         shell: pwsh
         run: uv build
@@ -159,3 +167,108 @@ jobs:
             dist/*
             LICENSE
             THIRD_PARTY_NOTICES.md
+
+  sanitizers:
+    # Functional tests against an AddressSanitizer + UndefinedBehaviorSanitizer engine. Wall-clock tests
+    # (marker `timing`) and the long stress/soak runs (`slow`) are left to the Release jobs.
+    name: Linux ASan + UBSan (GCC)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Configure (RelWithDebInfo, -fsanitize=address,undefined)
+        run: >-
+          cmake -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=g++
+          -DREGENCE_SANITIZE=address,undefined
+
+      - name: Build
+        run: cmake --build build-asan
+
+      - name: Bench under sanitizers (same signature as Release)
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          out=$(printf 'position startpos\nperft 5\nbench\n' | ./build-asan/bin/regence_engine)
+          echo "$out" | grep -E '^(perft|bench) '
+          echo "$out" | grep -q '"nodes":4865609'
+          echo "$out" | grep -q '"nodes":1221316'
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.12"
+
+      - name: Sync Python environment
+        run: uv sync --locked
+
+      - name: Pytest against the sanitized engine
+        env:
+          REGENCE_ENGINE_PATH: ${{ github.workspace }}/build-asan/bin/regence_engine
+          # The SDK discards the engine's stderr, so sanitizer reports go to files.
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1:log_path=${{ github.workspace }}/sanitizer-logs/asan
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1:log_path=${{ github.workspace }}/sanitizer-logs/ubsan
+        run: |
+          mkdir -p sanitizer-logs
+          uv run pytest -v -m "not slow and not timing"
+          if ls sanitizer-logs/* >/dev/null 2>&1; then cat sanitizer-logs/*; exit 1; fi
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: sanitizer-logs
+          path: sanitizer-logs/
+
+  fuzz:
+    name: Fuzzing (libFuzzer + ASan/UBSan, Clang)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Configure and build the fuzz targets
+        run: |
+          clang++ --version | head -1
+          cmake -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ \
+                -DREGENCE_FUZZ=ON -DREGENCE_LIBFUZZER=ON -DREGENCE_SANITIZE=address,undefined
+          cmake --build build-fuzz --target fuzz_json fuzz_uci
+
+      - name: Fuzz the JSON reader (2 min) and the command handler (4 min)
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          mkdir -p work/json work/uci artifacts
+          ./build-fuzz/bin/fuzz_json -max_total_time=120 -timeout=10 -artifact_prefix=artifacts/ \
+            work/json fuzz/corpus/json
+          ./build-fuzz/bin/fuzz_uci -max_total_time=240 -timeout=10 -rss_limit_mb=4096 \
+            -artifact_prefix=artifacts/ work/uci fuzz/corpus/uci
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: artifacts/
+
+  clang-tidy:
+    name: clang-tidy 23.1.4
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.12"
+
+      - name: Configure (compile_commands.json, fuzz targets included)
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DREGENCE_FUZZ=ON
+
+      - name: clang-tidy (warnings are errors, see .clang-tidy)
+        run: uvx --from clang-tidy==23.1.4 clang-tidy -p build core/src/*.cpp fuzz/*.cpp

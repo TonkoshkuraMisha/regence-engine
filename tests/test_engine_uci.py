@@ -78,6 +78,7 @@ async def test_perft_reference_counts(engine: EngineClient, name: str, fen: str,
     assert result.nodes == expected, f"{name} perft({depth})"
 
 
+@pytest.mark.timing
 async def test_perft5_startpos_under_100ms(engine: EngineClient) -> None:
     """Milestone 1 DoD: perft(5) == 4,865,609 in < 100 ms (engine-reported)."""
     result = await engine.perft(5)
@@ -263,6 +264,7 @@ async def test_go_nodes_limit(engine: EngineClient) -> None:
     assert final_nodes < 20_000 + 50_000
 
 
+@pytest.mark.timing
 async def test_go_movetime_is_honoured(engine: EngineClient) -> None:
     await engine.go(depth=1)  # warm-up
     start = time.perf_counter()
@@ -271,6 +273,7 @@ async def test_go_movetime_is_honoured(engine: EngineClient) -> None:
     assert 350 <= elapsed_ms <= 650, f"movetime 500 took {elapsed_ms:.0f} ms"
 
 
+@pytest.mark.timing
 async def test_go_clock_uses_fraction_of_remaining_time(engine: EngineClient) -> None:
     start = time.perf_counter()
     best = await engine.go(KIWIPETE, wtime=3000, btime=3000, winc=0, binc=0)
@@ -296,6 +299,7 @@ async def test_go_on_mated_position_returns_null_move(engine: EngineClient) -> N
     assert best.move == "0000"
 
 
+@pytest.mark.timing
 async def test_go_infinite_then_stop(engine: EngineClient) -> None:
     await engine.go_infinite(KIWIPETE)
     await asyncio.sleep(0.3)

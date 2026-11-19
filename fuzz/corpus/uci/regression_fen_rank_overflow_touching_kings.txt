@@ -1,0 +1,6 @@
+position fen 8/Pp7/8/8/8/8/8/k6K w - - 0 1 moves a7a8n
+setoption name Move Overhead value 100
+go ponder wtime 1000 bt8/8/8/8/8/8/8/8 w - - 0 1ime 1000
+stop
+setoption name Threads value 4
+ucinewgame

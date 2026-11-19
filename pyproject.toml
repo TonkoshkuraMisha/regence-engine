@@ -29,6 +29,7 @@ asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra --strict-markers"
 markers = [
     "slow: long-running search or statistical tests",
+    "timing: wall-clock bounds that assume an uninstrumented Release engine (skipped under sanitizers)",
 ]
 
 [tool.ruff]

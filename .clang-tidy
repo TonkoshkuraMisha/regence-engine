@@ -1,0 +1,32 @@
+# clang-tidy for core/ and fuzz/ (CLAUDE.md §3). Pinned version: clang-tidy 23.1.4 from PyPI,
+#   uvx --from clang-tidy==23.1.4 clang-tidy -p build <files>
+# Warnings are errors: the tree must stay clean.
+# Excluded: easily-swappable-parameters (noise for (from, to) / (alpha, beta) pairs) and signed-bitwise
+# (square-index arithmetic such as `sq ^ 56`, `sq >> 3` on non-negative ints is idiomatic and defined;
+# real undefined shifts are caught by the UBSan job instead), and two analyzer checks whose only findings
+# are inside chess-library on paths the analyzer cannot rule out: an enum cast while parsing the constant
+# start FEN, and a table index for a move from an empty square (moves reaching makeMove are legal and FENs
+# are validated by the protocol layer). Memory errors are covered by the ASan/UBSan job and fuzzing.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-signed-bitwise,
+  clang-analyzer-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -clang-analyzer-security.ArrayBound,
+  performance-*,
+  misc-unused-*,
+  misc-redundant-expression,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-use-emplace,
+  modernize-redundant-void-arg,
+  readability-container-size-empty,
+  readability-redundant-string-cstr,
+  readability-misleading-indentation,
+  readability-inconsistent-declaration-parameter-name,
+  cppcoreguidelines-slicing,
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*core/include/.*'
+SystemHeaders: false

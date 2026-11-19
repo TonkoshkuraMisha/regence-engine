@@ -1,0 +1,1 @@
+{"weights":{"material":60,"threats":150,"mobility":140},"ks_own":60,"ks_enemy":250,"contempt":10,"bot":{"enabled":true,"target_elo":1500,"temperature":80,"multipv":4,"seed":7}}

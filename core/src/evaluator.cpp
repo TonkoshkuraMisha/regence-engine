@@ -11,7 +11,7 @@ using U64 = std::uint64_t;
 
 namespace {
 
-enum { PAWN = 0, KNIGHT = 1, BISHOP = 2, ROOK = 3, QUEEN = 4, KING = 5 };
+enum : std::uint8_t { PAWN = 0, KNIGHT = 1, BISHOP = 2, ROOK = 3, QUEEN = 4, KING = 5 };
 
 // ---------------------------------------------------------------------------
 // Material and piece-square tables (PeSTO-style values). Tables are laid out
@@ -185,7 +185,7 @@ struct Masks {
     U64 passed[2][64]{};        // squares an enemy pawn must not occupy for sq to be passed
     U64 adj_front[2][64]{};     // adjacent-file squares ahead (future enemy pawn attackers)
 
-    Masks() {
+    Masks() noexcept {
         for (int f = 0; f < 8; ++f) {
             if (f > 0) adj[f] |= file_bb(f - 1);
             if (f < 7) adj[f] |= file_bb(f + 1);

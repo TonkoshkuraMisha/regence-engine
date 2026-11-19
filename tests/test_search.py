@@ -86,7 +86,8 @@ MATE_IN_THREE_KQ = "k7/8/8/8/2K5/8/8/1Q6 w - - 0 1"
 MATES: list[tuple[str, str, int]] = [
     ("back-rank", "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1", 1),
     ("scholar", "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 2 3", 1),
-    ("kq-edge", "k7/8/1K6/8/8/8/8/7Q w - - 0 1", 1),
+    # Queen on h2: the earlier h1 version gave check with white to move, an impossible position.
+    ("kq-edge", "k7/8/1K6/8/8/8/7Q/8 w - - 0 1", 1),
     ("promotion", "k7/2P5/1K6/8/8/8/8/8 w - - 0 1", 1),
     ("smothered", "6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1", 1),
     ("black-back-rank", "r5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1", 1),

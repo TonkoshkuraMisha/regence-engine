@@ -1,0 +1,6 @@
+set_personality json {"weights":{"mobility":200},"ks_enemy":300}
+setoption name UCI_LimitStrength value true
+setoption name UCI_Elo value 1200
+position fen r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1 moves e1g1
+go movetime 50
+ponderhit

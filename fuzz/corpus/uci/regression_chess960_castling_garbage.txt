@@ -1,0 +1,4 @@
+setoption name UCI_Chess960 value true
+position fen bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf† - 2 9
+go wtime 100 btime 100
+d

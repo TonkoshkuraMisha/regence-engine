@@ -33,6 +33,9 @@ struct SearchLimits {
     std::int64_t wtime = -1, btime = -1, winc = 0, binc = 0;
     int movestogo = 0;
     bool infinite = false;
+    // Pondering: no time limit until ponderhit(); the clock budget then starts at ponderhit.
+    bool ponder = false;
+    std::int64_t move_overhead = 0;  // ms subtracted from every time budget (GUI/network latency)
     int multipv = 1;
     std::vector<chess::Move> searchmoves;  // empty == all legal moves
 };
@@ -85,6 +88,9 @@ class Searcher {
     // Stop handling is owned by the caller: reset before launching a search so
     // that a `stop` arriving at any point after launch is never lost.
     void request_stop() { stop_.store(true, std::memory_order_relaxed); }
+    // The opponent played the expected move: the clock now runs (safe to call from another thread).
+    void ponderhit();
+    [[nodiscard]] bool pondering() const { return pondering_.load(std::memory_order_acquire); }
     void reset_stop() { stop_.store(false, std::memory_order_relaxed); }
 
     // Static exchange evaluation of `move` (centipawns gained by the mover).
@@ -112,8 +118,10 @@ class Searcher {
     bool tt_dirty_ = false;
 
     std::atomic<bool> stop_{false};
+    std::atomic<bool> pondering_{false};
     bool can_stop_ = false;
-    std::chrono::steady_clock::time_point start_;
+    // steady_clock ticks of the search start; reset by ponderhit() from the protocol thread.
+    std::atomic<std::chrono::steady_clock::rep> start_ticks_{0};
     std::int64_t soft_ms_ = 0, hard_ms_ = 0;
     std::uint64_t node_limit_ = 0;
     std::uint64_t nodes_ = 0;

@@ -7,9 +7,11 @@
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <iterator>
 #include <optional>
 #include <sstream>
 #include <string_view>
+#include <utility>
 
 #include "diagnostics.hpp"
 #include "evaluator.hpp"
@@ -78,6 +80,103 @@ std::string fmt_double(double v) {
 // Whole-string base-10 integer with an optional sign; false on junk or 64-bit overflow.
 // std::from_chars instead of std::stoll: no exceptions, no locale, and no strtoll call
 // (glibc >= 2.38 headers redirect it to __isoc23_strtoll, raising the minimum glibc of Linux builds).
+// A move in UCI coordinate notation ("e2e4", "a7a8q"), or Move::NO_MOVE when `text` is not one.
+// The format is checked before chess-library sees it: its Square parser does not reject letters
+// outside a-h / digits outside 1-8 ("weighted" became an out-of-range square; found by fuzzing).
+Move parse_uci_move(const Board& board, const std::string& text) {
+    const auto file = [](char c) { return c >= 'a' && c <= 'h'; };
+    const auto rank = [](char c) { return c >= '1' && c <= '8'; };
+    const bool shape = (text.size() == 4 || text.size() == 5) && file(text[0]) && rank(text[1]) &&
+                       file(text[2]) && rank(text[3]) &&
+                       (text.size() == 4 || std::string_view("qrbn").find(text[4]) != std::string_view::npos);
+    if (!shape) return Move::NO_MOVE;
+    return uci::uciToMove(board, text);
+}
+
+// `go` keywords that take an integer argument.
+bool is_numeric_go_key(const std::string& k) {
+    static const char* const keys[] = {"depth", "movetime", "nodes",     "wtime",   "btime",
+                                       "winc",  "binc",     "movestogo", "multipv", "mate"};
+    return std::find(std::begin(keys), std::end(keys), k) != std::end(keys);
+}
+
+// True when the FEN's castling field (third field) uses only K, Q, k, q or '-'.
+bool standard_castling_field(const std::string& fen) {
+    const auto fields = split(fen);
+    if (fields.size() < 3) return true;  // setFen reports the malformed FEN
+    return fields[2].find_first_not_of("KQkq-") == std::string::npos;
+}
+
+// True when the FEN's piece placement has exactly 8 ranks of exactly 8 squares, made of piece letters and
+// the digits 1-8, with one king per side. chess-library accepts "Pp7" (9 squares) or 9 ranks and silently
+// shifts the pieces (found by fuzzing), and setFen itself needs both kings: it looks up the king square
+// while setting up, which is undefined for a side without a king (an assertion in Debug builds).
+bool fen_placement_well_formed(const std::string& fen) {
+    const auto fields = split(fen);
+    if (fields.empty()) return false;
+    int ranks = 1, squares = 0, white_kings = 0, black_kings = 0;
+    for (const char c : fields[0]) {
+        white_kings += c == 'K';
+        black_kings += c == 'k';
+        if (c == '/') {
+            if (squares != 8) return false;
+            ++ranks;
+            squares = 0;
+        } else if (c >= '1' && c <= '8') {
+            squares += c - '0';
+        } else if (std::string_view("pnbrqkPNBRQK").find(c) != std::string_view::npos) {
+            ++squares;
+        } else {
+            return false;
+        }
+        if (squares > 8) return false;
+    }
+    return ranks == 8 && squares == 8 && white_kings == 1 && black_kings == 1;
+}
+
+// A position that can arise in a game as far as search depends on it: one king each, the side that just
+// moved is not in check (so the kings never touch), and no pawn on the first or last rank. Search on a
+// position with touching kings crashed (move generation lets a king capture a king; found by fuzzing).
+bool position_legal(const Board& b) {
+    if (b.pieces(PieceType::KING, Color::WHITE).count() != 1 || b.pieces(PieceType::KING, Color::BLACK).count() != 1)
+        return false;
+    const Color mover = b.sideToMove();
+    if (b.isAttacked(b.kingSq(~mover), mover)) return false;
+    constexpr std::uint64_t back_ranks = 0xFF000000000000FFULL;
+    return (b.pieces(PieceType::PAWN).getBits() & back_ranks) == 0;
+}
+
+// True when the castling field uses only the letters of standard FEN, X-FEN and Shredder-FEN.
+bool castling_field_charset(const std::string& fen) {
+    const auto fields = split(fen);
+    if (fields.size() < 3) return true;
+    return fields[2].find_first_not_of("KQkqABCDEFGHabcdefgh-") == std::string::npos;
+}
+
+// Every castling right needs its king on the back rank and an own rook on the right's file (chess-library
+// derives the side from where that rook stands); in standard chess the king must be on the e-file and
+// the rook on the a- or h-file. chess-library accepts rights without them: move generation then indexes its tables with an
+// invalid file (an out-of-bounds read found by fuzzing a Chess960 FEN), or, with the king on f1 in
+// standard chess, emits a castling move written "f1g1" next to the ordinary king move f1g1.
+bool castling_rights_consistent(const Board& b, bool chess960) {
+    using Side = Board::CastlingRights::Side;
+    const auto rights = b.castlingRights();
+    for (const Color c : {Color::WHITE, Color::BLACK}) {
+        const Rank back = c == Color::WHITE ? Rank::RANK_1 : Rank::RANK_8;
+        const Square king = b.kingSq(c);
+        for (const Side side : {Side::KING_SIDE, Side::QUEEN_SIDE}) {
+            if (!rights.has(c, side)) continue;
+            const File file = rights.getRookFile(c, side);
+            if (file == File::NO_FILE || king.rank() != back) return false;
+            if (b.at(Square(file, back)) != Piece(PieceType::ROOK, c)) return false;
+            if (!chess960 && (king.file() != File::FILE_E ||
+                              file != (side == Side::KING_SIDE ? File::FILE_H : File::FILE_A)))
+                return false;
+        }
+    }
+    return true;
+}
+
 bool parse_int(const std::string& s, long long& out) {
     const char* first = s.data();
     const char* const last = s.data() + s.size();
@@ -178,7 +277,7 @@ double complexity_score(int legal_moves, int captures, int checks, bool in_check
 // ---------------------------------------------------------------------------
 // UciEngine
 // ---------------------------------------------------------------------------
-UciEngine::UciEngine() : board_(constants::STARTPOS) {
+UciEngine::UciEngine() : board_(constants::STARTPOS), rng_(std::random_device{}()) {
     searcher_.set_hash(hash_mb_);
     searcher_.set_personality(personality_);
     reseed();
@@ -197,6 +296,8 @@ void UciEngine::reseed() {
         rng_.seed(std::random_device{}() ^ static_cast<std::uint64_t>(
                                                std::chrono::steady_clock::now().time_since_epoch().count()));
 }
+
+std::string UciEngine::move_str(const Move& m) const { return uci::moveToUci(m, chess960_); }
 
 void UciEngine::emit(const std::string& line) {
     std::lock_guard<std::mutex> lock(out_mutex_);
@@ -225,7 +326,7 @@ void UciEngine::loop(std::istream& in) {
         if (!handle(line)) return;
     }
     // EOF: let a finite search finish (scripted use), abort an infinite one.
-    if (infinite_running_) {
+    if (infinite_running_ || ponder_running_) {
         stop_requested_ = true;
         searcher_.request_stop();
     }
@@ -258,13 +359,21 @@ bool UciEngine::handle(const std::string& line) {
         cmd_uci();
         return true;
     }
+    if (cmd == "ponderhit") {
+        // exchange() so that a ponderhit racing with the end of the search is consumed exactly once.
+        if (ponder_running_.exchange(false))
+            searcher_.ponderhit();
+        else
+            emit("info string ponderhit ignored: not pondering");
+        return true;
+    }
 
     // Every remaining command needs the engine to be idle.
     wait_search();
 
     if (cmd == "ucinewgame") {
         searcher_.clear();
-        board_ = Board(constants::STARTPOS);
+        board_ = Board(constants::STARTPOS, chess960_);
     } else if (cmd == "setoption") {
         cmd_setoption(t);
     } else if (cmd == "position") {
@@ -322,6 +431,13 @@ void UciEngine::cmd_uci() {
     emit("option name Temperature type spin default 0 min 0 max 1000");
     emit("option name BotMultiPV type spin default 6 min 1 max 32");
     emit("option name BotSeed type spin default 0 min 0 max 2147483647");
+    emit("option name Ponder type check default false");
+    emit("option name Move Overhead type spin default " + std::to_string(DEFAULT_MOVE_OVERHEAD_MS) + " min 0 max " +
+         std::to_string(MAX_MOVE_OVERHEAD_MS));
+    emit("option name Threads type spin default 1 min 1 max 1");
+    emit("option name UCI_LimitStrength type check default false");
+    emit("option name UCI_Elo type spin default 3200 min 400 max 3200");
+    emit("option name UCI_Chess960 type check default false");
     emit("uciok");
 }
 
@@ -356,6 +472,25 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
         return;
     }
 
+    // Standard check options take exactly "true" or "false".
+    const bool is_check = key == "ponder" || key == "uci_limitstrength" || key == "uci_chess960";
+    if (is_check) {
+        const std::string b = lower(value);
+        if (b != "true" && b != "false") {
+            emit_error("setoption", "option '" + name + "' expects true or false, got: " + value);
+            return;
+        }
+        const bool on = b == "true";
+        if (key == "uci_limitstrength") {
+            personality_.bot_mode = on;  // the same switch as BotMode
+        } else if (key == "uci_chess960") {
+            chess960_ = on;
+            board_.set960(on);
+        }
+        // Ponder only tells the engine that the GUI may send `go ponder`; nothing to configure.
+        return;
+    }
+
     long long v = 0;
     if (!parse_int(value, v)) {
         emit_error("setoption", "invalid value for option '" + name + "': " + value);
@@ -370,6 +505,15 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
     }
     if (key == "multipv") {
         multipv_ = static_cast<int>(std::clamp<long long>(v, 1, 64));
+        return;
+    }
+    if (key == "move overhead") {
+        move_overhead_ = std::clamp<long long>(v, 0, MAX_MOVE_OVERHEAD_MS);
+        return;
+    }
+    if (key == "threads") {
+        // One search thread until Lazy SMP (TODO.md M9); a GUI asking for more still gets a working engine.
+        if (v != 1) emit("info string Threads " + std::to_string(v) + " not supported; using 1");
         return;
     }
 
@@ -389,7 +533,7 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
         personality_.caution = pct(v);
     } else if (key == "contempt") {
         personality_.contempt = static_cast<int>(std::clamp<long long>(v, -500, 500));
-    } else if (key == "targetelo") {
+    } else if (key == "targetelo" || key == "uci_elo") {
         personality_.target_elo = static_cast<int>(std::clamp<long long>(v, 400, 3200));
         return;
     } else if (key == "temperature") {
@@ -416,8 +560,9 @@ void UciEngine::cmd_position(const std::vector<std::string>& t) {
     }
     std::size_t i = 1;
     Board b;
+    b.set960(chess960_);
     if (lower(t[1]) == "startpos") {
-        b = Board(constants::STARTPOS);
+        b = Board(constants::STARTPOS, chess960_);
         i = 2;
     } else if (lower(t[1]) == "fen") {
         std::string fen;
@@ -426,9 +571,17 @@ void UciEngine::cmd_position(const std::vector<std::string>& t) {
             if (!fen.empty()) fen += ' ';
             fen += t[i++];
         }
-        if (fen.empty() || !b.setFen(fen) || b.pieces(PieceType::KING, Color::WHITE).count() != 1 ||
-            b.pieces(PieceType::KING, Color::BLACK).count() != 1) {
+        if (fen.empty() || !fen_placement_well_formed(fen) || !castling_field_charset(fen) || !b.setFen(fen) ||
+            !position_legal(b)) {
             emit_error("position", "invalid FEN: " + fen);
+            return;
+        }
+        if (!chess960_ && !standard_castling_field(fen)) {
+            emit_error("position", "invalid FEN: castling rights in Shredder/X-FEN form need UCI_Chess960: " + fen);
+            return;
+        }
+        if (!castling_rights_consistent(b, chess960_)) {
+            emit_error("position", "invalid FEN: a castling right has no king or rook in place: " + fen);
             return;
         }
     } else {
@@ -441,7 +594,7 @@ void UciEngine::cmd_position(const std::vector<std::string>& t) {
             movegen::legalmoves(legal, b);
             Move m = Move::NO_MOVE;
             try {
-                m = uci::uciToMove(b, t[i]);
+                m = parse_uci_move(b, t[i]);
             } catch (...) {
                 m = Move::NO_MOVE;
             }
@@ -452,7 +605,7 @@ void UciEngine::cmd_position(const std::vector<std::string>& t) {
             b.makeMove(m);
         }
     }
-    board_ = b;
+    board_ = std::move(b);
 }
 
 void UciEngine::cmd_go(const std::vector<std::string>& t) {
@@ -460,15 +613,13 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
     bool limited = false;
     for (std::size_t i = 1; i < t.size(); ++i) {
         const std::string k = lower(t[i]);
-        auto next = [&](long long& v) -> bool { return i + 1 < t.size() && parse_int(t[++i], v); };
-        long long v = 0;
         if (k == "infinite") {
             lim.infinite = true;
         } else if (k == "searchmoves") {
             while (i + 1 < t.size()) {
                 Move m = Move::NO_MOVE;
                 try {
-                    m = uci::uciToMove(board_, t[i + 1]);
+                    m = parse_uci_move(board_, t[i + 1]);
                 } catch (...) {
                     break;
                 }
@@ -484,8 +635,16 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
             cmd_perft(pt, true);
             return;
         } else if (k == "ponder") {
-            lim.infinite = true;
-        } else if (next(v)) {
+            lim.ponder = true;
+        } else if (is_numeric_go_key(k)) {
+            // A numeric keyword must be followed by an integer; anything else is an error, never a
+            // search without the limit that was asked for. Unknown words are skipped on their own.
+            long long v = 0;
+            if (i + 1 >= t.size() || !parse_int(t[i + 1], v)) {
+                emit_error("go", "expected an integer after '" + t[i] + "'");
+                return;
+            }
+            ++i;
             if (k == "depth") {
                 lim.depth = static_cast<int>(std::clamp<long long>(v, 1, Searcher::MAX_DEPTH));
                 limited = true;
@@ -516,12 +675,14 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
         }
     }
     if (!limited) lim.infinite = true;
+    lim.move_overhead = move_overhead_;
     if (lim.multipv == 1) lim.multipv = multipv_;
     const bool bot = personality_.bot_mode;
     if (bot) lim.multipv = std::max(lim.multipv, personality_.bot_multipv);
 
     const Board root = board_;
     infinite_running_ = lim.infinite;
+    ponder_running_ = lim.ponder;
     launch([this, lim, root, bot]() {
         auto on_info = [this](const SearchResult& r) {
             const std::int64_t ms = std::max<std::int64_t>(1, r.time_ms);
@@ -532,16 +693,18 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
                                 std::to_string(r.nodes) + " nps " + std::to_string(r.nodes * 1000 / ms) +
                                 " hashfull " + std::to_string(r.hashfull) + " time " + std::to_string(r.time_ms) +
                                 " pv";
-                for (const Move& m : l.pv) s += " " + uci::moveToUci(m);
+                for (const Move& m : l.pv) s += " " + move_str(m);
                 emit(s);
             }
         };
         SearchResult res = searcher_.search(root, lim, on_info);
 
-        // UCI: in infinite/ponder mode bestmove must wait for `stop`.
-        while (lim.infinite && !stop_requested_.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        // UCI: in infinite mode bestmove waits for `stop`; while pondering it waits for `ponderhit` or `stop`.
+        while ((lim.infinite || ponder_running_.load()) && !stop_requested_.load())
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
         infinite_running_ = false;
+        ponder_running_ = false;
         emit("info string search nodes " + std::to_string(res.nodes) + " aspiration_researches " +
              std::to_string(res.aspiration_researches));
         if (res.lines.empty()) {
@@ -568,18 +731,18 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
             double sum = 0;
             for (double w : weights) sum += w;
             emit("info string bot personality " + personality_.name + " temperature " + fmt_double(temp) +
-                 " complexity " + fmt_double(complexity) + " chosen " + uci::moveToUci(res.lines[chosen].move) +
+                 " complexity " + fmt_double(complexity) + " chosen " + move_str(res.lines[chosen].move) +
                  " probability " + fmt_double(weights[chosen] / sum));
         }
         const RootLine& line = res.lines[chosen];
-        std::string out = "bestmove " + uci::moveToUci(line.move);
-        if (line.pv.size() > 1) out += " ponder " + uci::moveToUci(line.pv[1]);
+        std::string out = "bestmove " + move_str(line.move);
+        if (line.pv.size() > 1) out += " ponder " + move_str(line.pv[1]);
         emit(out);
     });
 }
 
 std::string UciEngine::line_json(const Board& root, const RootLine& line, bool with_traces) const {
-    std::string s = "{\"move\":" + json_string(uci::moveToUci(line.move)) + ",\"san\":" +
+    std::string s = "{\"move\":" + json_string(move_str(line.move)) + ",\"san\":" +
                     json_string(uci::moveToSan(root, line.move)) + "," + score_json(line.score) +
                     ",\"normalized_cp\":" + std::to_string(normalized_cp(line.score)) +
                     ",\"depth\":" + std::to_string(line.depth) + ",\"pv\":[";
@@ -590,7 +753,7 @@ std::string UciEngine::line_json(const Board& root, const RootLine& line, bool w
             s += ',';
             san += ',';
         }
-        s += json_string(uci::moveToUci(line.pv[i]));
+        s += json_string(move_str(line.pv[i]));
         san += json_string(uci::moveToSan(b, line.pv[i]));
         b.makeMove(line.pv[i]);
     }
@@ -666,7 +829,7 @@ void UciEngine::cmd_explain(const std::vector<std::string>& t) {
     }
     Move user = Move::NO_MOVE;
     try {
-        user = uci::uciToMove(board_, t[1]);
+        user = parse_uci_move(board_, t[1]);
     } catch (...) {
         user = Move::NO_MOVE;
     }
@@ -771,7 +934,7 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
     }
     Move played = Move::NO_MOVE;
     try {
-        played = uci::uciToMove(board_, move_text);
+        played = parse_uci_move(board_, move_text);
     } catch (...) {
         played = Move::NO_MOVE;
     }
@@ -833,7 +996,7 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
         const std::string cx = complexity_json(root, res, complexity);
         const int delta_cp = std::max(0, normalized_cp(best.score) - normalized_cp(played_line.score));
         std::string s = "analyze_move {\"fen\":" + json_string(root.getFen()) + ",\"side_to_move\":\"" +
-                        (white ? "white" : "black") + "\",\"move\":" + json_string(uci::moveToUci(played)) +
+                        (white ? "white" : "black") + "\",\"move\":" + json_string(move_str(played)) +
                         ",\"depth\":" + std::to_string(res.depth) + ",\"multipv\":" + std::to_string(res.lines.size()) +
                         ",\"legal_moves\":" + std::to_string(legal_count) + ",\"nodes\":" + std::to_string(nodes) +
                         ",\"time_ms\":" + std::to_string(time_ms) + ",\"is_best\":" + (is_best ? "true" : "false") +
@@ -994,7 +1157,7 @@ void UciEngine::cmd_set_personality(const std::string& line) {
         return;
     }
     const bool reseed_needed = next.seed != personality_.seed;
-    personality_ = next;
+    personality_ = std::move(next);
     searcher_.set_personality(personality_);  // hot-swap: the TT is cleared before the next search
     if (reseed_needed) reseed();
     emit("personality " + personality_json());
@@ -1028,7 +1191,7 @@ void UciEngine::cmd_see(const std::vector<std::string>& t) {
     }
     Move m = Move::NO_MOVE;
     try {
-        m = uci::uciToMove(board_, t[1]);
+        m = parse_uci_move(board_, t[1]);
     } catch (...) {
         m = Move::NO_MOVE;
     }
@@ -1120,7 +1283,7 @@ void UciEngine::cmd_perft(const std::vector<std::string>& t, bool divide) {
             b.unmakeMove(m);
             total += n;
             if (!moves_json.empty()) moves_json += ',';
-            moves_json += json_string(uci::moveToUci(m)) + ":" + std::to_string(n);
+            moves_json += json_string(move_str(m)) + ":" + std::to_string(n);
         }
     } else {
         total = perft(b, static_cast<int>(depth));
@@ -1130,7 +1293,7 @@ void UciEngine::cmd_perft(const std::vector<std::string>& t, bool divide) {
                     ",\"nodes\":" + std::to_string(total) + ",\"time_ms\":" + std::to_string(ms) +
                     ",\"nps\":" + std::to_string(total * 1000 / static_cast<std::uint64_t>(std::max<long long>(1, ms)));
     if (divide) s += ",\"moves\":{" + moves_json + "}";
-    s += "}";
+    s += '}';
     emit(s);
 }
 

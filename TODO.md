@@ -4,11 +4,6 @@ Rules (see `CLAUDE.md` §5): write tests first, implement completely, pass **all
 (`cmake --build build`, `ruff check`, `ruff format --check`, `mypy regence_sdk tests tools`, `pytest -v`),
 and only then tick `[x]` with verification evidence.
 
-> **Pre-existing code note.** Before this SDD foundation was established, a first implementation of the C++ core
-> (`evaluator.cpp`, `search.cpp`, `uci_ext.cpp`, `tt.hpp`, …) and parts of the SDK (`schemas.py`, `engine_client.py`,
-> `coach_interpreter.py`) were written. It compiles warning-free and passes the gates below, but it is **not verified
-> by milestone tests yet**. Tasks it covers are marked *(prior art)*. They are ticked only once their DoD tests pass.
-
 ---
 
 ## Milestone 0 — Project governance, toolchain and CI foundation ✅
@@ -20,7 +15,7 @@ and only then tick `[x]` with verification evidence.
 - [x] `.editorconfig`: UTF-8, LF, 4 spaces for Python/C++, 2 for JSON/YAML/TOML
 - [x] `pyproject.toml`: package `regence_sdk` (uv_build, `module-root = ""`); `pydantic` via `uv add`; dev `pytest`, `pytest-asyncio`, `ruff`, `mypy` via `uv add --dev`; `[tool.ruff]`, `[tool.mypy] strict = true` (+ pydantic plugin), `[tool.pytest.ini_options] asyncio_mode = "auto"`
 - [x] `CMakeLists.txt`: C++20, FetchContent `Disservin/chess-library` pinned @ `f18bea6`, unified `${CMAKE_BINARY_DIR}/bin`, `-Wall -Wextra -Wpedantic`, Release `-O3 -march=native -funroll-loops` via generator expressions, MSVC branch, `-static` on MinGW
-- [x] `.github/workflows/ci.yml`: Windows (MSYS2 UCRT64 GCC + Ninja) and Linux (GCC) jobs; build → ruff → ruff format → mypy → pytest — *YAML authored; not yet executed on GitHub (no remote configured)*
+- [x] `.github/workflows/ci.yml`: Windows (MSYS2 UCRT64 GCC + Ninja) and Linux (GCC) jobs; build → ruff → ruff format → mypy → pytest — *first executed on GitHub in M6 (run 44319190191)*
 - [x] `core/src/main.cpp` with `std::cout << std::unitbuf`, linking chess.hpp; `regence_sdk/__init__.py`; `tests/conftest.py`; `tests/test_smoke.py`
 - [x] Removed the `uv init` placeholder package `src/regence_engine/` and its `[project.scripts]` entry
 
@@ -186,14 +181,31 @@ Nothing below M7 can be judged without it: until now, search changes were compar
 
 ## Milestone 8 — Standard UCI compliance, GUI compatibility and hardening
 
-- [ ] Pondering: advertise `option name Ponder type check`, handle `ponderhit` (switch the running search from infinite to the clock budget computed at `go ponder`), and `stop` during ponder. Today `go ponder` runs as `infinite` and `ponderhit` is answered with `info string` (`core/src/uci_ext.cpp:486`)
-- [ ] Standard strength-limit options `UCI_LimitStrength` + `UCI_Elo`, mapped to the existing bot model (`BotMode`/`TargetElo` kept as aliases)
-- [ ] `Move Overhead` (ms subtracted from every clock budget) and `Threads` (accepted, `1` until M9 Lazy SMP)
-- [ ] `UCI_Chess960`: X-FEN/Shredder-FEN parsing, king-takes-rook castling notation in and out (chess-library supports 960)
-- [ ] GUI smoke tests: scripted games under `fastchess` with pondering on and off, increment and `movestogo` clocks, zero time losses over 500 games
-- [ ] CI hardening: Linux job built with `-fsanitize=address,undefined` running the full pytest suite; `clang-tidy` with a checked-in config, warning-free
-- [ ] Fuzzing: libFuzzer (or AFL++) targets for the JSON parser and the command line handler, run in CI for a fixed time budget; corpus checked in
-- [ ] Documentation cleanup: drop the outdated "pre-existing code" note at the top of this file, the "not yet executed on GitHub" remark in M0, and the "predates this spec" sentence in `ARCHITECTURE.md` §6.6
+- [x] Pondering: `option name Ponder type check`; `go ponder` searches with no time limit and holds `bestmove`; `ponderhit` starts the clock budget of that `go` at the moment of ponderhit (searcher start time is atomic and reset from the protocol thread); `stop` and EOF end a ponder search at once; a ponder search that already finished answers immediately on ponderhit; `ponderhit` while idle → `info string`
+- [x] Standard strength-limit options `UCI_LimitStrength` + `UCI_Elo`, the same state as `BotMode`/`TargetElo`
+- [x] `Move Overhead` (spin 0–5000, default 10; subtracted from `movetime` and clock budgets) and `Threads` (spin 1–1; other values → `info string … using 1`)
+- [x] `UCI_Chess960`: Shredder/X-FEN castling letters, king-takes-rook castling in and out (`move_str()` for every protocol move), standard mode rejects non-`KQkq` castling fields
+- [x] GUI smoke tests: scripted games with pondering on and off, increment and `movestogo` clocks, zero time losses over 500 games. fastchess cannot ponder, so `tools/gui_games.py` acts as the GUI: it charges each clock with wall time from `go`/`ponderhit` to `bestmove`, sends `go ponder` after every `bestmove … ponder …`, answers with `ponderhit` or `stop` + `go`, and checks every move against a referee engine. Run on 2026-11-19: 500 games (`--ponder mixed`, concurrency 4, `noob_3moves.epd`, `Hash=16`, `Move Overhead=30`), controls 2 s+20 ms, 3 s/20 moves, 1 s+50 ms, 4 s/40 moves: 69,061 moves, 22,792 ponderhits and 10,756 ponder misses, **0 time losses, 0 illegal moves, 0 failures**, lowest clock left 34 ms, 24.7 min
+- [ ] CI hardening: Linux job built with `-fsanitize=address,undefined` running the full pytest suite; `clang-tidy` with a checked-in config, warning-free — *done locally, not yet run in CI (not pushed)*: `.clang-tidy` (pinned clang-tidy 23.1.4) is clean on `core/` and `fuzz/`; CI jobs `sanitizers` (pytest `-m "not slow and not timing"`, sanitizer logs to files) and `clang-tidy` added; the 11 wall-clock tests carry the new `timing` marker. Local stand-in for the sanitizer job: the functional suite against a Debug engine with `_GLIBCXX_ASSERTIONS` → **495 passed** (after the no-king fix below)
+- [ ] Fuzzing: libFuzzer targets for the JSON parser and the command line handler, run in CI for a fixed time budget; corpus checked in — *done locally, CI job added but not yet run*: `fuzz/fuzz_json.cpp`, `fuzz/fuzz_uci.cpp`, `fuzz/standalone_main.cpp` (seeded mutator, crash handler, hang watchdog) for MinGW, `fuzz/corpus/` with 6 `regression_*` inputs (one per crash or hang)
+- [x] Documentation cleanup: dropped the outdated "pre-existing code" note at the top of this file, the "not yet executed on GitHub" remark in M0, and the "predates this spec" sentence in `ARCHITECTURE.md` §6.6
+
+**Bugs found by fuzzing and the assertion builds (each fixed, each with a test and a corpus input):**
+1. `go foo depth 2` searched forever: an unknown word consumed the next one as its value. Numeric keywords now require an integer (`error` otherwise); unknown words are skipped alone.
+2. `position startpos moves weighted`: chess-library's square parser turned `we` into an out-of-range square → out-of-bounds read. Move text is checked against `[a-h][1-8][a-h][1-8][qrbn]?` first.
+3. Chess960 FEN with a stray byte in the castling field → castling right on an invalid file → out-of-bounds table read in move generation. Castling field charset checked; every right needs its king on the back rank and an own rook on its file.
+4. Standard FEN `r3k2r/8/8/8/8/8/8/R4K1R w KQkq` generated a castling move printed `f1g1` next to the ordinary `f1g1`. Standard chess now requires king on e1/e8 and rooks on a/h for a right.
+5. FEN rank with 9 squares (`8/Pp7/…`) was accepted with pieces silently shifted; the result had touching kings and the search **crashed** (segfault). Placement must be 8×8; the side that just moved must not be in check; no pawns on the first/last rank.
+6. FEN without a white king (`R3k2R`) → setFen looked up a missing king square (UB; assertion in Debug). Exactly one king per side is checked before setFen.
+7. The test position `kq-edge` in `test_search.py` was itself impossible (black in check with white to move); replaced by the legal `k7/8/1K6/8/8/8/7Q/8 w`.
+
+**Evidence so far (2026-11-19):**
+- `tests/test_uci_compliance.py` (65 tests, stable over 3 runs); `uv run pytest -m "not slow"` → all pass; ruff, ruff format, mypy strict clean; build 0 warnings.
+- fastchess `--compliance` (v1.8.3-alpha): **all 40 steps passed**.
+- `bench` unchanged: **1,221,316** nodes in Release, RelWithDebInfo and Debug+assertions (depth 7: 151,813 in all three), so none of this changes search.
+- Mutation check: 5/5 protocol mutants caught by the tests (ponderhit clock reset, no time stop while pondering, overhead on movetime, 960 notation, ponderhit consumed once); 6/7 validation mutants caught by tests, the 7th (move-text shape) by the fuzz corpus replay (an OOB read does not crash a Release build); 1 unreachable check (castling side, which chess-library derives itself) removed.
+- Fuzzing (standalone driver, `_GLIBCXX_ASSERTIONS`, asserts on): JSON reader 20,000,000 + 1,000,000 mutated inputs, no finding; command handler: found the bugs above (seeds 1, 11, 21, 31), then after the fixes **150,000** mutated scripts (seeds 31, 41, 51; about 10 ms each with engine construction) with no crash, assertion or hang.
+- Deviation from the DoD wording: the option tests live in `tests/test_uci_compliance.py`, not `tests/test_engine_uci.py`.
 
 **DoD:** 500 GUI games with pondering and 0 time losses or illegal moves; sanitizer job and fuzzers green in CI; every standard option listed above covered by a test in `tests/test_engine_uci.py`.
 
