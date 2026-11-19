@@ -70,6 +70,26 @@ void Searcher::clear_histories() {
     std::fill(cont_hist_.begin(), cont_hist_.end(), std::int16_t{0});
     std::memset(capture_hist_, 0, sizeof(capture_hist_));
     for (Move& m : counter_) m = Move(Move::NO_MOVE);
+    std::memset(corr_, 0, sizeof(corr_));
+}
+
+std::size_t Searcher::corr_index() const {
+    const U64 white = board_.pieces(PieceType::PAWN, Color::WHITE).getBits();
+    const U64 black = board_.pieces(PieceType::PAWN, Color::BLACK).getBits();
+    const U64 h = white * 0x9E3779B97F4A7C15ULL ^ black * 0xC2B2AE3D27D4EB4FULL;
+    return static_cast<std::size_t>(h >> (64 - CORR_BITS));
+}
+
+int Searcher::corrected(int raw_eval, int stm) const {
+    const int s = raw_eval + corr_[stm][corr_index()] / CORR_GRAIN;
+    return std::clamp(s, -MATE_BOUND + 1, MATE_BOUND - 1);
+}
+
+void Searcher::update_correction(int stm, int raw_eval, int score, int depth) {
+    std::int16_t& c = corr_[stm][corr_index()];
+    const int target = std::clamp((score - raw_eval) * CORR_GRAIN, -CORR_LIMIT, CORR_LIMIT);
+    const int weight = std::min(depth + 1, 16);
+    c = static_cast<std::int16_t>((c * (CORR_GRAIN - weight) + target * weight) / CORR_GRAIN);
 }
 
 int Searcher::piece_to(Move m) const { return static_cast<int>(board_.at(m.from())) * 64 + m.to().index(); }
@@ -335,7 +355,9 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     // Internal iterative reduction: without a TT move this node is searched one ply shallower.
     if (depth >= 4 && tt_move.move() == Move::NO_MOVE) --depth;
 
-    const int static_eval = in_check ? -INF_SCORE : evaluate();
+    const int stm = board_.sideToMove() == Color::WHITE ? 0 : 1;
+    const int raw_eval = in_check ? -INF_SCORE : evaluate();
+    const int static_eval = in_check ? -INF_SCORE : corrected(raw_eval, stm);
     eval_stack_[ply] = static_eval;
     // Improving: the static eval is higher than at our previous turn (4 plies back when 2 back was in check).
     bool improving = false;
@@ -372,7 +394,6 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     int scores[constants::MAX_MOVES];
     score_moves(moves, scores, tt_move, ply);
 
-    const int stm = board_.sideToMove() == Color::WHITE ? 0 : 1;
     const int orig_alpha = alpha;
     int best = -INF_SCORE;
     Move best_move(Move::NO_MOVE);
@@ -458,6 +479,12 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
 
     const Bound bound = best >= beta ? BOUND_LOWER : (alpha > orig_alpha ? BOUND_EXACT : BOUND_UPPER);
     tt_.store(key, depth, score_to_tt(best, ply), bound, best_move.move());
+    // Correction history learns from quiet results that bound the static eval on the informative side.
+    const bool quiet_best = best_move.move() == Move::NO_MOVE ||
+                            (!board_.isCapture(best_move) && best_move.typeOf() != Move::PROMOTION);
+    if (!in_check && quiet_best && !is_mate_score(best) && !(bound == BOUND_LOWER && best <= static_eval) &&
+        !(bound == BOUND_UPPER && best >= static_eval))
+        update_correction(stm, raw_eval, best, depth);
     return best;
 }
 

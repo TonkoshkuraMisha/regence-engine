@@ -225,6 +225,7 @@ Every task below lands only with an SPRT pass (M7 protocol) recorded next to it,
 - [ ] Extensions: singular extensions (plus double/negative extensions)
 - [ ] Histories: history gravity update, capture history, counter-move and continuation history (1 and 2 ply); history-adjusted LMR
 - [ ] Correction history (pawn-structure keyed static-eval correction)
+  - *Implemented 2026-11-20 on top of the pruning commit, awaiting its SPRT:* bench 271,554 → **247,731**; pruning eval only (qsearch stand-pat stays raw, so leaf scores equal `EvalTrace`); 584 tests green, clang-tidy clean
 - [ ] Time management: soft limit scaled by best-move stability and score drop
 - [ ] Lazy SMP behind `Threads` with a shared lock-free TT; determinism tests keep `Threads=1`; scaling measured by SPRT 1 vs 2 vs 4 threads
 - [ ] Re-run all M3 tactical tests (mates 11/11, WAC subset) and the M4/M5 coaching tests after each change: explainability must not regress

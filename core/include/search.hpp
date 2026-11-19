@@ -141,6 +141,15 @@ class Searcher {
     void update_capture(chess::Move m, int bonus);
     static void gravity(std::int16_t& h, int bonus);
 
+    // Correction history (ARCHITECTURE.md §4): per side and pawn structure, the running average of
+    // (search result − raw static eval), in 1/CORR_GRAIN cp; added to the static eval used for pruning.
+    static constexpr int CORR_BITS = 14;
+    static constexpr int CORR_GRAIN = 256;
+    static constexpr int CORR_LIMIT = 64 * CORR_GRAIN;
+    [[nodiscard]] std::size_t corr_index() const;
+    [[nodiscard]] int corrected(int raw_eval, int stm) const;
+    void update_correction(int stm, int raw_eval, int score, int depth);
+
     std::vector<chess::Move> root_moves_;
     std::vector<int> root_scores_;  // last known score per root move (ordering)
     chess::Move killers_[MAX_PLY + 4][2]{};
@@ -149,6 +158,7 @@ class Searcher {
     std::vector<std::int16_t> cont_hist_ = std::vector<std::int16_t>(std::size_t{PIECE_TO} * PIECE_TO);
     std::int16_t capture_hist_[PIECE_TO][6]{};
     chess::Move counter_[PIECE_TO]{};
+    std::int16_t corr_[2][std::size_t{1} << CORR_BITS]{};
     // piece_to of the move made at each ply (from ply to ply + 1); -1 for a null move.
     int stack_move_[MAX_PLY + 4]{};
     // Static eval of the negamax node at each ply; -INF_SCORE when in check (or at the root).
