@@ -274,15 +274,14 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
 
 ---
 
-## Milestone 10 — Evaluation tuning and NNUE decision
+## Milestone 10 — Evaluation tuning (pure HCE)
 
 - [ ] Tuning dataset: positions from self-play (M7 harness) labelled with game results, quiet-position filter; generation script in `tools/`
 - [ ] Texel / gradient-descent tuner for all HCE parameters (PSQT, feature bonuses), written from scratch; tuned values must keep exact `EvalTrace` decomposition and mirror symmetry (M2 tests unchanged)
 - [ ] SPRT: tuned vs hand-set parameters
-- [ ] **Decision required from the user before any NNUE work:** (a) stay pure HCE (explanations describe exactly the evaluation that plays), or (b) hybrid — NNUE chooses moves, HCE explains them, accepting that the explanation no longer describes the playing evaluation. The choice and its consequences for `ARCHITECTURE.md` §3/§7 are recorded here
-- [ ] If (b): NNUE architecture, trainer and net licence in `ARCHITECTURE.md`; incremental accumulator; net embedded in the binary; SIMD paths for x86-64-v3 with the bench signature fixed per net
+- [x] **NNUE decision (user, 2026-11-20): (a) pure HCE.** Explanations describe exactly the evaluation that plays; about 2950 CCRL Blitz is judged enough for amateurs, masters and grandmasters. No NNUE or hybrid work is planned; recorded as invariant 4 in `ARCHITECTURE.md` §3.4
 
-**DoD:** tuned HCE passes SPRT against the hand-set one; the NNUE decision is recorded; if (b), NNUE passes SPRT and the coaching tests still pass on the HCE explanations.
+**DoD:** tuned HCE passes SPRT against the hand-set one; exact `EvalTrace` decomposition and mirror symmetry unchanged; coaching tests green.
 
 ---
 

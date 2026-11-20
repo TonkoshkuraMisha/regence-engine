@@ -89,6 +89,7 @@ $$cp_d = \operatorname{taper}\big(\operatorname{scale}(T_{d,W}, \pi_{d,W}) - \op
 1. **Mirror symmetry:** $\text{Eval}_{white}(FEN) = -\text{Eval}_{white}(\text{mirror}(FEN))$, where `mirror` flips ranks, swaps colours and side to move, and mirrors castling and en-passant. It must also hold per term ($cp_d$) and per feature (swapped colours).
 2. **Exactness:** `total == sum(terms[d].cp)`.
 3. **Neutral objectivity:** `eval_json` and coaching always use the neutral personality.
+4. **The explained evaluation is the playing evaluation.** The engine plays with this hand-crafted evaluation and nothing else: no neural network (NNUE) or other opaque evaluator chooses moves (decision of 2026-11-20, `TODO.md` M10). Strength comes from search and from tuning these parameters, which must keep invariants 1–2.
 
 ## 4. Search architecture
 
