@@ -111,7 +111,7 @@ async def test_standard_options_are_declared(raw: RawEngine) -> None:
     opts = _options(await raw.uci())
     assert opts["Ponder"] == "type check default false"
     assert opts["Move Overhead"] == "type spin default 10 min 0 max 5000"
-    assert opts["Threads"] == "type spin default 1 min 1 max 1"
+    assert opts["Threads"] == "type spin default 1 min 1 max 64"
     assert opts["UCI_LimitStrength"] == "type check default false"
     assert opts["UCI_Elo"] == "type spin default 3200 min 400 max 3200"
     assert opts["UCI_Chess960"] == "type check default false"
@@ -124,6 +124,7 @@ async def test_standard_options_are_declared(raw: RawEngine) -> None:
         "setoption name Ponder value false",
         "setoption name Move Overhead value 100",
         "setoption name Threads value 1",
+        "setoption name Threads value 4",
         "setoption name UCI_LimitStrength value false",
         "setoption name UCI_Elo value 1500",
         "setoption name UCI_Chess960 value false",
@@ -148,11 +149,13 @@ async def test_invalid_standard_option_values_are_errors(raw: RawEngine, command
     assert any(ln.startswith('error {"command":"setoption"') for ln in await raw.sync())
 
 
-async def test_threads_above_one_is_clamped_with_a_note(raw: RawEngine) -> None:
-    await raw.send("setoption name Threads value 4")
-    lines = await raw.sync()
-    assert not any(ln.startswith("error ") for ln in lines)
-    assert any(ln.startswith("info string Threads") for ln in lines)
+async def test_threads_out_of_range_is_clamped_silently(raw: RawEngine) -> None:
+    await raw.send("setoption name Threads value 1000")
+    await raw.send("position startpos")
+    await raw.send("go depth 6")
+    best, lines = await raw.expect("bestmove ")
+    assert best != "bestmove 0000"
+    assert not any(ln.startswith(("error ", "info string Threads")) for ln in lines)
 
 
 # --------------------------------------------------------------------------- pondering

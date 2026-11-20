@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include <chess.hpp>
@@ -39,6 +40,7 @@ struct SearchLimits {
     std::int64_t move_overhead = 0;  // ms subtracted from every time budget (GUI/network latency)
     int multipv = 1;
     std::vector<chess::Move> searchmoves;  // empty == all legal moves
+    int threads = 1;  // Lazy SMP: the searcher plus threads − 1 helpers sharing its TT
 };
 
 struct RootLine {
@@ -69,13 +71,19 @@ class Searcher {
     static constexpr int ASPIRATION_MIN_DEPTH = 5;
     static constexpr int ASPIRATION_MAX_FAILS = 3;
 
-    Searcher();
+    static constexpr int MAX_THREADS = 64;
 
-    void set_hash(std::size_t mb) { tt_.resize(mb); }
+    Searcher();
+    ~Searcher();
+    Searcher(const Searcher&) = delete;
+    Searcher& operator=(const Searcher&) = delete;
+
+    void set_hash(std::size_t mb) { tt_->resize(mb); }
     void clear();
     void set_personality(const Personality& p) {
         personality_ = p;
         tt_dirty_ = true;  // cached scores depend on the evaluation weights
+        for (auto& h : helpers_) h->set_personality(p);
     }
     [[nodiscard]] const Personality& personality() const { return personality_; }
 
@@ -98,6 +106,10 @@ class Searcher {
     static int see(const chess::Board& board, chess::Move move);
 
    private:
+    // A Lazy SMP helper: shares `tt` with its main searcher, which clears and ages the table.
+    explicit Searcher(std::shared_ptr<TranspositionTable> tt);
+    void ensure_helpers(int count);
+
     int negamax(int alpha, int beta, int depth, int ply, bool null_allowed);
     int qsearch(int alpha, int beta, int ply);
     void search_root(int depth, int alpha, int beta, const std::vector<chess::Move>& excluded, RootLine& out);
@@ -112,7 +124,9 @@ class Searcher {
     [[nodiscard]] bool is_capture(chess::Move m) const;
 
     chess::Board board_;
-    TranspositionTable tt_;
+    std::shared_ptr<TranspositionTable> tt_;
+    bool helper_ = false;
+    std::vector<std::unique_ptr<Searcher>> helpers_;
     PawnCache pawn_cache_;  // pure function of the pawn sets: never needs clearing
     Personality personality_;
     chess::Color root_color_ = chess::Color::WHITE;

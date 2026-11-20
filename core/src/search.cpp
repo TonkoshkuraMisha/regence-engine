@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <numeric>
+#include <thread>
 
 #include "evaluator.hpp"
 
@@ -53,16 +54,29 @@ U64 attackers_to(const Board& b, Square sq, U64 occ) {
 
 }  // namespace
 
-Searcher::Searcher() {
+Searcher::Searcher() : Searcher(std::make_shared<TranspositionTable>()) { helper_ = false; }
+
+Searcher::Searcher(std::shared_ptr<TranspositionTable> tt) : tt_(std::move(tt)), helper_(true) {
     for (int d = 1; d <= MAX_DEPTH; ++d)
         for (int m = 1; m < 64; ++m)
             lmr_[d][m] = static_cast<int>(0.75 + std::log(static_cast<double>(d)) * std::log(static_cast<double>(m)) / 2.25);
 }
 
+Searcher::~Searcher() = default;
+
 void Searcher::clear() {
-    tt_.clear();
+    tt_->clear();
     clear_histories();
     for (auto& k : killers_) k[0] = k[1] = Move(Move::NO_MOVE);
+    for (auto& h : helpers_) h->clear_histories();
+}
+
+void Searcher::ensure_helpers(int count) {
+    while (static_cast<int>(helpers_.size()) < count) {
+        auto h = std::unique_ptr<Searcher>(new Searcher(tt_));
+        h->set_personality(personality_);
+        helpers_.push_back(std::move(h));
+    }
 }
 
 void Searcher::clear_histories() {
@@ -260,7 +274,7 @@ int Searcher::qsearch(int alpha, int beta, int ply) {
     const bool pv_node = beta - alpha > 1;
     const U64 key = board_.hash();
     TTEntry e;
-    const bool hit = tt_.probe(key, e);
+    const bool hit = tt_->probe(key, e);
     if (hit && !pv_node) {
         const int s = score_from_tt(e.score, ply);
         if (e.bound == BOUND_EXACT || (e.bound == BOUND_LOWER && s >= beta) || (e.bound == BOUND_UPPER && s <= alpha))
@@ -317,7 +331,7 @@ int Searcher::qsearch(int alpha, int beta, int ply) {
     }
 
     const Bound bound = best >= beta ? BOUND_LOWER : (alpha > orig_alpha ? BOUND_EXACT : BOUND_UPPER);
-    tt_.store(key, 0, score_to_tt(best, ply), bound, best_move.move());
+    tt_->store(key, 0, score_to_tt(best, ply), bound, best_move.move());
     return best;
 }
 
@@ -344,7 +358,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
 
     const U64 key = board_.hash();
     TTEntry e;
-    const bool hit = tt_.probe(key, e);
+    const bool hit = tt_->probe(key, e);
     const Move tt_move = hit ? Move(e.move) : Move(Move::NO_MOVE);
     if (hit && !pv_node && e.depth >= depth) {
         const int s = score_from_tt(e.score, ply);
@@ -478,7 +492,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     }
 
     const Bound bound = best >= beta ? BOUND_LOWER : (alpha > orig_alpha ? BOUND_EXACT : BOUND_UPPER);
-    tt_.store(key, depth, score_to_tt(best, ply), bound, best_move.move());
+    tt_->store(key, depth, score_to_tt(best, ply), bound, best_move.move());
     // Correction history learns from quiet results that bound the static eval on the informative side.
     const bool quiet_best = best_move.move() == Move::NO_MOVE ||
                             (!board_.isCapture(best_move) && best_move.typeOf() != Move::PROMOTION);
@@ -539,7 +553,7 @@ std::vector<Move> Searcher::quiescence_line(const Board& board) {
     node_limit_ = 0;
     start_ticks_.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
     if (tt_dirty_ || (!personality_.is_neutral() && tt_color_ != root_color_)) {
-        tt_.clear();
+        tt_->clear();
         clear_histories();
         tt_dirty_ = false;
     }
@@ -561,13 +575,14 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
 
     // Cached scores are invalid when the weights or (for asymmetric styles)
     // the engine's colour changed since they were stored.
+    // Only the main searcher clears and ages the shared table; it does so before any helper starts.
     if (tt_dirty_ || (!personality_.is_neutral() && tt_color_ != root_color_)) {
-        tt_.clear();
+        if (!helper_) tt_->clear();
         clear_histories();
         tt_dirty_ = false;
     }
     tt_color_ = root_color_;
-    tt_.new_search();
+    if (!helper_) tt_->new_search();
     for (auto& k : killers_) k[0] = k[1] = Move(Move::NO_MOVE);
     for (auto& side : history_)
         for (auto& row : side)
@@ -612,10 +627,36 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     SearchResult result;
     if (root_moves_.empty()) return result;
 
+    // Lazy SMP: helpers search the same root without limits of their own, sharing only the TT, until this
+    // search ends (the guard stops and joins them on every exit path).
+    struct HelperPool {
+        std::vector<Searcher*> searchers;
+        std::vector<std::thread> threads;
+        ~HelperPool() {
+            for (Searcher* h : searchers) h->request_stop();
+            for (std::thread& t : threads) t.join();
+        }
+    } pool;
+    const int helper_count = helper_ ? 0 : std::clamp(limits.threads, 1, MAX_THREADS) - 1;
+    if (helper_count > 0) {
+        ensure_helpers(helper_count);
+        SearchLimits hl;
+        hl.depth = limits.depth;
+        hl.infinite = true;
+        hl.multipv = 1;
+        hl.searchmoves = limits.searchmoves;
+        for (int i = 0; i < helper_count; ++i) {
+            Searcher* h = helpers_[static_cast<std::size_t>(i)].get();
+            h->reset_stop();
+            pool.searchers.push_back(h);
+            pool.threads.emplace_back([h, board, hl] { (void)h->search(board, hl); });
+        }
+    }
+
     // Initial ordering: MVV-LVA/SEE/TT heuristics.
     {
         TTEntry e;
-        const Move tt_move = tt_.probe(board_.hash(), e) ? Move(e.move) : Move(Move::NO_MOVE);
+        const Move tt_move = tt_->probe(board_.hash(), e) ? Move(e.move) : Move(Move::NO_MOVE);
         Movelist ordered;
         for (const Move& m : root_moves_) ordered.add(m);
         int scores[constants::MAX_MOVES];
@@ -698,7 +739,7 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
         for (const auto& l : result.lines) result.seldepth = std::max(result.seldepth, l.seldepth);
         result.nodes = nodes_;
         result.time_ms = elapsed_ms();
-        result.hashfull = tt_.hashfull();
+        result.hashfull = tt_->hashfull();
         can_stop_ = true;
 
         if (on_info) on_info(result);
