@@ -307,6 +307,7 @@ Exact results for positions with up to 7 pieces: the engine stops misplaying sim
 - [ ] Coaching: `analyze_move` and the coach report a tablebase result (win/draw/loss and distance) when the position is in the tables; the `EvalTrace` explanation stays for positions outside them; Russian texts
 - [ ] Tests on the 3–4–5 set (CI downloads and caches only the few files the tests need): known KPK/KRK/KQKR results, a position where only DTZ keeps the win, no change without `SyzygyPath` (bench unchanged)
 - [ ] SPRT with 3–4–5 tables vs without (non-regression at least)
+- [ ] SDK: PGN import/export (`regence_sdk/pgn.py`): read a game into positions and moves for the coach, write a coached game back as PGN with the explanations as comments; round-trip test on the M7 match PGNs
 
 **DoD:** tablebase probing behind `SyzygyPath` with tests; bench unchanged when the option is empty; coaching states tablebase results in Russian; SPRT recorded.
 
@@ -315,4 +316,4 @@ Exact results for positions with up to 7 pieces: the engine stops misplaying sim
 ## Not planned (decisions)
 
 - **NNUE or any opaque evaluator** — pure HCE (user, 2026-11-20; `ARCHITECTURE.md` §3.4, M10).
-- **A home-grown chess game database (ChessBase-style)** — user, 2026-11-20. Storing and searching games is solved by ordinary databases (SQLite/PostgreSQL with a position index), the value of commercial databases is their data, and open data exists (Lichess, CC0). What we need from such databases is covered elsewhere: Syzygy tables (M12), a human opening book (M11), and PGN import/export in the SDK; storing users' games belongs to the application built on the SDK.
+- **A home-grown chess game database (ChessBase-style)** — user, 2026-11-20. Storing and searching games is solved by ordinary databases (SQLite/PostgreSQL with a position index), the value of commercial databases is their data, and open data exists (Lichess, CC0). What we need from such databases is covered elsewhere: Syzygy tables and PGN import/export in the SDK (M12), a human opening book (M11); storing users' games belongs to the application built on the SDK.
