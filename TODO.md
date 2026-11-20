@@ -222,10 +222,13 @@ Every task below lands only with an SPRT pass (M7 protocol) recorded next to it,
 - [ ] Pseudo-legal move generation with lazy legality checks in `negamax`/`qsearch`
   - *Measured first (2026-11-19, `bench depth 12`, pawn cache on, best 3 of 4 runs):* generating the legal moves a second time at every node costs **+79 ms of 1,591 (5.0 %)** in `negamax` and **+21 ms (1.3 %)** for the qsearch captures (node counts unchanged). Legal generation is therefore about 6 % of search time, and the pseudo-legal saving is only a part of that: low priority next to evaluation (about 40 %)
 - [ ] Pruning and reductions: futility pruning, SEE pruning of quiet moves and captures in the main search, internal iterative reductions (IIR), ProbCut, "improving" flag feeding RFP/LMP/LMR
+  - [x] IIR, improving (RFP/LMP/LMR), futility, SEE pruning — `87e68c4`, bench 1,305,464 → **271,554**. SPRT STC [0, 5] vs `e19a372` (2026-11-20, `.cache/matches/20261120-075547-*`): **H1** after 456 games, pentanomial [2, 26, 82, 81, 37], **+97.7 Elo** (95 %: +75.6 … +120.7), LLR 4.11 (fastchess 2.96, verdicts agree). Coaching fixtures re-done in `7ba5c22` (one position per motif, same explanation at depths 7–10); allocation test at depth 12
+  - [ ] ProbCut
 - [ ] Extensions: singular extensions (plus double/negative extensions)
-- [ ] Histories: history gravity update, capture history, counter-move and continuation history (1 and 2 ply); history-adjusted LMR
-- [ ] Correction history (pawn-structure keyed static-eval correction)
-  - *Implemented 2026-11-20 on top of the pruning commit, awaiting its SPRT:* bench 271,554 → **247,731**; pruning eval only (qsearch stand-pat stays raw, so leaf scores equal `EvalTrace`); 584 tests green, clang-tidy clean
+- [x] Histories: history gravity update, capture history, counter-move and continuation history (1 and 2 ply); history-adjusted LMR
+  - `e19a372`, bench 1,221,316 → **1,305,464**. SPRT STC [0, 5] vs `1373a4f` (2026-11-20, `.cache/matches/20261120-055008-*`): **H1** after 1,434 games, pentanomial [39, 136, 283, 182, 77], **+29.6 Elo** (95 %: +16.5 … +42.9), LLR 3.03 (fastchess 2.96, verdicts agree). Two earlier runs were interrupted (1,607 and 1,175 games, both about +8 Elo, no verdict)
+- [x] Correction history (pawn-structure keyed static-eval correction)
+  - `1f7613b`: bench 271,554 → **247,731**; pruning eval only (qsearch stand-pat stays raw, so leaf scores equal `EvalTrace`); 584 tests green, clang-tidy clean. SPRT STC [0, 5] vs `87e68c4` (2026-11-20, `.cache/matches/20261120-083523-*`): **H1** after 3,268 games, pentanomial [91, 353, 659, 401, 130], **+13.4 Elo** (95 %: +5.0 … +21.8), LLR 2.96 (fastchess 2.95, verdicts agree)
 - [ ] Time management: soft limit scaled by best-move stability and score drop
 - [ ] Lazy SMP behind `Threads` with a shared lock-free TT; determinism tests keep `Threads=1`; scaling measured by SPRT 1 vs 2 vs 4 threads
 - [ ] Re-run all M3 tactical tests (mates 11/11, WAC subset) and the M4/M5 coaching tests after each change: explainability must not regress
