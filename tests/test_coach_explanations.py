@@ -24,8 +24,9 @@ BACK_RANK = "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1"
 # and at depth 8 also with the M9 history heuristics, so the expected explanation does not hinge on the
 # shape of one particular search tree.
 QUIET_MIDDLEGAME = "r2q1rk1/pp1nbppp/2p1p3/3pPb2/3P4/2P2N2/PP2BPPP/R1BQ1RK1 w - - 0 9"  # 9.Bd3 is best at depths 6-12
-# Black has just taken a knight on c3: 1.Bxc3 keeps the queenside pawns together, 1.bxc3 isolates a2 and c3.
-RECAPTURE_CHOICE = "6k1/pp3ppp/4pn2/8/8/2b1PN2/PP1B1PPP/6K1 w - - 0 1"
+# Black has just taken a knight on c3: 1.Bxc3 keeps the queenside pawns together, 1.bxc3 isolates a2 and leaves
+# doubled, isolated c-pawns. The explanation is the same at depths 7-12 with every M9 search change so far.
+RECAPTURE_CHOICE = "6k1/pp3ppp/2p1pn2/8/8/2b1PN2/PPPB1PPP/6K1 w - - 0 1"
 # Queen and bishop battery on the long diagonal: 1.g4? strips the king (1...Nxg4 2.f3 Qh4 with a lasting attack).
 LONG_DIAGONAL = "r4rk1/pb2qppp/1p2pn2/2p5/2PP4/P1QBP3/5PPP/R4RK1 w - - 0 15"
 
@@ -216,7 +217,7 @@ async def test_best_quiet_move(engine: EngineClient) -> None:
 
 
 async def test_positional_mistake_pawn_structure(engine: EngineClient) -> None:
-    # 1.bxc3 wins the same material as 1.Bxc3 but leaves White with isolated a- and c-pawns.
+    # 1.bxc3 wins the same material as 1.Bxc3 but leaves White with an isolated a-pawn and doubled c-pawns.
     e = await _explain(engine, RECAPTURE_CHOICE, "b2c3")
     assert e.classification != MoveClassification.BEST
     assert e.motif == "positional"
