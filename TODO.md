@@ -235,6 +235,11 @@ Every task below lands only with an SPRT pass (M7 protocol) recorded next to it,
 
 **DoD:** cumulative SPRT-verified gain over v0.1.1 recorded with the M7 gauntlet rating; 4-thread scaling ≥ +100 Elo over 1 thread at STC; all existing tests green.
 
+**DoD status (2026-11-20, master `6da70ab`, bench 247,731):**
+- Cumulative SPRT STC [0, 5] vs `v0.1.1` (`.cache/matches/20261120-151310-*`): **H1** after 474 games, pentanomial [7, 14, 59, 87, 70], **+155.5 Elo** (95 %: +129.2 … +183.6), LLR 5.51 (fastchess 2.95, verdicts agree).
+- Gauntlet (`.cache/matches/20261120-155218-gauntlet-6da70ab0`): Stash 19/21/25, 200 pairs each at 10+0.1, `noob_3moves.epd`, concurrency 4, 1,200 games, 0 unpaired. Scores 93.0 / 80.9 / 48.4 %; **about 2937 CCRL Blitz (95 %: 2907–2967)**, σ_stat 10.9, σ_anchor 10.6; Stash 19 flagged (outside [0.1, 0.9]). Up from 2750 for `dfdb5ec`; the next gauntlet needs an anchor near 3100.
+- Open: the 4-thread scaling SPRT (Lazy SMP is still to land).
+
 ---
 
 ## Milestone 10 — Evaluation tuning and NNUE decision
