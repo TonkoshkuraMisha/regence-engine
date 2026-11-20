@@ -365,7 +365,7 @@ Downloads and builds live in `.cache/` (git-ignored). Every downloaded file is c
 | Setting | STC | LTC |
 |---|---|---|
 | Time control | 8 s + 0.08 s | 40 s + 0.4 s |
-| Engine options | `Hash=16`, one thread | `Hash=64`, one thread |
+| Engine options | `Hash=16`, one thread (Lazy SMP scaling tests: `--dev-threads`/`--base-threads` set `Threads`, with concurrency × threads ≤ physical cores) | `Hash=64`, one thread |
 | Book | `UHO_Lichess_4852_v1.epd` (unbalanced openings: fewer draws, so fewer games per decision; pairs cancel the colour bias), random order, fixed seed | same |
 | Adjudication | fishtest rules: resign after 3 consecutive moves with both engines reporting ≥ 600 cp for the same side; draw from move 34 after 8 consecutive moves within ±20 cp | same |
 

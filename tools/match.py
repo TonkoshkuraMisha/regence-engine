@@ -93,9 +93,15 @@ def fastchess_verdict(value: float, bounds: tuple[float, float]) -> Verdict:
     return verdict(value, (lower + LLR_PRINT_TOLERANCE, upper - LLR_PRINT_TOLERANCE))
 
 
-def _engine_args(engine: BuiltEngine | Path, name: str) -> list[str]:
+def engine_args(engine: BuiltEngine | Path, name: str, threads: int = 1) -> list[str]:
+    """fastchess `-engine` arguments; `Threads` is set only above one (the UCI default)."""
+    if threads < 1:
+        raise ValueError(f"threads must be >= 1, got {threads}")
     path = engine.path if isinstance(engine, BuiltEngine) else engine
-    return ["-engine", f"cmd={path}", f"name={name}"]
+    args = ["-engine", f"cmd={path}", f"name={name}"]
+    if threads > 1:
+        args.append(f"option.Threads={threads}")
+    return args
 
 
 def report(pgn: Path, engine: str, elo0: float, elo1: float, log: Path | None) -> dict[str, object]:
@@ -132,11 +138,18 @@ def cmd_sprt(a: argparse.Namespace) -> int:
     base = build_ref(a.base, a.base_bench)
     dev = build_ref(a.dev, a.dev_bench)
     book = ensure_book(SPRT_BOOK)
-    out = _match_dir(f"sprt-{a.tc}-{dev.sha[:8]}-vs-{base.sha[:8]}")
+    threads = "" if a.dev_threads == a.base_threads == 1 else f"-t{a.dev_threads}v{a.base_threads}"
+    out = _match_dir(f"sprt-{a.tc}{threads}-{dev.sha[:8]}-vs-{base.sha[:8]}")
     pgn, log = out / "games.pgn", out / "fastchess.log"
+    cores = psutil.cpu_count(logical=False) or 1
+    if a.concurrency * max(a.dev_threads, a.base_threads) > cores:
+        print(
+            f"warning: {a.concurrency} games x {max(a.dev_threads, a.base_threads)} threads > {cores} cores",
+            file=sys.stderr,
+        )
     args = [
-        *_engine_args(dev, "dev"),
-        *_engine_args(base, "base"),
+        *engine_args(dev, "dev", a.dev_threads),
+        *engine_args(base, "base", a.base_threads),
         "-each", f"tc={tc.tc}", f"option.Hash={tc.hash_mb}", "proto=uci",
         "-openings", f"file={book}", "format=epd", "order=random",
         "-srand", str(OPENING_SEED),
@@ -153,6 +166,7 @@ def cmd_sprt(a: argparse.Namespace) -> int:
         "base": [base.ref, base.sha, base.bench],
         "dev": [dev.ref, dev.sha, dev.bench],
         "tc": tc.tc,
+        "threads": {"dev": a.dev_threads, "base": a.base_threads},
     }
     summary |= report(pgn, "dev", elo0, elo1, log)
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -170,9 +184,9 @@ def cmd_gauntlet(a: argparse.Namespace) -> int:
     book = ensure_book(GAUNTLET_BOOK)
     out = _match_dir(f"gauntlet-{engine.sha[:8]}")
     pgn, log = out / "games.pgn", out / "fastchess.log"
-    args = [*_engine_args(engine, "regence")]
+    args = [*engine_args(engine, "regence")]
     for x in anchors:
-        args += _engine_args(paths[x.name], x.name)  # one search thread by default
+        args += engine_args(paths[x.name], x.name)  # one search thread by default
     args += [
         "-tournament", "gauntlet", "-seeds", "1",
         "-each", f"tc={GAUNTLET_TC.tc}", f"option.Hash={GAUNTLET_TC.hash_mb}", "proto=uci",
@@ -234,6 +248,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--base-bench", type=int)
     s.add_argument("--dev-bench", type=int)
     s.add_argument("--concurrency", type=int, default=default_concurrency())
+    s.add_argument("--dev-threads", type=int, default=1, help="Threads option of dev (Lazy SMP scaling tests)")
+    s.add_argument("--base-threads", type=int, default=1)
     s.set_defaults(func=cmd_sprt)
 
     g = sub.add_parser("gauntlet", help="rate one ref against the pinned anchors")

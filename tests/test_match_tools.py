@@ -16,7 +16,7 @@ import psutil
 import pytest
 
 from tools.build import expected_bench
-from tools.match import fastchess_llr, fastchess_verdict
+from tools.match import engine_args, fastchess_llr, fastchess_verdict
 from tools.pgn import Game, PairingError, pair_points, parse_pgn
 from tools.sprt import (
     AnchorResult,
@@ -492,3 +492,11 @@ def test_spawned_children_die_with_the_runner() -> None:
 def test_plain_children_would_be_orphaned() -> None:
     # Control for the test above: without the tie, a hard-killed runner leaves its child running.
     assert _orphan_survives(tied=False, wait_s=2.0)
+
+
+def test_engine_args_set_threads_only_above_one(tmp_path: Path) -> None:
+    exe = tmp_path / "engine"
+    assert engine_args(exe, "dev") == ["-engine", f"cmd={exe}", "name=dev"]
+    assert engine_args(exe, "dev", 4) == ["-engine", f"cmd={exe}", "name=dev", "option.Threads=4"]
+    with pytest.raises(ValueError, match="threads"):
+        engine_args(exe, "dev", 0)
