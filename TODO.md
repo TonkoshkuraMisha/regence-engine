@@ -223,14 +223,20 @@ Every task below lands only with an SPRT pass (M7 protocol) recorded next to it,
   - *Measured first (2026-11-19, `bench depth 12`, pawn cache on, best 3 of 4 runs):* generating the legal moves a second time at every node costs **+79 ms of 1,591 (5.0 %)** in `negamax` and **+21 ms (1.3 %)** for the qsearch captures (node counts unchanged). Legal generation is therefore about 6 % of search time, and the pseudo-legal saving is only a part of that: low priority next to evaluation (about 40 %)
 - [ ] Pruning and reductions: futility pruning, SEE pruning of quiet moves and captures in the main search, internal iterative reductions (IIR), ProbCut, "improving" flag feeding RFP/LMP/LMR
   - [x] IIR, improving (RFP/LMP/LMR), futility, SEE pruning — `87e68c4`, bench 1,305,464 → **271,554**. SPRT STC [0, 5] vs `e19a372` (2026-11-20, `.cache/matches/20261120-075547-*`): **H1** after 456 games, pentanomial [2, 26, 82, 81, 37], **+97.7 Elo** (95 %: +75.6 … +120.7), LLR 4.11 (fastchess 2.96, verdicts agree). Coaching fixtures re-done in `7ba5c22` (one position per motif, same explanation at depths 7–10); allocation test at depth 12
-  - [ ] ProbCut
+  - [ ] ProbCut — written on branch `m9-probcut` (`50fc83f`, PROBCUT_MIN_DEPTH 5, margin 200; bench 247,731 → 275,683). It shifted the `bxc3` coaching fixture (psqt −46 overtook pawn_structure −36 at depth 8); the fixture was strengthened in `e05f485` (same explanation at depths 7–12 on three builds). SPRT STC [0, 5] vs `e05f485` queued
 - [ ] Extensions: singular extensions (plus double/negative extensions)
+  - Written on branch `m9-singular` (`44a997f`): SE from depth 8, β_s = tt_score − 2·depth at depth (depth−1)/2, double extensions capped at 6 per path, multi-cut, −1 extension; bench 247,731 → 500,127. SPRT STC [0, 5] vs `363fd4e` queued
 - [x] Histories: history gravity update, capture history, counter-move and continuation history (1 and 2 ply); history-adjusted LMR
   - `e19a372`, bench 1,221,316 → **1,305,464**. SPRT STC [0, 5] vs `1373a4f` (2026-11-20, `.cache/matches/20261120-055008-*`): **H1** after 1,434 games, pentanomial [39, 136, 283, 182, 77], **+29.6 Elo** (95 %: +16.5 … +42.9), LLR 3.03 (fastchess 2.96, verdicts agree). Two earlier runs were interrupted (1,607 and 1,175 games, both about +8 Elo, no verdict)
 - [x] Correction history (pawn-structure keyed static-eval correction)
   - `1f7613b`: bench 271,554 → **247,731**; pruning eval only (qsearch stand-pat stays raw, so leaf scores equal `EvalTrace`); 584 tests green, clang-tidy clean. SPRT STC [0, 5] vs `87e68c4` (2026-11-20, `.cache/matches/20261120-083523-*`): **H1** after 3,268 games, pentanomial [91, 353, 659, 401, 130], **+13.4 Elo** (95 %: +5.0 … +21.8), LLR 2.96 (fastchess 2.95, verdicts agree)
 - [ ] Time management: soft limit scaled by best-move stability and score drop
+  - Written on branch `m9-time` (`bfe2bfb`): scale = (150 − 13·stability)·drop/100, drop clamped to [90, 160], stability capped at 5; a single legal move is played after depth 1 (test: 1,739 ms before, instant after). Bench unchanged (247,731). SPRT STC [0, 5] vs `6da70ab` running since 2026-11-20 17:54
 - [ ] Lazy SMP behind `Threads` with a shared lock-free TT; determinism tests keep `Threads=1`; scaling measured by SPRT 1 vs 2 vs 4 threads
+  - Written on branch `m9-smp` (`c755c9f`): `Threads` 1–64, helpers search infinite with MultiPV 1, TT slot = two relaxed atomics {key^data, data}; only `go` uses threads (`bench`, `analyze_move` stay single-threaded and deterministic). Tests: mates with 4 threads, infinite + stop < 0.5 s, 30 short searches, bench/analyze_move independent of `Threads`. `0c658ad`: `tools.match --dev-threads/--base-threads`. Queued: non-regression SPRT [−5, 0] at 1 thread vs `363fd4e`, then 4 vs 1 threads at concurrency 1 (DoD: ≥ +100 Elo)
+- [ ] Merge the passing branches into master **one at a time** (all four start from `363fd4e`; SE and ProbCut both change depth and may interact): after each merge, a short non-regression SPRT [−5, 0] and the coaching tests
+- [ ] Tune the constants of the new techniques (SE margin and depth, ProbCut margin, time-management factors), one SPRT per change
+- [ ] Unit tests for the M9 search changes where a behaviour can be pinned (most are covered only by SPRT and the general suite; time management and Lazy SMP have their own)
 - [ ] Re-run all M3 tactical tests (mates 11/11, WAC subset) and the M4/M5 coaching tests after each change: explainability must not regress
 
 **DoD:** cumulative SPRT-verified gain over v0.1.1 recorded with the M7 gauntlet rating; 4-thread scaling ≥ +100 Elo over 1 thread at STC; all existing tests green.
@@ -238,7 +244,33 @@ Every task below lands only with an SPRT pass (M7 protocol) recorded next to it,
 **DoD status (2026-11-20, master `6da70ab`, bench 247,731):**
 - Cumulative SPRT STC [0, 5] vs `v0.1.1` (`.cache/matches/20261120-151310-*`): **H1** after 474 games, pentanomial [7, 14, 59, 87, 70], **+155.5 Elo** (95 %: +129.2 … +183.6), LLR 5.51 (fastchess 2.95, verdicts agree).
 - Gauntlet (`.cache/matches/20261120-155218-gauntlet-6da70ab0`): Stash 19/21/25, 200 pairs each at 10+0.1, `noob_3moves.epd`, concurrency 4, 1,200 games, 0 unpaired. Scores 93.0 / 80.9 / 48.4 %; **about 2937 CCRL Blitz (95 %: 2907–2967)**, σ_stat 10.9, σ_anchor 10.6; Stash 19 flagged (outside [0.1, 0.9]). Up from 2750 for `dfdb5ec`; the next gauntlet needs an anchor near 3100.
-- Open: the 4-thread scaling SPRT (Lazy SMP is still to land).
+- Open: the 4-thread scaling SPRT (Lazy SMP is still to land); a long-time-control check (see Release 0.2.0).
+
+---
+
+## Release 0.2.0 — "strength release" (M7, M8 and the merged part of M9)
+
+From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all five jobs).
+
+- [x] CI reads the expected sanitizer bench from the last `Bench:` line in the history instead of a hard-coded number (`363fd4e`; run 44742082499 had failed on 1,221,316 vs 247,731 and skipped pytest under ASan/UBSan)
+- [x] User guide in Russian, `docs/GUIDE.md` (build, use, test, measure, release, deploy), kept current by `tests/test_docs.py` and the `CLAUDE.md` §5 rule (`fd5c943`, pushed 2026-11-20)
+- [ ] **Blocker:** `README.md` rating and bench: replace 2750 (`dfdb5ec`) with the latest gauntlet (2937, 95 %: 2907–2967 for `6da70ab`, or a re-run on the final master if M9 branches merge) and the command to reproduce it
+- [ ] **Blocker:** version 0.2.0 in `pyproject.toml`, `regence_sdk.__version__` and the engine `id name` (CI checks they match); release notes: strength change, new bench, maximum `Threads`
+- [ ] **Blocker:** honest bot description: README and release notes state that `TargetElo` levels and `club_1400` are not calibrated and that bots got stronger with M9 (or the bot presets are held back until M11)
+- [ ] Long-time-control check: master vs `v0.1.1` at 40+0.4, non-regression bounds [−5, 0] (aggressive pruning can win at STC and lose at LTC; about one night on this laptop)
+- [ ] SPRT the four M9 branches (`m9-time`, `m9-singular`, `m9-probcut`, `m9-smp`); what passes ships in 0.2.0
+- [ ] Re-run the gauntlet on the final master with a stronger anchor (about 3100 CCRL Blitz): Stash 19 is no longer informative (93 %), Stash 25 is at 48 %
+- [ ] Tag, CI artifacts, `SHA256SUMS`, GitHub release (steps in `docs/GUIDE.md` §9)
+
+## Technical debt and risks (2026-11-20 review)
+
+- [ ] Coaching explanations depend on the search tree: keep fixtures "by motif" (stable across depths 7–12 and builds) and run the coaching tests on every M9–M10 commit
+- [ ] All anchors are one family (Stash), so their rating errors are correlated: add at least one anchor of another family to the gauntlet
+- [ ] Command-handler fuzzing is slow in CI (about 7k runs in 4 min, one engine per run): schedule a long local run, or reuse one engine across inputs
+- [ ] Matches run on one 6-core / 16 GB laptop (two SPRTs killed by low memory): keep concurrency ≤ 4 and nothing heavy in parallel; move M10/M11 to a machine with more cores
+- [ ] Commit `87e68c4` on master fails the tests (fixtures fixed in the next commit), which hurts `git bisect`: history is kept, but from now on a search commit lands together with its test updates
+- [ ] TDD red phase was often after the fact in M1–M3 (mutation checks compensate): write the failing test first for every new task
+- [ ] Coaching texts are Russian only
 
 ---
 
