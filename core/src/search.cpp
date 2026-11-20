@@ -346,7 +346,10 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     TTEntry e;
     const bool hit = tt_.probe(key, e);
     const Move tt_move = hit ? Move(e.move) : Move(Move::NO_MOVE);
-    if (hit && !pv_node && e.depth >= depth) {
+    // A singular verification search re-enters this node without its TT move: no TT cutoff, pruning or store.
+    const Move excluded = excluded_[ply];
+    const bool verifying = excluded.move() != Move::NO_MOVE;
+    if (hit && !pv_node && !verifying && e.depth >= depth) {
         const int s = score_from_tt(e.score, ply);
         if (e.bound == BOUND_EXACT || (e.bound == BOUND_LOWER && s >= beta) || (e.bound == BOUND_UPPER && s <= alpha))
             return s;
@@ -370,7 +373,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
             improving = true;
     }
 
-    if (!pv_node && !in_check) {
+    if (!pv_node && !in_check && !verifying) {
         // Reverse futility pruning.
         if (depth <= 6 && std::abs(beta) < MATE_BOUND && static_eval - 80 * (depth - (improving ? 1 : 0)) >= beta)
             return static_eval;
@@ -394,6 +397,28 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     int scores[constants::MAX_MOVES];
     score_moves(moves, scores, tt_move, ply);
 
+    // Singular extension: the TT move is extended when every other move fails low against a margin
+    // below its TT score in a reduced search; multi-cut and a negative extension otherwise.
+    int tt_ext = 0;
+    if (!verifying && depth >= SE_MIN_DEPTH && hit && tt_move.move() != Move::NO_MOVE && e.depth >= depth - 3 &&
+        (e.bound == BOUND_LOWER || e.bound == BOUND_EXACT)) {
+        const int tt_score = score_from_tt(e.score, ply);
+        if (std::abs(tt_score) < MATE_BOUND) {
+            const int singular_beta = tt_score - 2 * depth;
+            excluded_[ply] = tt_move;
+            const int s = negamax(singular_beta - 1, singular_beta, (depth - 1) / 2, ply, false);
+            excluded_[ply] = Move(Move::NO_MOVE);
+            if (can_stop_ && stop_.load(std::memory_order_relaxed)) return 0;
+            if (s < singular_beta) {
+                tt_ext = !pv_node && s < singular_beta - 20 && double_ext_[ply] < SE_MAX_DOUBLE ? 2 : 1;
+            } else if (!pv_node && singular_beta >= beta) {
+                return singular_beta;
+            } else if (tt_score >= beta) {
+                tt_ext = -1;
+            }
+        }
+    }
+
     const int orig_alpha = alpha;
     int best = -INF_SCORE;
     Move best_move(Move::NO_MOVE);
@@ -405,6 +430,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
 
     for (int i = 0; i < static_cast<int>(moves.size()); ++i) {
         const Move m = pick_next(moves, scores, i);
+        if (m == excluded) continue;
         const bool capture = board_.isCapture(m);
         const bool quiet = !capture && m.typeOf() != Move::PROMOTION;
 
@@ -427,7 +453,9 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
         stack_move_[ply] = piece_to(m);
         board_.makeMove(m);
         const bool gives_check = board_.inCheck();
-        const int new_depth = depth - 1;
+        const int ext = m == tt_move ? tt_ext : 0;
+        const int new_depth = depth - 1 + ext;
+        double_ext_[ply + 1] = double_ext_[ply] + (ext == 2 ? 1 : 0);
         int score;
         if (searched == 0) {
             score = -negamax(-beta, -alpha, new_depth, ply + 1, true);
@@ -477,6 +505,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
         if (capture && capture_count < 32) captures[capture_count++] = m;
     }
 
+    if (verifying) return best;
     const Bound bound = best >= beta ? BOUND_LOWER : (alpha > orig_alpha ? BOUND_EXACT : BOUND_UPPER);
     tt_.store(key, depth, score_to_tt(best, ply), bound, best_move.move());
     // Correction history learns from quiet results that bound the static eval on the informative side.
@@ -499,6 +528,7 @@ void Searcher::search_root(int depth, int alpha, int beta, const std::vector<Mov
         if (std::find(excluded.begin(), excluded.end(), m) != excluded.end()) continue;
 
         stack_move_[0] = piece_to(m);
+        double_ext_[1] = 0;
         eval_stack_[0] = -INF_SCORE;  // the root has no static eval: its children compare with ply 4 or count as improving
         board_.makeMove(m);
         ++nodes_;
