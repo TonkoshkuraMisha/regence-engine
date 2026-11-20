@@ -385,6 +385,29 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
             if (can_stop_ && stop_.load(std::memory_order_relaxed)) return 0;
             if (s >= beta) return s >= MATE_BOUND ? beta : s;
         }
+
+        // ProbCut: a capture whose qsearch and reduced search both beat beta by a margin is taken as a cutoff,
+        // unless a deep enough TT entry already says the node stays below that margin.
+        const int probcut_beta = beta + PROBCUT_MARGIN;
+        const bool tt_says_below = hit && e.depth >= depth - 3 && e.bound != BOUND_LOWER &&
+                                   score_from_tt(e.score, ply) < probcut_beta;
+        if (depth >= PROBCUT_MIN_DEPTH && std::abs(beta) < MATE_BOUND && !tt_says_below) {
+            Movelist captures;
+            movegen::legalmoves<movegen::MoveGenType::CAPTURE>(captures, board_);
+            for (const Move m : captures) {
+                if (see(board_, m) < probcut_beta - static_eval) continue;
+                stack_move_[ply] = piece_to(m);
+                board_.makeMove(m);
+                int s = -qsearch(-probcut_beta, -probcut_beta + 1, ply + 1);
+                if (s >= probcut_beta) s = -negamax(-probcut_beta, -probcut_beta + 1, depth - 4, ply + 1, true);
+                board_.unmakeMove(m);
+                if (can_stop_ && stop_.load(std::memory_order_relaxed)) return 0;
+                if (s >= probcut_beta) {
+                    tt_.store(key, depth - 3, score_to_tt(s, ply), BOUND_LOWER, m.move());
+                    return s;
+                }
+            }
+        }
     }
 
     Movelist moves;

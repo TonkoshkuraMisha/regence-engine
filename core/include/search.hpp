@@ -68,6 +68,8 @@ class Searcher {
     static constexpr int ASPIRATION_DELTA = 25;
     static constexpr int ASPIRATION_MIN_DEPTH = 5;
     static constexpr int ASPIRATION_MAX_FAILS = 3;
+    static constexpr int PROBCUT_MIN_DEPTH = 5;  // ProbCut (ARCHITECTURE.md §4)
+    static constexpr int PROBCUT_MARGIN = 200;
 
     Searcher();
 
