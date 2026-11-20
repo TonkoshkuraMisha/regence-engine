@@ -175,6 +175,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the expected bench is read from the commit history
 
       - name: Install Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
@@ -192,10 +194,14 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: |
+          # The expected signature is the last `Bench:` line in the history (CLAUDE.md §5).
+          expected=$(git log --format=%B | sed -n 's/^Bench: \([0-9][0-9]*\)$/\1/p' | head -n 1)
+          test -n "$expected" || { echo "no Bench: line in the history"; exit 1; }
           out=$(printf 'position startpos\nperft 5\nbench\n' | ./build/bin/regence_engine)
           echo "$out" | grep -E '^(perft|bench) '
           echo "$out" | grep -q '"nodes":4865609'
-          echo "$out" | grep -q '"nodes":1221316'
+          echo "$out" | grep -q "^bench {\"depth\":10,\"positions\":8,\"nodes\":$expected," \
+            || { echo "bench differs from Bench: $expected"; exit 1; }
 
       - uses: astral-sh/setup-uv@v10.3.3
         with:
