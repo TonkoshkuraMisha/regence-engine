@@ -68,6 +68,7 @@ class Searcher {
     static constexpr int ASPIRATION_DELTA = 25;
     static constexpr int ASPIRATION_MIN_DEPTH = 5;
     static constexpr int ASPIRATION_MAX_FAILS = 3;
+    static constexpr int TM_MAX_STABILITY = 5;
 
     Searcher();
 
