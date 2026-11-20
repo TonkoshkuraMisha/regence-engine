@@ -331,6 +331,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | No crash, hang or out-of-bounds access on arbitrary JSON and command scripts; JSON reader invariants (error offset in range, depth limit, unique keys, exact integers) | `fuzz/` (libFuzzer + ASan/UBSan in CI; standalone driver with `_GLIBCXX_ASSERTIONS` on MinGW) |
 | No memory error or undefined behaviour in the functional suite | CI job `sanitizers` (pytest `-m "not slow and not timing"` against an ASan/UBSan engine) |
 | Elo/score conversion, pentanomial statistics, LLR and bounds, gauntlet fit, PGN pairing, bench guard | `test_match_tools.py` |
+| `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.
 
