@@ -292,5 +292,27 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
 - [ ] Re-check each preset (`tal_attacker`, `petrosian_iron`, `capablanca_clarity`, `kasparov_dynamic`, `club_1400`): measured rating recorded; `club_1400` within ±100 of 1400
 - [ ] Style persistence after calibration: Tal vs Petrosian statistical test still passes with the fitted constants
 - [ ] Human-likeness check (optional): move-matching rate against a public human-games dataset at the matching rating band, compared with a plain node-limited engine
+- [ ] Human opening book per rating band: built by a `tools/` script from the Lichess open database (CC0, database.lichess.org), moves with their frequencies per band (e.g. 800–1200, 1200–1600, …), a compact file shipped with the SDK (tens of MB, not a database); the bot plays from the book of its `TargetElo` band, then hands over to search. Calibration gauntlets are played with the book on
 
 **DoD:** a calibration table (target vs measured rating with error bars) in this file and in `README.md`; every level within ±100 Elo; all M5 bot tests green.
+
+---
+
+## Milestone 12 — Syzygy endgame tablebases
+
+Exact results for positions with up to 7 pieces: the engine stops misplaying simple endgames and the coach can state "theoretical draw / win" as a fact.
+
+- [ ] Probing with Fathom (MIT; pinned by commit like `chess-library`, notice in `THIRD_PARTY_NOTICES.md`): WDL in search (cutoffs with TB scores), DTZ at the root (move choice that keeps the win under the 50-move rule)
+- [ ] UCI options `SyzygyPath` and `SyzygyProbeLimit`; `info tbhits`; files are never shipped, the user downloads them (`docs/GUIDE.md`: 3–5 pieces about 1 GB, 6 pieces about 150 GB, 7 pieces about 17 TB; https://tablebase.lichess.ovh/tables/standard/)
+- [ ] Coaching: `analyze_move` and the coach report a tablebase result (win/draw/loss and distance) when the position is in the tables; the `EvalTrace` explanation stays for positions outside them; Russian texts
+- [ ] Tests on the 3–4–5 set (CI downloads and caches only the few files the tests need): known KPK/KRK/KQKR results, a position where only DTZ keeps the win, no change without `SyzygyPath` (bench unchanged)
+- [ ] SPRT with 3–4–5 tables vs without (non-regression at least)
+
+**DoD:** tablebase probing behind `SyzygyPath` with tests; bench unchanged when the option is empty; coaching states tablebase results in Russian; SPRT recorded.
+
+---
+
+## Not planned (decisions)
+
+- **NNUE or any opaque evaluator** — pure HCE (user, 2026-11-20; `ARCHITECTURE.md` §3.4, M10).
+- **A home-grown chess game database (ChessBase-style)** — user, 2026-11-20. Storing and searching games is solved by ordinary databases (SQLite/PostgreSQL with a position index), the value of commercial databases is their data, and open data exists (Lichess, CC0). What we need from such databases is covered elsewhere: Syzygy tables (M12), a human opening book (M11), and PGN import/export in the SDK; storing users' games belongs to the application built on the SDK.
