@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -93,9 +94,20 @@ def fastchess_verdict(value: float, bounds: tuple[float, float]) -> Verdict:
     return verdict(value, (lower + LLR_PRINT_TOLERANCE, upper - LLR_PRINT_TOLERANCE))
 
 
-def _engine_args(engine: BuiltEngine | Path, name: str) -> list[str]:
+def engine_options(options: Sequence[str]) -> list[str]:
+    """`NAME=VALUE` UCI options of one match side as fastchess `option.NAME=VALUE` arguments."""
+    out: list[str] = []
+    for opt in options:
+        name, sep, value = opt.partition("=")
+        if not sep or not name.strip():
+            raise ValueError(f"engine option must be NAME=VALUE, got {opt!r}")
+        out.append(f"option.{name}={value}")
+    return out
+
+
+def _engine_args(engine: BuiltEngine | Path, name: str, options: Sequence[str] = ()) -> list[str]:
     path = engine.path if isinstance(engine, BuiltEngine) else engine
-    return ["-engine", f"cmd={path}", f"name={name}"]
+    return ["-engine", f"cmd={path}", f"name={name}", *engine_options(options)]
 
 
 def report(pgn: Path, engine: str, elo0: float, elo1: float, log: Path | None) -> dict[str, object]:
@@ -132,11 +144,12 @@ def cmd_sprt(a: argparse.Namespace) -> int:
     base = build_ref(a.base, a.base_bench)
     dev = build_ref(a.dev, a.dev_bench)
     book = ensure_book(SPRT_BOOK)
-    out = _match_dir(f"sprt-{a.tc}-{dev.sha[:8]}-vs-{base.sha[:8]}")
+    with_options = "-opt" if a.dev_option or a.base_option else ""
+    out = _match_dir(f"sprt-{a.tc}{with_options}-{dev.sha[:8]}-vs-{base.sha[:8]}")
     pgn, log = out / "games.pgn", out / "fastchess.log"
     args = [
-        *_engine_args(dev, "dev"),
-        *_engine_args(base, "base"),
+        *_engine_args(dev, "dev", a.dev_option),
+        *_engine_args(base, "base", a.base_option),
         "-each", f"tc={tc.tc}", f"option.Hash={tc.hash_mb}", "proto=uci",
         "-openings", f"file={book}", "format=epd", "order=random",
         "-srand", str(OPENING_SEED),
@@ -153,6 +166,7 @@ def cmd_sprt(a: argparse.Namespace) -> int:
         "base": [base.ref, base.sha, base.bench],
         "dev": [dev.ref, dev.sha, dev.bench],
         "tc": tc.tc,
+        "options": {"dev": a.dev_option, "base": a.base_option},
     }
     summary |= report(pgn, "dev", elo0, elo1, log)
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -234,6 +248,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--base-bench", type=int)
     s.add_argument("--dev-bench", type=int)
     s.add_argument("--concurrency", type=int, default=default_concurrency())
+    s.add_argument(
+        "--dev-option", action="append", default=[], metavar="NAME=VALUE", help="UCI option of dev (repeatable)"
+    )
+    s.add_argument("--base-option", action="append", default=[], metavar="NAME=VALUE", help="UCI option of base")
     s.set_defaults(func=cmd_sprt)
 
     g = sub.add_parser("gauntlet", help="rate one ref against the pinned anchors")
