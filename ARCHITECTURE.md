@@ -340,7 +340,8 @@ Every known deviation from this spec has been closed; the list records where eac
     numbers are skipped. Variations `( … )` are skipped (nested ones too). A malformed game raises `PgnError`
     with its line number.
   - `write_pgn(game) → str`: tags in their order (the `Result` tag always equals the game result), a blank line,
-    movetext with move numbers (`12...` when Black moves first or after a comment), lines of at most 80 characters,
+    movetext with move numbers (`12...` when Black moves first or after a comment; a number is never separated
+    from its move by a line break), lines of at most 80 characters,
     a blank line after the game. A `}` inside a comment is written as `)`. `parse_pgn(write_pgn(g)) == g` for
     every game without variations.
   - `replay_game(client, game) → ReplayResult`: positions of the game from its `FEN` tag (or the start
@@ -358,6 +359,12 @@ Every known deviation from this spec has been closed; the list records where eac
     side, e.g. «Белые: точность 87 %, 1 грубая ошибка, 2 неточности.» (mistakes and inaccuracies are named only
     when present; «без ошибок» otherwise). `report_tags(report)` gives the PGN tags `WhiteAccuracy`/`BlackAccuracy`
     (one decimal) and `WhiteACPL`/`BlackACPL` (integers) for the sides that were coached.
+- Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--engine PATH]`
+  (`regence_sdk/cli.py`, also `python -m regence_sdk.cli`): every game of the file is coached (`coach_game`), its
+  report's tags are added (replacing tags of the same name), and the report's Russian summary becomes the comment
+  before the first move (followed by the original one, if any). The result is written as UTF-8 PGN to `-o` or
+  stdout; progress goes to stderr. Exit codes: 0 done, 1 the PGN is invalid (the `PgnError` with its line), 2 no
+  engine was found.
 
 ## 8. Verification matrix
 
@@ -382,6 +389,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | Tuner: sigmoid, tapered linear model, analytic gradient vs finite differences, K fit, recovery of known parameters, engine coefficients within 8 cp, defaults file round trip and consistency with the engine | `test_tune.py` |
 | Search feature switches: every pruning prunes at a fixed depth, SE only from depth 8, no null move without pieces, tactics under every switch set, bench independent of the option, state cleared on change | `test_search_features.py` |
 | Game report: accuracy formula, counts, ACPL, key moments and their move numbers, Russian summaries, PGN tags, report of a coached game | `test_report.py` |
+| `regence-coach`: every game coached, report tags and summary comment, one side to stdout, exit codes | `test_cli.py` |
 | `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.

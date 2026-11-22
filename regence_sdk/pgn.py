@@ -267,11 +267,13 @@ def _movetext_words(game: PgnGame) -> Iterator[str]:
     if game.comment is not None:
         yield from _comment_words(game.comment)
     for move in game.moves:
+        # The move number and its move form one word, so a line never ends between them.
         if side == "white":
-            yield f"{number}."
+            yield f"{number}. {move.san}"
         elif needs_number:
-            yield f"{number}..."
-        yield move.san
+            yield f"{number}... {move.san}"
+        else:
+            yield move.san
         yield from (f"${n}" for n in move.nags)
         for comment in move.comments:
             yield from _comment_words(comment)
