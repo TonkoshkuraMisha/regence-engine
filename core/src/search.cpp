@@ -26,15 +26,16 @@ constexpr int BAD_CAPTURE_SCORE = -2'000'000;
 // History bonus for a cutoff at `depth` (ARCHITECTURE.md §4).
 int history_bonus(int depth) { return std::min(16 * depth * depth + 32 * depth + 16, 1200); }
 
+// Mate and tablebase scores count from the node, not from the root.
 int score_to_tt(int s, int ply) {
-    if (s >= MATE_BOUND) return s + ply;
-    if (s <= -MATE_BOUND) return s - ply;
+    if (s >= TB_BOUND) return s + ply;
+    if (s <= -TB_BOUND) return s - ply;
     return s;
 }
 
 int score_from_tt(int s, int ply) {
-    if (s >= MATE_BOUND) return s - ply;
-    if (s <= -MATE_BOUND) return s + ply;
+    if (s >= TB_BOUND) return s - ply;
+    if (s <= -TB_BOUND) return s + ply;
     return s;
 }
 
@@ -82,7 +83,7 @@ std::size_t Searcher::corr_index() const {
 
 int Searcher::corrected(int raw_eval, int stm) const {
     const int s = raw_eval + corr_[stm][corr_index()] / CORR_GRAIN;
-    return std::clamp(s, -MATE_BOUND + 1, MATE_BOUND - 1);
+    return std::clamp(s, -TB_BOUND + 1, TB_BOUND - 1);
 }
 
 void Searcher::update_correction(int stm, int raw_eval, int score, int depth) {
@@ -355,6 +356,30 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
             return s;
     }
 
+    // Tablebase probe (ARCHITECTURE.md §4): WDL right after a zeroing move, without castling rights.
+    int tb_floor = -INF_SCORE, tb_cap = INF_SCORE;
+    if (tb_cardinality_ > 0 && !verifying && board_.halfMoveClock() == 0 && board_.castlingRights().isEmpty() &&
+        board_.occ().count() <= tb_cardinality_) {
+        tb::Wdl wdl = tb::Wdl::Draw;
+        if (tb::probe_wdl(board_, wdl)) {
+            ++tbhits_;
+            const int s = wdl == tb::Wdl::Win ? TB_WIN - ply : wdl == tb::Wdl::Loss ? -TB_WIN + ply : draw_score();
+            const Bound b = wdl == tb::Wdl::Win ? BOUND_LOWER : wdl == tb::Wdl::Loss ? BOUND_UPPER : BOUND_EXACT;
+            if (b == BOUND_EXACT || (b == BOUND_LOWER && s >= beta) || (b == BOUND_UPPER && s <= alpha)) {
+                tt_.store(key, std::min(depth + 6, MAX_DEPTH - 1), score_to_tt(s, ply), b, Move::NO_MOVE);
+                return s;
+            }
+            if (pv_node) {
+                if (b == BOUND_LOWER) {
+                    tb_floor = s;
+                    alpha = std::max(alpha, s);
+                } else {
+                    tb_cap = s;
+                }
+            }
+        }
+    }
+
     // Internal iterative reduction: without a TT move this node is searched one ply shallower.
     if (depth >= 4 && tt_move.move() == Move::NO_MOVE) --depth;
 
@@ -375,7 +400,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
 
     if (!pv_node && !in_check && !verifying) {
         // Reverse futility pruning.
-        if (depth <= 6 && std::abs(beta) < MATE_BOUND && static_eval - 80 * (depth - (improving ? 1 : 0)) >= beta)
+        if (depth <= 6 && !is_decisive(beta) && static_eval - 80 * (depth - (improving ? 1 : 0)) >= beta)
             return static_eval;
 
         // Null-move pruning.
@@ -386,7 +411,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
             const int s = -negamax(-beta, -beta + 1, depth - 1 - r, ply + 1, false);
             board_.unmakeNullMove();
             if (can_stop_ && stop_.load(std::memory_order_relaxed)) return 0;
-            if (s >= beta) return s >= MATE_BOUND ? beta : s;
+            if (s >= beta) return is_decisive(s) ? beta : s;
         }
     }
 
@@ -403,7 +428,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     if (!verifying && depth >= SE_MIN_DEPTH && hit && tt_move.move() != Move::NO_MOVE && e.depth >= depth - 3 &&
         (e.bound == BOUND_LOWER || e.bound == BOUND_EXACT)) {
         const int tt_score = score_from_tt(e.score, ply);
-        if (std::abs(tt_score) < MATE_BOUND) {
+        if (!is_decisive(tt_score)) {
             const int singular_beta = tt_score - 2 * depth;
             excluded_[ply] = tt_move;
             const int s = negamax(singular_beta - 1, singular_beta, (depth - 1) / 2, ply, false);
@@ -506,12 +531,20 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     }
 
     if (verifying) return best;
-    const Bound bound = best >= beta ? BOUND_LOWER : (alpha > orig_alpha ? BOUND_EXACT : BOUND_UPPER);
+    Bound bound = best >= beta ? BOUND_LOWER : (alpha > orig_alpha ? BOUND_EXACT : BOUND_UPPER);
+    // A PV node inside the tables: the result is at least a tablebase win, at most a tablebase loss.
+    if (tb_floor > -INF_SCORE && best <= tb_floor) {
+        best = tb_floor;
+        bound = BOUND_LOWER;
+    } else if (tb_cap < INF_SCORE && best >= tb_cap) {
+        best = tb_cap;
+        bound = BOUND_UPPER;
+    }
     tt_.store(key, depth, score_to_tt(best, ply), bound, best_move.move());
     // Correction history learns from quiet results that bound the static eval on the informative side.
     const bool quiet_best = best_move.move() == Move::NO_MOVE ||
                             (!board_.isCapture(best_move) && best_move.typeOf() != Move::PROMOTION);
-    if (!in_check && quiet_best && !is_mate_score(best) && !(bound == BOUND_LOWER && best <= static_eval) &&
+    if (!in_check && quiet_best && !is_decisive(best) && !(bound == BOUND_LOWER && best <= static_eval) &&
         !(bound == BOUND_UPPER && best >= static_eval))
         update_correction(stm, raw_eval, best, depth);
     return best;
@@ -642,6 +675,12 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     SearchResult result;
     if (root_moves_.empty()) return result;
 
+    // Tablebases (ARCHITECTURE.md §4): probe cardinality for this search, then the root ranking of `go`.
+    tbhits_ = 0;
+    root_tb_ranked_ = false;
+    tb_cardinality_ = limits.tablebases ? std::min(tb_probe_limit_, tb::largest()) : 0;
+    if (limits.tb_root) rank_root_by_tablebase();
+
     // Initial ordering: MVV-LVA/SEE/TT heuristics.
     {
         TTEntry e;
@@ -664,6 +703,10 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     int stability = 0;
     int prev_score = 0;
 
+    // Line 1's search score of the last iteration: the displayed one may be a tablebase value.
+    int last_score = 0;
+    bool have_last = false;
+
     for (int depth = 1; depth <= max_depth; ++depth) {
         std::vector<RootLine> lines;
         std::vector<Move> excluded;
@@ -674,11 +717,10 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
             // Aspiration windows (ARCHITECTURE.md §4) on line 1 from depth 5,
             // unless the previous score is a mate score.
             int alpha = -INF_SCORE, beta = INF_SCORE, delta = ASPIRATION_DELTA, fails = 0;
-            const bool aspirate = pvi == 0 && depth >= ASPIRATION_MIN_DEPTH && !result.lines.empty() &&
-                                  !is_mate_score(result.lines.front().score);
+            const bool aspirate = pvi == 0 && depth >= ASPIRATION_MIN_DEPTH && have_last && !is_decisive(last_score);
             if (aspirate) {
-                alpha = std::max(-INF_SCORE, result.lines.front().score - delta);
-                beta = std::min(INF_SCORE, result.lines.front().score + delta);
+                alpha = std::max(-INF_SCORE, last_score - delta);
+                beta = std::min(INF_SCORE, last_score + delta);
             }
             while (true) {
                 search_root(depth, alpha, beta, excluded, line);
@@ -728,6 +770,12 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
         root_moves_ = std::move(new_moves);
         root_scores_ = std::move(new_scores);
 
+        last_score = lines.front().score;
+        have_last = true;
+        // Every kept root move has the same tablebase value; it replaces scores that are not mates.
+        if (root_tb_ranked_)
+            for (auto& l : lines)
+                if (!is_mate_score(l.score)) l.score = root_tb_score_;
         result.lines = std::move(lines);
         result.depth = depth;
         result.seldepth = 0;
@@ -735,6 +783,7 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
         result.nodes = nodes_;
         result.time_ms = elapsed_ms();
         result.hashfull = tt_.hashfull();
+        result.tbhits = tbhits_;
         can_stop_ = true;
 
         if (on_info) on_info(result);
@@ -744,12 +793,12 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
             // A forced move needs no thought.
             if (root_moves_.size() == 1) break;
             const Move best_now = result.lines.front().move;
-            const int score_now = result.lines.front().score;
+            const int score_now = last_score;
             stability = best_now == prev_best ? std::min(stability + 1, TM_MAX_STABILITY) : 0;
             // Scale (in percent): 150 for a new best move down to 85 after 5 stable iterations,
             // times 100 + drop·2/3 for a score that fell since the last iteration (clamped to [90, 160]).
             std::int64_t scale = 150 - 13 * stability;
-            if (depth > 1 && !is_mate_score(score_now) && !is_mate_score(prev_score)) {
+            if (depth > 1 && !is_decisive(score_now) && !is_decisive(prev_score)) {
                 const int drop = std::clamp(100 + (prev_score - score_now) * 2 / 3, 90, 160);
                 scale = scale * drop / 100;
             }
@@ -766,7 +815,38 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     result.nodes = nodes_;
     result.time_ms = elapsed_ms();
     result.aspiration_researches = aspiration_researches_;
+    result.tbhits = tbhits_;
     return result;
+}
+
+void Searcher::rank_root_by_tablebase() {
+    if (tb_cardinality_ == 0 || !board_.castlingRights().isEmpty() || board_.occ().count() > tb_cardinality_) return;
+    std::vector<tb::RootMove> ranked;
+    bool used_dtz = false;
+    if (!tb::rank_root(board_, board_.isRepetition(1), ranked, used_dtz)) return;
+    tbhits_ += ranked.size();
+
+    // Among the allowed root moves (searchmoves), keep those with the best rank.
+    int best_rank = -INF_SCORE;
+    tb::Wdl best_wdl = tb::Wdl::Draw;
+    for (const auto& r : ranked) {
+        if (std::find(root_moves_.begin(), root_moves_.end(), r.move) == root_moves_.end()) continue;
+        if (r.rank > best_rank) {
+            best_rank = r.rank;
+            best_wdl = r.wdl;
+        }
+    }
+    std::vector<Move> kept;
+    for (const Move& m : root_moves_) {
+        const auto it = std::find_if(ranked.begin(), ranked.end(), [&](const tb::RootMove& r) { return r.move == m; });
+        if (it != ranked.end() && it->rank == best_rank) kept.push_back(m);
+    }
+    if (kept.empty()) return;
+    root_moves_ = std::move(kept);
+    root_tb_ranked_ = true;
+    root_tb_score_ = best_wdl == tb::Wdl::Win ? TB_WIN - 1 : best_wdl == tb::Wdl::Loss ? -TB_WIN + 1 : 0;
+    // With DTZ every kept move keeps the result: the evaluation, not WDL scores, should lead the search to mate.
+    if (used_dtz) tb_cardinality_ = 0;
 }
 
 }  // namespace regence

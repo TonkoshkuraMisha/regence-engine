@@ -103,6 +103,7 @@ def _parse_info(line: str) -> InfoLine | None:
         "multipv": "multipv",
         "nodes": "nodes",
         "nps": "nps",
+        "tbhits": "tbhits",
         "time": "time_ms",
     }
     while i < len(tokens):

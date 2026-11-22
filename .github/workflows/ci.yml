@@ -61,6 +61,10 @@ jobs:
         shell: pwsh
         run: uv sync --locked
 
+      - name: Test tablebases (Syzygy files for tests/test_syzygy.py, SHA-256 pinned in tools/pins.py)
+        shell: pwsh
+        run: '"REGENCE_SYZYGY_PATH=$(uv run python -m tools.fetch syzygy-test)" >> $env:GITHUB_ENV'
+
       - name: Ruff lint
         shell: pwsh
         run: uv run ruff check .
@@ -149,6 +153,9 @@ jobs:
       - name: Sync Python environment
         run: uv sync --locked
 
+      - name: Test tablebases (Syzygy files for tests/test_syzygy.py, SHA-256 pinned in tools/pins.py)
+        run: echo "REGENCE_SYZYGY_PATH=$(uv run python -m tools.fetch syzygy-test)" >> "$GITHUB_ENV"
+
       - name: Lint, type-check, test
         run: |
           uv run ruff check .
@@ -209,6 +216,9 @@ jobs:
 
       - name: Sync Python environment
         run: uv sync --locked
+
+      - name: Test tablebases (Syzygy files for tests/test_syzygy.py, SHA-256 pinned in tools/pins.py)
+        run: echo "REGENCE_SYZYGY_PATH=$(uv run python -m tools.fetch syzygy-test)" >> "$GITHUB_ENV"
 
       - name: Pytest against the sanitized engine
         env:

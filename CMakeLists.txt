@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(regence_engine VERSION 0.1.0 LANGUAGES CXX)
+project(regence_engine VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,6 +34,23 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(chess_library)
 
 # ---------------------------------------------------------------------------
+# jdart1/Fathom (MIT) - Syzygy tablebase probing, C99, pinned to an exact commit. The repository has no
+# CMakeLists.txt, so MakeAvailable only downloads it; the library target is defined here.
+# ---------------------------------------------------------------------------
+FetchContent_Declare(
+    fathom
+    GIT_REPOSITORY https://github.com/jdart1/Fathom.git
+    GIT_TAG        c9c6fef0dddc05d2e242c183acf5833149ab676d
+    GIT_SHALLOW    FALSE
+)
+FetchContent_MakeAvailable(fathom)
+add_library(fathom STATIC ${fathom_SOURCE_DIR}/src/tbprobe.c)
+set_target_properties(fathom PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
+# A system include directory, and no warnings for code that is not ours (like chess.hpp).
+target_include_directories(fathom SYSTEM PUBLIC ${fathom_SOURCE_DIR}/src)
+target_compile_options(fathom PRIVATE "$<$<C_COMPILER_ID:MSVC>:/W0>" "$<$<NOT:$<C_COMPILER_ID:MSVC>>:-w>")
+
+# ---------------------------------------------------------------------------
 # Engine core (everything but main) as a library, shared by the engine and the fuzz targets.
 # ---------------------------------------------------------------------------
 add_library(regence_core STATIC
@@ -42,6 +59,7 @@ add_library(regence_core STATIC
     core/src/uci_ext.cpp
     core/src/diagnostics.cpp
     core/src/json.cpp
+    core/src/tablebase.cpp
 )
 target_include_directories(regence_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/core/include
@@ -52,7 +70,7 @@ target_include_directories(regence_core SYSTEM PUBLIC
 )
 
 find_package(Threads REQUIRED)
-target_link_libraries(regence_core PUBLIC Threads::Threads)
+target_link_libraries(regence_core PUBLIC Threads::Threads fathom)
 
 add_executable(regence_engine core/src/main.cpp)
 target_link_libraries(regence_engine PRIVATE regence_core)
@@ -80,6 +98,11 @@ set(REGENCE_COMPILE_OPTIONS
     # Optimisation (Release); MSVC's /arch:AVX2 is already the x86-64-v3 baseline
     "$<$<AND:${REGENCE_MSVC},${REGENCE_RELEASE}>:/O2;/Ob2;/Oi;/Ot;/arch:AVX2>"
     "$<$<AND:${REGENCE_GCC_CLANG},${REGENCE_RELEASE}>:-O3;${REGENCE_GCC_ARCH};-funroll-loops>"
+)
+# Fathom gets the same release optimisation and target CPU (hardware popcount), never our warning flags.
+target_compile_options(fathom PRIVATE
+    "$<$<AND:$<C_COMPILER_ID:GNU,Clang>,${REGENCE_RELEASE}>:-O3;${REGENCE_GCC_ARCH}>"
+    "$<$<AND:$<C_COMPILER_ID:MSVC>,${REGENCE_RELEASE}>:/O2;/arch:AVX2>"
 )
 foreach(target regence_core regence_engine)
     target_compile_options(${target} PRIVATE ${REGENCE_COMPILE_OPTIONS})

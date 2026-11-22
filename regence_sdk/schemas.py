@@ -241,6 +241,7 @@ class InfoLine(_Model):
     mate: int | None = None
     nodes: int | None = None
     nps: int | None = None
+    tbhits: int | None = Field(default=None, description="Tablebase probes; present only while tables are loaded")
     time_ms: int | None = None
     pv: list[str] = Field(default_factory=list)
 

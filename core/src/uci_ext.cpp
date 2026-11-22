@@ -16,6 +16,7 @@
 #include "diagnostics.hpp"
 #include "evaluator.hpp"
 #include "json.hpp"
+#include "tablebase.hpp"
 
 namespace regence {
 
@@ -193,12 +194,12 @@ std::string score_json(int score) {
         const int m = mate_in_moves(score);
         return "\"score_cp\":" + std::to_string(m > 0 ? 10000 - m : -10000 - m) + ",\"mate\":" + std::to_string(m);
     }
-    return "\"score_cp\":" + std::to_string(score) + ",\"mate\":null";
+    return "\"score_cp\":" + std::to_string(display_cp(score)) + ",\"mate\":null";
 }
 
 std::string uci_score(int score) {
     if (is_mate_score(score)) return "mate " + std::to_string(mate_in_moves(score));
-    return "cp " + std::to_string(score);
+    return "cp " + std::to_string(display_cp(score));
 }
 
 // Parses "depth N", "movetime MS", "nodes N", "multipv K" style limits.
@@ -438,6 +439,9 @@ void UciEngine::cmd_uci() {
     emit("option name UCI_LimitStrength type check default false");
     emit("option name UCI_Elo type spin default 3200 min 400 max 3200");
     emit("option name UCI_Chess960 type check default false");
+    emit("option name SyzygyPath type string default <empty>");
+    emit("option name SyzygyProbeLimit type spin default " + std::to_string(MAX_TB_PIECES) + " min 0 max " +
+         std::to_string(MAX_TB_PIECES));
     emit("uciok");
 }
 
@@ -469,6 +473,11 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
     }
     if (key == "botmode") {
         personality_.bot_mode = lower(value) == "true";
+        return;
+    }
+    if (key == "syzygypath") {
+        const int pieces = tb::init(value);
+        emit("info string Syzygy tablebases: largest " + std::to_string(pieces) + " pieces");
         return;
     }
 
@@ -505,6 +514,10 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
     }
     if (key == "multipv") {
         multipv_ = static_cast<int>(std::clamp<long long>(v, 1, 64));
+        return;
+    }
+    if (key == "syzygyprobelimit") {
+        searcher_.set_tb_probe_limit(static_cast<int>(std::clamp<long long>(v, 0, MAX_TB_PIECES)));
         return;
     }
     if (key == "move overhead") {
@@ -676,6 +689,7 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
     }
     if (!limited) lim.infinite = true;
     lim.move_overhead = move_overhead_;
+    lim.tb_root = true;
     if (lim.multipv == 1) lim.multipv = multipv_;
     const bool bot = personality_.bot_mode;
     if (bot) lim.multipv = std::max(lim.multipv, personality_.bot_multipv);
@@ -691,8 +705,9 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
                 std::string s = "info depth " + std::to_string(l.depth) + " seldepth " + std::to_string(l.seldepth) +
                                 " multipv " + std::to_string(k + 1) + " score " + uci_score(l.score) + " nodes " +
                                 std::to_string(r.nodes) + " nps " + std::to_string(r.nodes * 1000 / ms) +
-                                " hashfull " + std::to_string(r.hashfull) + " time " + std::to_string(r.time_ms) +
-                                " pv";
+                                " hashfull " + std::to_string(r.hashfull) +
+                                (tb::largest() > 0 ? " tbhits " + std::to_string(r.tbhits) : std::string()) +
+                                " time " + std::to_string(r.time_ms) + " pv";
                 for (const Move& m : l.pv) s += " " + move_str(m);
                 emit(s);
             }
@@ -1236,6 +1251,7 @@ void UciEngine::cmd_bench(const std::vector<std::string>& t) {
         if (hash_mb_ != DEFAULT_HASH_MB) searcher_.set_hash(DEFAULT_HASH_MB);
         SearchLimits lim;
         lim.depth = depth;
+        lim.tablebases = false;  // the signature must not depend on SyzygyPath
         std::uint64_t total = 0;
         std::string per;
         const auto start = std::chrono::steady_clock::now();

@@ -34,7 +34,9 @@ flowchart LR
 
 ### 2.2 Поиск
 
-Итеративное углубление с PVS, таблица транспозиций (TT), квиесцентный поиск с SEE, MultiPV (несколько лучших вариантов сразу), aspiration windows, отсечения и сокращения (null move, RFP, LMP, LMR, futility, SEE pruning, IIR), истории ходов, correction history. Полный список с параметрами — `ARCHITECTURE.md` §4.
+Итеративное углубление с PVS, таблица транспозиций (TT), квиесцентный поиск с SEE, MultiPV (несколько лучших вариантов сразу), aspiration windows, отсечения и сокращения (null move, RFP, LMP, LMR, futility, SEE pruning, IIR), истории ходов, correction history, сингулярные продления, управление временем по стабильности лучшего хода. Полный список с параметрами — `ARCHITECTURE.md` §4.
+
+**Эндшпильные таблицы Syzygy** (через библиотеку Fathom, MIT) подключаются опцией `SyzygyPath`. Тогда поиск знает точный результат позиций с малым числом фигур (выигрыш, ничья, проигрыш), а в корне `go` оставляет только ходы, которые сохраняют лучший результат с учётом правила 50 ходов (по DTZ). Выигрыш по таблицам показывается как `score cp 8999` (выше любой оценки, ниже любого мата). Сами таблицы движок не содержит, их скачивают отдельно (§4.1).
 
 Поиск **детерминирован**: при одном потоке одна и та же позиция и глубина дают одно и то же дерево. Его «отпечаток» — команда `bench`: число узлов на 8 фиксированных позициях. Любое изменение поиска или оценки меняет это число, и оно записывается в сообщение коммита строкой `Bench: <n>`.
 
@@ -67,7 +69,7 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
 cmake --build build
 ```
 
-Бинарник: `build/bin/regence_engine.exe` (Windows) или `build/bin/regence_engine` (Linux). Библиотека ходов chess-library скачивается CMake автоматически на закреплённом коммите.
+Бинарник: `build/bin/regence_engine.exe` (Windows) или `build/bin/regence_engine` (Linux). Библиотеки chess-library (ходы) и Fathom (таблицы Syzygy) скачиваются CMake автоматически на закреплённых коммитах.
 
 CMake-опции:
 
@@ -113,6 +115,8 @@ uv sync      # создаёт .venv с SDK и инструментами раз�
 | `Move Overhead` | 0–5000 мс, по умолчанию 10 | Запас на задержки GUI и сети, вычитается из каждого бюджета времени. |
 | `UCI_LimitStrength`, `UCI_Elo` | флаг, 400–3200 | Стандартное ограничение силы; то же, что `BotMode` и `TargetElo`. |
 | `UCI_Chess960` | флаг | Шахматы Фишера (рокировка «король берёт ладью»). |
+| `SyzygyPath` | строка, по умолчанию `<empty>` | Папки с таблицами Syzygy (`.rtbw`, `.rtbz`); несколько папок через `;` в Windows и `:` в Linux. Движок отвечает `info string Syzygy tablebases: largest N pieces`. `<empty>` выгружает таблицы. |
+| `SyzygyProbeLimit` | 0–7, по умолчанию 7 | Максимум фигур (с королями и пешками) для запроса к таблицам; 0 — не использовать. |
 | `PersonalityName` | строка | Имя личности (справочно). |
 | `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo` | 0–400 %, по умолчанию 100 | Веса доменов оценки: стиль игры. |
 | `Aggression`, `Caution` | 0–400 % | Вес давления на чужого короля и бережности к своему. |
@@ -122,6 +126,8 @@ uv sync      # создаёт .venv с SDK и инструментами раз�
 | `Temperature` | 0–1000 | Ручная температура выбора (0 — по формуле от рейтинга). |
 | `BotMultiPV` | 1–32 | Сколько кандидатов рассматривает бот. |
 | `BotSeed` | 0–2147483647 | Зерно случайности бота. |
+
+**Где взять таблицы Syzygy.** Скачайте файлы с <https://tablebase.lichess.ovh/tables/standard/> (папки `3-4-5-wdl`, `3-4-5-dtz`, при желании `6-wdl`, `6-dtz`) и сверьте с их списком SHA-256. Объёмы: 3–5 фигур около 1 ГБ, 6 фигур около 150 ГБ, 7 фигур около 17 ТБ. Нужны и WDL (`.rtbw`, для поиска), и DTZ (`.rtbz`, для выбора хода в корне). Затем: `setoption name SyzygyPath value E:\syzygy`. Без таблиц движок играет как обычно; `bench` от них не зависит.
 
 ### 4.2 Напрямую по протоколу
 
@@ -208,6 +214,8 @@ uv run pytest -v
 
 Проверить другую сборку движка: `$env:REGENCE_ENGINE_PATH = "путь\к\regence_engine.exe"; uv run pytest`.
 
+Тесты таблиц Syzygy пропускаются, пока не задана переменная `REGENCE_SYZYGY_PATH`. Нужные им 12 маленьких файлов (около 230 КБ, SHA-256 закреплены в `tools/pins.py`) скачивает `uv run python -m tools.fetch syzygy-test`, он же печатает папку: `$env:REGENCE_SYZYGY_PATH = uv run python -m tools.fetch syzygy-test`. Подойдёт и полная папка таблиц.
+
 | Файл | Что проверяет |
 |---|---|
 | `test_smoke.py` | импорт, версии совпадают везде, рукопожатие |
@@ -218,6 +226,7 @@ uv run pytest -v
 | `test_coach_explanations.py` | классификация и русские объяснения |
 | `test_bot_personalities.py` | softmax, температура, время, стиль Таль против Петросяна |
 | `test_uci_compliance.py` | пондеринг, опции, Chess960, проверка ввода |
+| `test_syzygy.py` | опции Syzygy, WDL в поиске, DTZ в корне и правило 50 ходов, `bench` без зависимости от таблиц |
 | `test_stress.py` | параллельные клиенты, soak, `bench` |
 | `test_match_tools.py` | статистика SPRT, разбор PGN, инструменты |
 | `test_docs.py` | этот документ упоминает все опции, команды и задачи CI |
@@ -298,7 +307,7 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 
 | Задача | Что проверяет |
 |---|---|
-| Windows (MinGW-w64 GCC, static) | портируемая сборка, только системные DLL, ruff, mypy, весь pytest, короткий фаззинг, wheel и sdist |
+| Windows (MinGW-w64 GCC, static) | портируемая сборка, только системные DLL, ruff, mypy, весь pytest (с тестовыми таблицами Syzygy), короткий фаззинг, wheel и sdist |
 | Linux (manylinux_2_28, GCC 14) | то же на Linux; бинарник зависит только от glibc ≤ 2.28 |
 | Linux ASan + UBSan (GCC) | `bench` под санитайзерами равен последнему `Bench:` в истории, затем pytest без `slow` и `timing` |
 | Fuzzing (libFuzzer + ASan/UBSan, Clang) | фаззинг JSON-парсера (2 мин) и обработчика команд (4 мин) |

@@ -41,6 +41,7 @@ inline constexpr int BENCH_DEFAULT_DEPTH = 10;
 inline constexpr int BENCH_MAX_DEPTH = 20;
 inline constexpr long long DEFAULT_MOVE_OVERHEAD_MS = 10;
 inline constexpr long long MAX_MOVE_OVERHEAD_MS = 5000;
+inline constexpr int MAX_TB_PIECES = 7;  // SyzygyProbeLimit range: 0..7 pieces
 
 class UciEngine {
    public:
