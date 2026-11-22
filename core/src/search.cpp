@@ -844,6 +844,7 @@ void Searcher::rank_root_by_tablebase() {
     if (kept.empty()) return;
     root_moves_ = std::move(kept);
     root_tb_ranked_ = true;
+    root_tb_wdl_ = best_wdl;
     root_tb_score_ = best_wdl == tb::Wdl::Win ? TB_WIN - 1 : best_wdl == tb::Wdl::Loss ? -TB_WIN + 1 : 0;
     // With DTZ every kept move keeps the result: the evaluation, not WDL scores, should lead the search to mate.
     if (used_dtz) tb_cardinality_ = 0;

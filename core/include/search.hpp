@@ -101,6 +101,12 @@ class Searcher {
     [[nodiscard]] const Personality& personality() const { return personality_; }
     // Largest piece count probed (SyzygyProbeLimit); the loaded tables may hold fewer.
     void set_tb_probe_limit(int pieces) { tb_probe_limit_ = pieces; }
+    [[nodiscard]] int tb_probe_limit() const { return tb_probe_limit_; }
+    // Whether the last search ranked its root by the tables (SearchLimits::tb_root); `wdl` = the kept moves' result.
+    [[nodiscard]] bool root_tablebase(tb::Wdl& wdl) const {
+        if (root_tb_ranked_) wdl = root_tb_wdl_;
+        return root_tb_ranked_;
+    }
 
     SearchResult search(const chess::Board& board, const SearchLimits& limits, const InfoCallback& on_info = {});
 
@@ -159,6 +165,7 @@ class Searcher {
     std::uint64_t tbhits_ = 0;
     void rank_root_by_tablebase();
     int root_tb_score_ = 0;       // tablebase value of the kept root moves
+    tb::Wdl root_tb_wdl_ = tb::Wdl::Draw;
     bool root_tb_ranked_ = false;  // the root moves were ranked and filtered by the tables
 
     // Histories (ARCHITECTURE.md §4): values in [-HIST_LIMIT, HIST_LIMIT], kept there by the gravity update.

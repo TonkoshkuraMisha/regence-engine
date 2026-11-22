@@ -10,11 +10,12 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 
-from regence_sdk import EngineClient
+from regence_sdk import CoachInterpreter, EngineClient, MoveClassification
 from regence_sdk.engine_client import NO_WINDOW_FLAGS
 from tools.pins import SYZYGY_TEST_TABLES
 
@@ -214,14 +215,73 @@ async def test_bench_does_not_depend_on_tablebases(engine_path: Path, syzygy_pat
     assert _bench_nodes(probed) == _bench_nodes(plain)
 
 
-async def test_analyze_move_with_tablebases_validates(engine_path: Path, syzygy_path: str) -> None:
+@pytest.fixture
+async def tb_client(engine_path: Path, syzygy_path: str) -> AsyncIterator[EngineClient]:
     client = EngineClient(engine_path, hash_mb=16, command_timeout=120.0)
     await client.start()
+    await client.set_option("SyzygyPath", syzygy_path)
     try:
-        await client.set_options({"SyzygyPath": syzygy_path, "SyzygyProbeLimit": 3})
-        result = await client.analyze_move("a1b2", KQ_KN, depth=5)
+        yield client
     finally:
         await client.quit()
+
+
+async def test_analyze_move_without_tables_has_no_tablebase_verdict(engine: EngineClient) -> None:
+    result = await engine.analyze_move("d1d4", KQ_K, depth=4)
+    assert result.tablebase is None
+
+
+async def test_analyze_move_ranks_the_root_like_go(tb_client: EngineClient) -> None:
+    result = await tb_client.analyze_move("d1b1", KQ_K_82, depth=5, multipv=3)
+    assert result.tablebase is not None
+    assert (result.tablebase.pieces, result.tablebase.best, result.tablebase.played) == (3, "win", "cursed_win")
+    assert result.best.move in KQ_K_82_WINS
+    assert all(c.move in KQ_K_82_WINS for c in result.candidates)
+    assert result.best.score_cp == TB_WIN_CP
+    assert result.played.score_cp == 0
+    assert not result.is_best
+
+
+async def test_analyze_move_probes_below_a_root_outside_the_limit(tb_client: EngineClient) -> None:
+    await tb_client.set_option("SyzygyProbeLimit", 3)
+    result = await tb_client.analyze_move("a1b2", KQ_KN, depth=5)
+    assert result.tablebase is None  # 4 pieces: the root is not ranked
     assert result.best.move == "d1d2"
     assert result.best.score_cp == TB_WIN_CP
-    assert not result.is_best
+
+
+@pytest.mark.parametrize(
+    ("fen", "move", "lost", "fifty"),
+    [
+        (KQ_K, "d1d4", "выигрыш", False),  # hangs the queen: a dead draw
+        (KQ_K_82, "d1b1", "выигрыш", True),  # still wins on the board, but not within the 50-move rule
+    ],
+)
+async def test_coach_names_a_thrown_away_tablebase_win(
+    tb_client: EngineClient, fen: str, move: str, lost: str, fifty: bool
+) -> None:
+    exp = await CoachInterpreter().explain_move(tb_client, move, fen, depth=5)
+    assert exp.classification == MoveClassification.BLUNDER
+    assert exp.motif == "tactical"
+    assert exp.insights[0].term == "tablebase"
+    text = exp.insights[0].message
+    assert "Syzygy" in text
+    assert lost in text
+    assert "ничь" in text
+    assert ("50 ходов" in text) == fifty
+    assert text in exp.summary
+
+
+async def test_coach_on_a_move_that_keeps_the_tablebase_win(tb_client: EngineClient) -> None:
+    exp = await CoachInterpreter().explain_move(tb_client, "a1b1", KQ_K, depth=5)
+    assert exp.classification == MoveClassification.BEST
+    assert exp.insights == []
+    assert "Syzygy" in exp.summary
+    assert "выигран" in exp.summary
+
+
+async def test_coach_on_a_tablebase_draw(tb_client: EngineClient) -> None:
+    exp = await CoachInterpreter().explain_move(tb_client, "h1h5", KR_KB, depth=5)
+    assert exp.classification == MoveClassification.BEST
+    assert "ничь" in exp.summary
+    assert "Syzygy" in exp.summary

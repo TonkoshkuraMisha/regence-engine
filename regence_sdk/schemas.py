@@ -170,6 +170,17 @@ class DeltaTrace(_Model):
         return v
 
 
+TablebaseWdl = Literal["win", "cursed_win", "draw", "blessed_loss", "loss"]
+
+
+class TablebaseVerdict(_Model):
+    """Syzygy result of the root with best play and after the played move, mover's POV (ARCHITECTURE.md §6.4)."""
+
+    pieces: int = Field(ge=2, le=7)
+    best: TablebaseWdl
+    played: TablebaseWdl
+
+
 class AnalyzeMoveResult(_Model):
     """Reply to ``analyze_move`` (ARCHITECTURE.md §6.4)."""
 
@@ -191,6 +202,7 @@ class AnalyzeMoveResult(_Model):
     best_leaf_trace: EvalTrace
     played_leaf_trace: EvalTrace
     delta_trace: DeltaTrace
+    tablebase: TablebaseVerdict | None
 
 
 class BotSettings(_Model):

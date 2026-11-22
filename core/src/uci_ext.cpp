@@ -197,6 +197,21 @@ std::string score_json(int score) {
     return "\"score_cp\":" + std::to_string(display_cp(score)) + ",\"mate\":null";
 }
 
+const char* wdl_name(tb::Wdl w) {
+    switch (w) {
+        case tb::Wdl::Win:
+            return "win";
+        case tb::Wdl::CursedWin:
+            return "cursed_win";
+        case tb::Wdl::Draw:
+            return "draw";
+        case tb::Wdl::BlessedLoss:
+            return "blessed_loss";
+        default:
+            return "loss";
+    }
+}
+
 std::string uci_score(int score) {
     if (is_mate_score(score)) return "mate " + std::to_string(mate_in_moves(score));
     return "cp " + std::to_string(display_cp(score));
@@ -959,6 +974,7 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
     }
     if (lim.depth == 0 && lim.movetime == 0) lim.depth = 10;
     lim.multipv = std::min(requested_multipv, static_cast<int>(legal.size()));
+    lim.tb_root = true;  // with tables, the best line keeps the tablebase result (ARCHITECTURE.md §6.4)
 
     const Board root = board_;
     launch([this, lim, root, played, legal_count = legal.size()]() {
@@ -968,6 +984,9 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
         searcher_.set_personality(Personality{});
 
         const SearchResult res = searcher_.search(root, lim);
+        tb::Wdl best_wdl = tb::Wdl::Draw;
+        const bool tb_ranked = searcher_.root_tablebase(best_wdl);
+        tb::Wdl played_wdl = best_wdl;
         if (res.lines.empty()) {
             searcher_.set_personality(saved);
             emit_error("analyze_move", "search produced no result");
@@ -981,10 +1000,14 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
             forced.multipv = 1;
             forced.searchmoves = {played};
             const SearchResult fr = searcher_.search(root, forced);
+            (void)searcher_.root_tablebase(played_wdl);
             nodes += fr.nodes;
             played_line = fr.lines.front();
             // A dedicated search can show that the played move is in fact the best.
-            if (played_line.score > best.score) best = played_line;
+            if (played_line.score > best.score) {
+                best = played_line;
+                best_wdl = played_wdl;
+            }
         }
         const auto time_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
@@ -1023,7 +1046,12 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
         }
         s += "],\"complexity\":" + cx + ",\"root_trace\":" + Evaluator::trace(root).to_json(root.getFen()) +
              ",\"best_leaf_trace\":" + best_tr.to_json(best_leaf.getFen()) +
-             ",\"played_leaf_trace\":" + played_tr.to_json(played_leaf.getFen()) + ",\"delta_trace\":" + delta + "}";
+             ",\"played_leaf_trace\":" + played_tr.to_json(played_leaf.getFen()) + ",\"delta_trace\":" + delta +
+             ",\"tablebase\":" +
+             (tb_ranked ? "{\"pieces\":" + std::to_string(root.occ().count()) + ",\"best\":\"" + wdl_name(best_wdl) +
+                              "\",\"played\":\"" + wdl_name(played_wdl) + "\"}"
+                        : std::string("null")) +
+             "}";
         emit(s);
     });
 }

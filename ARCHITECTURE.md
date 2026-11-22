@@ -244,7 +244,7 @@ Input: `analyze_move move <uci> [depth <d>] [multipv <k>] [movetime <ms>]`. Para
 Errors (`error {"command":"analyze_move",...}`): a missing or illegal `move`, an unknown parameter, a missing or non-integer value, or a root with no legal moves.
 
 Algorithm:
-1. MultiPV-*k* search of the root.
+1. MultiPV-*k* search of the root. With Syzygy tables loaded, this search and the one of step 2 rank and filter their root moves like `go` (§4, Tablebases): `best` keeps the tablebase result, the played move is ranked on its own, and both lines show their tablebase values unless they are mates. `multipv` can then be smaller than requested (only the moves of the best rank are searched).
 2. If the played move is not line 1, a forced-move (`searchmoves`) search of the played move with the same limits; its PV is the refutation line. If that search scores the played move strictly above line 1, the played move becomes `best` and `is_best` is true.
 3. Each PV (best and played) is played out, then extended by a full-window quiescence search (captures, promotions and check evasions) to a **quiet leaf**, which is traced with the neutral evaluator. The leaf FEN is the trace's `fen`. The candidates' `pv` arrays stay as reported by the search; the extension appears only in the leaf.
 
@@ -262,8 +262,11 @@ Output: `analyze_move <json>`:
  "played_leaf_trace":{EvalTrace},
  "delta_trace":{"perspective":"white|black","total":int,
                 "terms":{"material":int,"psqt":int,"pawn_structure":int,"mobility":int,
-                         "king_safety":int,"threats":int,"space_and_outposts":int,"tempo":int}}}
+                         "king_safety":int,"threats":int,"space_and_outposts":int,"tempo":int}},
+ "tablebase":null | {"pieces":int,"best":WDL,"played":WDL}}
 ```
+
+`tablebase` is present (not null) when the root was ranked by the tables: `pieces` on the board, `best` = the result with best play and `played` = the result after the played move, both from the mover's point of view. `WDL` is one of `"win"`, `"cursed_win"` (a win that the 50-move rule turns into a draw), `"draw"`, `"blessed_loss"` (a loss saved by the 50-move rule) and `"loss"`, decided with DTZ and the root's 50-move counter (WDL alone when a DTZ table is missing).
 
 `Candidate = {"move":uci,"san":SAN,"score_cp":int,"mate":int|null,"normalized_cp":int,"depth":int,"pv":[uci...],"pv_san":[SAN...]}` (side-to-move POV; a mate maps to `score_cp = ±(10000 − m)`).
 
@@ -312,6 +315,7 @@ Every known deviation from this spec has been closed; the list records where eac
   - Bands (percentage points): **best** if `is_best` or `delta_cp == 0`; else **excellent** ΔW < 2; **good** 2 ≤ ΔW < 10; **inaccuracy** 10 ≤ ΔW < 20; **mistake** 20 ≤ ΔW < 30; **blunder** ΔW ≥ 30. (The earlier draft's "good < 5" left 5–10 unassigned; it is folded into *good*.)
   - Mate overrides, applied first: the played move allows a forced mate against the mover (`played.mate < 0`) while the best move does not ⇒ **blunder**. The best move mates (`best.mate > 0`) and the played move does not ⇒ **blunder** if `played.normalized_cp < 300`, else **mistake** (a missed mate in a won position).
   - Centipawn floor: `delta_cp ≥ 200` ⇒ at least **mistake**.
+  - Tablebase override (when `tablebase` is present, applied before everything else): outcomes are ordered loss < draw < win, where `cursed_win` and `blessed_loss` count as draws (the 50-move rule decides). A played outcome worse than the best outcome ⇒ **blunder**, motif **tactical**, and the first insight (term `tablebase`) says in Russian what the move gave away (a win, or a draw), naming the 50-move rule for a cursed win or blessed loss. An equal outcome keeps the score-based classification (both scores are the same tablebase value, so the move is normally **best**); the summary of a best move then states the tablebase result.
   - Root causes (`insights`): the `delta_trace` terms with a loss of at least 15 cp (tempo excluded), most negative first, at most 3, each explained in Russian from leaf feature differences (pieces lost or not won, hanging/threatened pieces, pawn-shield and open files, king attack units, isolated/doubled/backward/passed pawns, mobility, outposts, open files, space). Mate insights come first.
   - The motif is **tactical** when a mate is involved, or when material + threats account for ≥ 50 % of the summed losses (negative delta_trace terms, tempo excluded: the leaf tempo flips with the parity of the PV length); **positional** otherwise; **none** for the best move.
   - `summary` is one or two Russian sentences: the classification, the loss in pawns versus the best move, and the main root cause.
@@ -326,10 +330,10 @@ Every known deviation from this spec has been closed; the list records where eac
 | Mirror symmetry (50 FENs), exact decomposition, feature detection | `test_eval_trace.py` |
 | SEE, mates, WAC tactics, MultiPV, TT reuse, allocation discipline, searches independent of earlier searches (pawn cache) | `test_search.py` |
 | `analyze_move` schema and `delta_trace` exactness, complexity formula, `set_personality` validation and hot-swap, reply latency | `test_uci_extensions.py` |
-| Classification on real FENs, tactical vs positional motif, Russian summaries | `test_coach_explanations.py` |
+| Classification on real FENs, tactical vs positional motif, Russian summaries (tablebase verdicts: `test_syzygy.py`) | `test_coach_explanations.py` |
 | Softmax maths, Elo/complexity monotonicity, Tal vs Petrosian divergence (seeded) | `test_bot_personalities.py` |
 | `bench` determinism and signature; 8 concurrent clients × 50 mixed commands; 10,000-search soak with RSS sampling | `test_stress.py` |
-| Syzygy options, WDL probes in search (`tbhits`, tablebase scores), DTZ root ranking under the 50-move rule, `SyzygyProbeLimit`, bench independent of `SyzygyPath` (skipped without `REGENCE_SYZYGY_PATH`) | `test_syzygy.py` |
+| Syzygy options, WDL probes in search (`tbhits`, tablebase scores), DTZ root ranking under the 50-move rule, `SyzygyProbeLimit`, bench independent of `SyzygyPath`, `analyze_move` `tablebase` and the coach's tablebase override (skipped without `REGENCE_SYZYGY_PATH`) | `test_syzygy.py` |
 | Pondering (`ponderhit`, `stop`, clock from ponderhit, EOF), `Move Overhead`, `Threads`, `UCI_LimitStrength`/`UCI_Elo`, Chess960 perft and castling notation; input validation (`go` values, FEN placement and legality, castling rights, move text) | `test_uci_compliance.py` |
 | Real-clock games with pondering on/off, increment and `movestogo` controls: no time loss, illegal move or protocol error | `tools/gui_games.py` (a GUI-style referee: fastchess does not ponder) |
 | No crash, hang or out-of-bounds access on arbitrary JSON and command scripts; JSON reader invariants (error offset in range, depth limit, unique keys, exact integers) | `fuzz/` (libFuzzer + ASan/UBSan in CI; standalone driver with `_GLIBCXX_ASSERTIONS` on MinGW) |

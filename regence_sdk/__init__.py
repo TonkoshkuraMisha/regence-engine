@@ -26,6 +26,7 @@ from .schemas import (
     MoveExplanation,
     PerftResult,
     PersonalityEcho,
+    TablebaseVerdict,
 )
 
 __version__ = "0.1.1"
@@ -53,6 +54,7 @@ __all__ = [
     "MoveExplanation",
     "PerftResult",
     "PersonalityEcho",
+    "TablebaseVerdict",
     "__version__",
     "available_profiles",
     "find_engine_binary",
