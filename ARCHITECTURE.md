@@ -367,7 +367,7 @@ Downloads and builds live in `.cache/` (git-ignored). Every downloaded file is c
 | Setting | STC | LTC |
 |---|---|---|
 | Time control | 8 s + 0.08 s | 40 s + 0.4 s |
-| Engine options | `Hash=16`, one thread | `Hash=64`, one thread |
+| Engine options | `Hash=16`, one thread; per side `--dev-option`/`--base-option NAME=VALUE` (e.g. `SyzygyPath` for a tablebase test, recorded in `summary.json`) | `Hash=64`, one thread |
 | Book | `UHO_Lichess_4852_v1.epd` (unbalanced openings: fewer draws, so fewer games per decision; pairs cancel the colour bias), random order, fixed seed | same |
 | Adjudication | fishtest rules: resign after 3 consecutive moves with both engines reporting ≥ 600 cp for the same side; draw from move 34 after 8 consecutive moves within ±20 cp | same |
 

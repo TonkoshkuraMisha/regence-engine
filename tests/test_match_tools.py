@@ -16,7 +16,7 @@ import psutil
 import pytest
 
 from tools.build import expected_bench
-from tools.match import fastchess_llr, fastchess_verdict
+from tools.match import engine_options, fastchess_llr, fastchess_verdict
 from tools.pgn import Game, PairingError, pair_points, parse_pgn
 from tools.sprt import (
     AnchorResult,
@@ -492,3 +492,20 @@ def test_spawned_children_die_with_the_runner() -> None:
 def test_plain_children_would_be_orphaned() -> None:
     # Control for the test above: without the tie, a hard-killed runner leaves its child running.
     assert _orphan_survives(tied=False, wait_s=2.0)
+
+
+# --------------------------------------------------------------------------- engine options of a match side
+
+
+def test_engine_options_become_fastchess_option_arguments() -> None:
+    assert engine_options([r"SyzygyPath=E:\syzygy", "Move Overhead=30"]) == [
+        r"option.SyzygyPath=E:\syzygy",
+        "option.Move Overhead=30",
+    ]
+    assert engine_options([]) == []
+
+
+@pytest.mark.parametrize("bad", ["SyzygyPath", r"=E:\syzygy", " =1"])
+def test_engine_options_need_name_and_value(bad: str) -> None:
+    with pytest.raises(ValueError, match="NAME=VALUE"):
+        engine_options([bad])
