@@ -352,6 +352,17 @@ if (Test-Path regence-engine) { git -C regence-engine pull -q } else { git clone
   3–5 фигур (290 файлов, около 1 ГБ, SHA-256 в `tools/syzygy_345.json`) скачиваются с Lichess в
   `.cache/syzygy-345`.
 - `uv run python -m tools.campaign status`: локальный ход кампании.
+- **Как подготовить новую кампанию** (на машине разработчика). Пишется черновик: файл кампании, где задачи
+  ссылаются на ветки или коммиты, а раздела `engines` нет:
+
+  ```json
+  {"name": "2026-11-24", "jobs": [{"id": "x-gainer", "title": "...", "base": "master", "dev": "my-branch", "bounds": "gainer"}]}
+  ```
+
+  Затем `uv run python -m tools.campaign prepare черновик.json --push`. Команда соберёт переносимые бинарники,
+  проверит их `bench` (по строке `Bench:` коммита или по карте `"benches": {"ref": n}` в черновике), запишет
+  `tools/campaigns/<имя>.json` и закоммитит недостающие бинарники в `sprt-engines` (с `--push` и запушит). Файл
+  кампании остаётся закоммитить и запушить в master.
 - Кроме SPRT, кампания умеет гаунтлеты (`"kind": "gauntlet"`): один коммит со своими опциями играет против
   якорей Stash с известным рейтингом, пока против каждого не наберётся `pairs` пар (по умолчанию 200). Так меряют
   абсолютный рейтинг master или бота (`"options": ["BotMode=true", "TargetElo=1600"]`). Якоря берутся из ветки

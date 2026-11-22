@@ -5,8 +5,10 @@ No fastchess and no engine: these tests pin what a campaign plays and how interr
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,7 @@ from tools.campaign import (
     Job,
     campaign_files,
     campaign_finished,
+    commit_engines,
     fastchess_args,
     gauntlet_anchors,
     gauntlet_chunk_rounds,
@@ -30,6 +33,7 @@ from tools.campaign import (
     load_campaign,
     needs_syzygy,
     next_chunk_index,
+    prepare_campaign,
     resolve_options,
     syzygy_pins,
     syzygy_url,
@@ -303,3 +307,80 @@ def test_gauntlet_fastchess_args(tmp_path: Path) -> None:
     assert args[args.index("-srand") + 1] == str(OPENING_SEED + 3)
     assert "tc=10+0.1" in joined
     assert "-sprt" not in args
+
+
+# --------------------------------------------------------------------------------------------- preparing a campaign
+
+
+def test_prepare_resolves_refs_builds_once_and_pins_binaries(tmp_path: Path) -> None:
+    shas = {"master": SHA_A, "feature": SHA_B, "abc123": SHA_B}
+    built: list[tuple[str, int | None]] = []
+
+    def build(sha: str, bench: int | None) -> BuiltEngine:
+        built.append((sha, bench))
+        path = tmp_path / f"regence-{sha[:12]}.exe"
+        path.write_bytes(sha.encode())
+        return BuiltEngine(ref=sha[:12], sha=sha, path=path, bench=bench or 777)
+
+    draft = {
+        "name": "2030-01-01",
+        "benches": {"feature": 555},
+        "jobs": [
+            {"id": "s", "title": "t", "base": "master", "dev": "feature", "bounds": "gainer"},
+            {"kind": "gauntlet", "id": "g", "title": "t", "engine": "abc123", "options": ["BotMode=true"]},
+        ],
+    }
+    c, binaries = prepare_campaign(draft, resolve=shas.__getitem__, build=build)
+    assert sorted(built) == sorted([(SHA_A, None), (SHA_B, 555)])  # abc123 is the same commit as feature
+    assert c.engines_branch == "sprt-engines"
+    assert c.results_branch == "sprt-results"
+    sprt, gauntlet = c.jobs
+    assert isinstance(sprt, Job)
+    assert (sprt.base, sprt.dev) == (SHA_A, SHA_B)
+    assert isinstance(gauntlet, GauntletJob)
+    assert gauntlet.engine == SHA_B
+    assert c.engines[SHA_B].bench == 555
+    assert c.engines[SHA_A].bench == 777
+    assert c.engines[SHA_A].win32_sha256 == hashlib.sha256(SHA_A.encode()).hexdigest()
+    assert binaries == {SHA_A: tmp_path / f"regence-{SHA_A[:12]}.exe", SHA_B: tmp_path / f"regence-{SHA_B[:12]}.exe"}
+    with pytest.raises(ValueError, match="engines"):
+        prepare_campaign(draft | {"engines": {}}, resolve=shas.__getitem__, build=build)
+
+
+def test_commit_engines_adds_only_missing_binaries(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True).stdout
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.invalid")
+    git("config", "user.name", "t")
+    (repo / "x.txt").write_text("x", encoding="utf-8")
+    git("add", "x.txt")
+    git("commit", "-q", "-m", "main")
+    main = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    git("checkout", "-q", "--orphan", "sprt-engines")
+    git("rm", "-rfq", ".")
+    (repo / "README.md").write_text("engines", encoding="utf-8")
+    git("add", "README.md")
+    git("commit", "-q", "-m", "engines")
+    git("checkout", "-q", main)
+    a, b = tmp_path / "regence-aaaaaaaaaaaa.exe", tmp_path / "regence-bbbbbbbbbbbb.exe"
+    a.write_bytes(b"a")
+    b.write_bytes(b"b")
+    added = commit_engines({SHA_A: a}, "sprt-engines", repo, "c1", tmp_path / "wt")
+    assert added == ["regence-aaaaaaaaaaaa.exe"]
+    assert commit_engines({SHA_A: a, SHA_B: b}, "sprt-engines", repo, "c2", tmp_path / "wt") == [
+        "regence-bbbbbbbbbbbb.exe"
+    ]
+    assert commit_engines({SHA_A: a, SHA_B: b}, "sprt-engines", repo, "c3", tmp_path / "wt") == []
+    files = git("ls-tree", "--name-only", "sprt-engines").split()
+    assert files == ["README.md", "regence-aaaaaaaaaaaa.exe", "regence-bbbbbbbbbbbb.exe"]
+    assert git("log", "--format=%s", "sprt-engines").splitlines() == [
+        "sprt-engines: binaries for campaign c2",
+        "sprt-engines: binaries for campaign c1",
+        "engines",
+    ]
+    assert git("status", "--porcelain") == ""  # the main worktree is untouched

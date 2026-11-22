@@ -2,6 +2,7 @@
 
 uv run python -m tools.campaign run [--campaign NAME] [--concurrency N] [--syzygy DIR] [--no-push]
 uv run python -m tools.campaign status [--campaign NAME]
+uv run python -m tools.campaign prepare DRAFT.json [--push]   (on the development machine)
 
 A campaign survives anything that stops it (reboot, sleep, a closed console): run the same command again and it
 continues where it stopped. Every job plays chunks of `CHUNK_ROUNDS` colour-reversed pairs; each chunk is a separate
@@ -22,13 +23,13 @@ import subprocess
 import sys
 import time
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
 
-from tools.build import BenchGuardError, BuiltEngine, build_ref, run_bench
+from tools.build import BenchGuardError, BuiltEngine, build_ref, expected_bench, run_bench
 from tools.fetch import CACHE, EXE, REPO_ROOT, ensure_anchor, ensure_book, ensure_fastchess, sha256_of
 from tools.match import (
     ADJUDICATION,
@@ -734,6 +735,88 @@ def print_status(c: Campaign) -> None:
             print(f"{j.id:20} {s.state:8} {'gauntlet':12} games {s.games:6}  pairs/anchor {s.min_pairs}{rating}")
 
 
+# --------------------------------------------------------------------------------------------- preparing
+
+
+def prepare_campaign(
+    draft: dict[str, Any],
+    *,
+    resolve: Callable[[str], str],
+    build: Callable[[str, int | None], BuiltEngine],
+) -> tuple[Campaign, dict[str, Path]]:
+    """A campaign from a draft that names commits by ref (ARCHITECTURE §9.6); every commit is built once."""
+    if "engines" in draft:
+        raise ValueError("a draft lists no 'engines': they are built from the refs of its jobs")
+    benches: dict[str, int] = draft.get("benches", {})
+    jobs: list[dict[str, Any]] = []
+    refs: dict[str, str] = {}  # sha -> first ref naming it
+    for job in draft["jobs"]:
+        keys = ("engine",) if job.get("kind") == "gauntlet" else ("base", "dev")
+        resolved = dict(job)
+        for key in keys:
+            sha = resolve(job[key])
+            resolved[key] = sha
+            refs.setdefault(sha, job[key])
+        jobs.append(resolved)
+    engines: dict[str, EngineSpec] = {}
+    binaries: dict[str, Path] = {}
+    for sha, ref in refs.items():
+        bench = benches.get(ref)
+        built = build(sha, bench)
+        engines[sha] = EngineSpec(bench=built.bench, win32_sha256=hashlib.sha256(built.path.read_bytes()).hexdigest())
+        binaries[sha] = built.path
+    doc = {k: v for k, v in draft.items() if k != "benches"} | {"jobs": jobs, "engines": engines}
+    doc.setdefault("engines_branch", "sprt-engines")
+    doc.setdefault("results_branch", "sprt-results")
+    return Campaign.model_validate(doc), binaries
+
+
+def commit_engines(
+    binaries: dict[str, Path], branch: str, repo: Path, campaign: str, tree: Path | None = None
+) -> list[str]:
+    """Commits the binaries that `branch` does not hold yet (a temporary worktree); returns the added names."""
+    held = set(_git(repo, "ls-tree", "--name-only", branch).split())
+    names = {sha: f"regence-{sha[:12]}.exe" for sha in binaries}
+    missing = sorted((names[sha], path) for sha, path in binaries.items() if names[sha] not in held)
+    if not missing:
+        return []
+    tree = tree or CACHE / "engines-worktree"
+    if tree.exists():
+        _git(repo, "worktree", "remove", "--force", str(tree))
+    _git(repo, "worktree", "prune")
+    _git(repo, "worktree", "add", "-q", str(tree), branch)
+    try:
+        for name, path in missing:
+            shutil.copyfile(path, tree / name)
+        _git(tree, "add", *[name for name, _ in missing])
+        _git(tree, "commit", "-q", "-m", f"sprt-engines: binaries for campaign {campaign}")
+    finally:
+        _git(repo, "worktree", "remove", "--force", str(tree))
+    return [name for name, _ in missing]
+
+
+def _prepare(draft_path: Path, push: bool) -> int:
+    draft = json.loads(draft_path.read_text(encoding="utf-8"))
+
+    def resolve(ref: str) -> str:
+        return _git(REPO_ROOT, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
+
+    def build(sha: str, bench: int | None) -> BuiltEngine:
+        expected = bench if bench is not None else expected_bench(_git(REPO_ROOT, "log", "-1", "--format=%B", sha))
+        return build_ref(sha, expected)
+
+    c, binaries = prepare_campaign(draft, resolve=resolve, build=build)
+    out = CAMPAIGNS / f"{c.name}.json"
+    out.write_text(c.model_dump_json(indent=2) + "\n", encoding="utf-8", newline="\n")
+    load_campaign(out)  # the written file must load like any campaign
+    added = commit_engines(binaries, c.engines_branch, REPO_ROOT, c.name)
+    print(f"{out}: {len(c.jobs)} jobs, {len(c.engines)} engines; added to {c.engines_branch}: {added or 'nothing'}")
+    if push:
+        _git(REPO_ROOT, "push", "-q", "origin", c.engines_branch)
+        print(f"pushed {c.engines_branch}; commit and push {out.relative_to(REPO_ROOT)} with master")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -744,7 +827,16 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-push", action="store_true", help="keep the results local")
     s = sub.add_parser("status", help="show the local progress of the campaign")
     s.add_argument("--campaign")
+    pr = sub.add_parser("prepare", help="build the engines of a draft and write the campaign file")
+    pr.add_argument("draft", type=Path)
+    pr.add_argument("--push", action="store_true", help="also push the engines branch")
     args = parser.parse_args(argv)
+    if args.command == "prepare":
+        try:
+            return _prepare(args.draft, args.push)
+        except BenchGuardError as e:
+            print(f"bench guard: {e}", file=sys.stderr)
+            return 2
     campaigns = [load_campaign(path) for path in campaign_files(args.campaign)]
     if args.command == "status":
         for campaign in campaigns:

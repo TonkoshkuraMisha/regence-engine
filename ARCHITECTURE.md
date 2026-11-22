@@ -492,6 +492,14 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
   `.cache/campaigns/<campaign>/`.
 - **Tablebases** for `{syzygy}`: the 290 Syzygy files of 3–5 pieces from Lichess, pinned by size and SHA-256 in
   `tools/syzygy_345.json`, unless `--syzygy DIR` is given.
+- **Preparing a campaign** (on the development machine): `uv run python -m tools.campaign prepare DRAFT.json
+  [--push]`. The draft is a campaign file whose jobs name commits by any git ref (branch, tag, short SHA) and
+  has no `engines`; an engine's expected bench comes from the `Bench:` line of its commit message or from the
+  draft's `benches` map (ref → bench). Every ref is resolved to its full SHA, built with `tools.build`
+  (`REGENCE_PORTABLE=ON`, bench checked), its binary's SHA-256 recorded, and `tools/campaigns/<name>.json`
+  written (`engines_branch` defaults to `sprt-engines`, `results_branch` to `sprt-results`). Binaries the engines
+  branch does not hold yet are committed to it in a temporary worktree; `--push` also pushes that branch. The
+  campaign file itself is committed by the developer like any other change.
 - The runner is tied to fastchess like `tools.match` (kill-on-close job / parent-death signal) and keeps Windows
   awake (`SetThreadExecutionState`) while it runs.
 
