@@ -276,6 +276,50 @@ class PerftResult(_Model):
 # ---------------------------------------------------------------------------
 # Coaching
 # ---------------------------------------------------------------------------
+class EvalParamGroup(_Model):
+    name: str
+    offset: int = Field(ge=0)
+    size: int = Field(gt=0)
+
+
+class EvalParameters(_Model):
+    """``eval_params``: the active tunable evaluation parameters (ARCHITECTURE §10.2)."""
+
+    groups: list[EvalParamGroup]
+    mg: list[int]
+    eg: list[int]
+
+
+class EvalCoeffs(_Model):
+    """``eval_coeffs``: coefficients of every parameter in one evaluation (ARCHITECTURE §10.2)."""
+
+    phase: int = Field(ge=0, le=24)
+    total: int = Field(description="Neutral White-POV evaluation (eval_json total)")
+    fixed: PhaseScore = Field(description="Non-tunable king danger, White minus Black, untapered")
+    coeffs: list[tuple[int, int]] = Field(description="(index, count) pairs with count != 0, by index")
+
+
+GameOutcome = Literal["checkmate", "stalemate", "insufficient_material", "fifty_moves", "threefold_repetition"]
+
+
+class ReplayPly(_Model):
+    uci: str
+    san: str
+    fen: str = Field(description="Position after the move")
+    check: bool = Field(description="The side to move is in check after the move")
+    quiet: bool | None = Field(
+        default=None, description="Not in check and no capture beats standing pat (only with quiet=True)"
+    )
+
+
+class ReplayResult(_Model):
+    """``replay``: a game turned into positions (ARCHITECTURE §6.2)."""
+
+    fen: str = Field(description="Start position")
+    plies: list[ReplayPly]
+    outcome: GameOutcome | None
+
+
 class MoveClassification(StrEnum):
     BEST = "best"
     EXCELLENT = "excellent"

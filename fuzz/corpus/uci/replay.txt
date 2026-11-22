@@ -1,0 +1,12 @@
+replay startpos moves e4 e5 Nf3 Nc6 Bb5 a6 O-O Nf6?? 0-0
+replay fen 4k3/1P6/8/8/8/8/8/4K3 w - - 0 1 moves b8=Q+ Kd7 b8Q
+replay fen 4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2 moves exd6e.p. Kd7 e2e4
+replay startpos moves f3 e5 g4 Qh4# Kf2
+replay fen
+replay startpos moves
+position startpos moves d2d4
+d
+replay quiet startpos moves e4 e5 Nf3 Qg5 Nxg5
+replay quiet fen 7k/8/5K2/8/8/8/8/6Q1 w - - 0 1 moves Qg6
+replay quiet
+replay quiet quiet startpos

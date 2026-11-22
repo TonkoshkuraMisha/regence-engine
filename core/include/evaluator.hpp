@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "eval_params.hpp"
 #include "eval_trace.hpp"
 #include "personality.hpp"
 
@@ -66,9 +67,17 @@ class Evaluator {
     // Game phase in [0, MAX_PHASE]; MAX_PHASE == full middlegame material.
     static int phase(const chess::Board& board);
 
+    // Tunable parameters (ARCHITECTURE.md §10.2). set_params is called only while no search runs.
+    static const EvalParams& params();
+    static const EvalParams& default_params();
+    static void set_params(const EvalParams& p);
+
+    // Neutral White-POV evaluation of `board` (EvalTrace::total) with the coefficient of every parameter.
+    static int coefficients(const chess::Board& board, EvalCoeffs& out);
+
    private:
     static int evaluate_impl(const chess::Board& board, const Personality& pers, chess::Color engine,
-                             EvalTrace* out, PawnCache* pawns);
+                             EvalTrace* out, PawnCache* pawns, EvalCoeffs* co);
 };
 
 }  // namespace regence

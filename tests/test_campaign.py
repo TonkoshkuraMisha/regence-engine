@@ -1,0 +1,205 @@
+"""SPRT campaigns (ARCHITECTURE §9.6): campaign files, chunk bookkeeping and the verdict over all chunks.
+
+No fastchess and no engine: these tests pin what a campaign plays and how interrupted chunks are counted.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from tools.build import BuiltEngine
+from tools.campaign import (
+    CAMPAIGNS,
+    Campaign,
+    Job,
+    campaign_files,
+    campaign_finished,
+    fastchess_args,
+    job_concurrency,
+    job_status,
+    load_campaign,
+    needs_syzygy,
+    next_chunk_index,
+    resolve_options,
+    syzygy_pins,
+    syzygy_url,
+    tally,
+    threads_of,
+)
+from tools.match import OPENING_SEED
+from tools.sprt import Pentanomial
+
+SHA_A = "a" * 40
+SHA_B = "b" * 40
+
+
+def _job(**kw: object) -> Job:
+    fields: dict[str, object] = {"id": "j", "title": "t", "base": SHA_A, "dev": SHA_B, "bounds": "gainer"} | kw
+    return Job.model_validate(fields)
+
+
+def _game(fen: int, white: str, result: str, rnd: int) -> str:
+    black = "base" if white == "dev" else "dev"
+    return (
+        f'[White "{white}"]\n[Black "{black}"]\n[Result "{result}"]\n[Round "{rnd}"]\n'
+        f'[FEN "8/8/8/8/8/8/8/{fen}K6k w - - 0 1"]\n\n1. Kb1 {result}\n\n'
+    )
+
+
+def _pair(fen: int, rnd: int, dev_points: float) -> str:
+    """Two colour-reversed games in which `dev` scores `dev_points` (0, 1 or 2)."""
+    first = {2.0: "1-0", 1.0: "1/2-1/2", 0.0: "0-1"}[dev_points]
+    second = {2.0: "0-1", 1.0: "1/2-1/2", 0.0: "1-0"}[dev_points]
+    return _game(fen, "dev", first, rnd) + _game(fen, "base", second, rnd)
+
+
+def _chunk(job_dir: Path, index: int, text: str) -> Path:
+    chunk = job_dir / f"chunk-{index:04d}"
+    chunk.mkdir(parents=True)
+    (chunk / "games.pgn").write_text(text, encoding="utf-8")
+    return chunk
+
+
+def test_every_campaign_file_is_valid() -> None:
+    files = sorted(CAMPAIGNS.glob("*.json"))
+    assert files
+    for path in files:
+        c = load_campaign(path)
+        assert c.name == path.stem
+        assert c.jobs
+
+
+def test_campaign_rejects_unknown_engines_duplicates_and_bad_options(tmp_path: Path) -> None:
+    good = {"name": "x", "engines_branch": "e", "results_branch": "r", "engines": {SHA_A: {"bench": 1}}}
+    job = {"id": "j", "title": "t", "base": SHA_A, "dev": SHA_A, "bounds": "nonreg"}
+    path = tmp_path / "x.json"
+
+    path.write_text(json.dumps(good | {"jobs": [job | {"dev": SHA_B}]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="not listed"):
+        load_campaign(path)
+    path.write_text(json.dumps(good | {"jobs": [job, job]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate"):
+        load_campaign(path)
+    path.write_text(json.dumps(good | {"jobs": [job | {"dev_options": ["Threads"]}]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="NAME=VALUE"):
+        load_campaign(path)
+    path.write_text(json.dumps(good | {"jobs": [job | {"extra": 1}]}), encoding="utf-8")
+    with pytest.raises(ValidationError):
+        load_campaign(path)
+    path.write_text(json.dumps(good | {"jobs": [job]}), encoding="utf-8")
+    assert isinstance(load_campaign(path), Campaign)
+
+
+def test_threads_set_the_number_of_games_at_once() -> None:
+    assert threads_of([]) == 1
+    assert threads_of(["Hash=16", "threads=4"]) == 4
+    assert job_concurrency(_job(), 11) == 11
+    assert job_concurrency(_job(dev_options=("Threads=4",)), 11) == 2
+    assert job_concurrency(_job(base_options=("Threads=8",)), 4) == 1
+
+
+def test_syzygy_placeholder_is_resolved() -> None:
+    job = _job(dev_options=("SyzygyPath={syzygy}", "Hash=16"))
+    assert needs_syzygy(job)
+    assert not needs_syzygy(_job())
+    assert resolve_options(job.dev_options, Path("T")) == ["SyzygyPath=T", "Hash=16"]
+    with pytest.raises(ValueError, match="tablebase"):
+        resolve_options(job.dev_options, None)
+
+
+def test_syzygy_pins_cover_every_table_up_to_five_pieces() -> None:
+    pins = syzygy_pins()
+    assert len(pins) == 290  # 145 WDL + 145 DTZ files
+    for name, (size, sha) in pins.items():
+        found = re.fullmatch(r"(K[QRBNP]*)v(K[QRBNP]*)\.(rtbw|rtbz)", name)
+        assert found is not None, name
+        assert 3 <= len(found[1]) + len(found[2]) <= 5
+        assert size > 0
+        assert re.fullmatch(r"[0-9a-f]{64}", sha)
+    assert sum(n.endswith(".rtbz") for n in pins) == 145
+    assert syzygy_url("KQvK.rtbw").endswith("/3-4-5-wdl/KQvK.rtbw")
+    assert syzygy_url("KQvK.rtbz").endswith("/3-4-5-dtz/KQvK.rtbz")
+
+
+def test_tally_sums_chunks_and_drops_unpaired_games(tmp_path: Path) -> None:
+    _chunk(tmp_path, 0, _pair(1, 1, 2.0) + _pair(2, 2, 1.0) + _game(3, "dev", "1-0", 3))  # interrupted chunk
+    _chunk(tmp_path, 1, _pair(1, 1, 0.0) + _pair(2, 2, 2.0))  # same openings again in another chunk
+    penta, unpaired = tally(tmp_path)
+    assert penta == Pentanomial((1, 0, 1, 0, 2))
+    assert unpaired == 1
+
+
+def test_next_chunk_continues_after_the_last_one_and_reuses_an_empty_one(tmp_path: Path) -> None:
+    assert next_chunk_index(tmp_path) == 0
+    _chunk(tmp_path, 0, _pair(1, 1, 1.0))
+    assert next_chunk_index(tmp_path) == 1
+    empty = _chunk(tmp_path, 1, "")
+    assert next_chunk_index(tmp_path) == 1
+    assert not empty.exists()
+    (tmp_path / "chunk-0001").mkdir()  # killed before fastchess wrote a game
+    assert next_chunk_index(tmp_path) == 1
+
+
+def test_job_status_decides_over_all_chunks(tmp_path: Path) -> None:
+    job = _job(max_games=10_000)
+    assert job_status(job, tmp_path, "pending").state == "pending"
+    _chunk(tmp_path, 0, "".join(_pair(i % 50, i, 2.0 if i % 3 else 1.0) for i in range(300)))
+    s = job_status(job, tmp_path, "running")
+    assert s.state == "done"
+    assert s.verdict == "H1"
+    assert s.games == 600
+    assert s.elo is not None
+    assert s.elo > 0
+
+    capped = job_status(_job(bounds="nonreg", max_games=4), tmp_path / "none", "running")
+    assert capped.state == "running"
+    _chunk(tmp_path / "few", 0, _pair(1, 1, 1.0) + _pair(2, 2, 1.0))
+    s = job_status(_job(bounds="nonreg", max_games=4), tmp_path / "few", "running")
+    assert (s.state, s.verdict) == ("done", "inconclusive")
+
+
+def test_fastchess_args_play_one_chunk_with_its_own_seed(tmp_path: Path) -> None:
+    dev = BuiltEngine("d", SHA_B, tmp_path / "dev.exe", 1)
+    base = BuiltEngine("b", SHA_A, tmp_path / "base.exe", 1)
+    job = _job(tc="stc")
+    args = fastchess_args(job, dev, base, (["Threads=4"], []), tmp_path / "c", 7, 3, tmp_path / "book.epd", 50)
+    joined = " ".join(args)
+    assert args[args.index("-srand") + 1] == str(OPENING_SEED + 7)
+    assert args[args.index("-rounds") + 1] == "50"
+    assert args[args.index("-concurrency") + 1] == "3"
+    assert "-sprt" not in args  # the verdict is taken over every chunk, not inside one
+    assert "name=dev option.Threads=4 -engine" in joined
+    assert "tc=8+0.08" in joined
+
+
+def test_every_campaign_runs_in_name_order_and_finished_ones_are_skipped(tmp_path: Path) -> None:
+    for name in ["2026-12-01", "2026-11-22", "2026-11-30"]:
+        (tmp_path / f"{name}.json").write_text("{}", encoding="utf-8")
+    assert [p.stem for p in campaign_files(None, tmp_path)] == ["2026-11-22", "2026-11-30", "2026-12-01"]
+    assert campaign_files("2026-11-30", tmp_path) == [tmp_path / "2026-11-30.json"]
+    with pytest.raises(FileNotFoundError):
+        campaign_files(None, tmp_path / "empty")
+
+    c = Campaign.model_validate(
+        {
+            "name": "c",
+            "engines_branch": "e",
+            "results_branch": "r",
+            "engines": {SHA_A: {"bench": 1}},
+            "jobs": [
+                _job(id="a", base=SHA_A, dev=SHA_A).model_dump(),
+                _job(id="b", base=SHA_A, dev=SHA_A).model_dump(),
+            ],
+        }
+    )
+    root = tmp_path / "results"
+    assert not campaign_finished(c, root)
+    for job in ("a", "b"):
+        (root / "c" / job).mkdir(parents=True)
+        (root / "c" / job / "done").write_text("{}", encoding="utf-8")
+    assert campaign_finished(c, root)

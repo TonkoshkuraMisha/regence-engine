@@ -1,0 +1,10 @@
+eval_params
+eval_coeffs
+position fen 6k1/5ppp/8/8/6nq/8/5PPP/6K1 w - - 0 1
+eval_coeffs
+eval_params set 0 100 120
+eval_params set 428 -5 5
+go depth 3
+eval_params reset
+eval_params set x
+bench depth 2

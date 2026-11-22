@@ -45,7 +45,8 @@ inline constexpr int MAX_TB_PIECES = 7;  // SyzygyProbeLimit range: 0..7 pieces
 
 class UciEngine {
    public:
-    UciEngine();
+    // `hash_mb`: the transposition table size before any `setoption name Hash` (the fuzz target uses 1 MB).
+    explicit UciEngine(std::size_t hash_mb = DEFAULT_HASH_MB);
     ~UciEngine();
 
     // Reads commands until EOF or `quit`.
@@ -58,6 +59,11 @@ class UciEngine {
     void cmd_uci();
     void cmd_setoption(const std::vector<std::string>& tokens);
     void cmd_position(const std::vector<std::string>& tokens);
+    void cmd_replay(const std::vector<std::string>& tokens);
+    void cmd_eval_params(const std::vector<std::string>& tokens);
+    void cmd_eval_coeffs();
+    bool read_start_position(const std::vector<std::string>& tokens, const char* command, std::size_t& i,
+                             chess::Board& b);
     void cmd_go(const std::vector<std::string>& tokens);
     void cmd_analyse(const std::vector<std::string>& tokens);
     void cmd_explain(const std::vector<std::string>& tokens);

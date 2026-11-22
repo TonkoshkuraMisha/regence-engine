@@ -54,7 +54,7 @@ U64 attackers_to(const Board& b, Square sq, U64 occ) {
 
 }  // namespace
 
-Searcher::Searcher() {
+Searcher::Searcher(std::size_t hash_mb) : tt_(hash_mb) {
     for (int d = 1; d <= MAX_DEPTH; ++d)
         for (int m = 1; m < 64; ++m)
             lmr_[d][m] = static_cast<int>(0.75 + std::log(static_cast<double>(d)) * std::log(static_cast<double>(m)) / 2.25);
@@ -381,7 +381,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     }
 
     // Internal iterative reduction: without a TT move this node is searched one ply shallower.
-    if (depth >= 4 && tt_move.move() == Move::NO_MOVE) --depth;
+    if (features_.iir && depth >= 4 && tt_move.move() == Move::NO_MOVE) --depth;
 
     const int stm = board_.sideToMove() == Color::WHITE ? 0 : 1;
     const int raw_eval = in_check ? -INF_SCORE : evaluate();
@@ -400,11 +400,13 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
 
     if (!pv_node && !in_check && !verifying) {
         // Reverse futility pruning.
-        if (depth <= 6 && !is_decisive(beta) && static_eval - 80 * (depth - (improving ? 1 : 0)) >= beta)
+        if (features_.rfp && depth <= 6 && !is_decisive(beta) &&
+            static_eval - 80 * (depth - (improving ? 1 : 0)) >= beta)
             return static_eval;
 
         // Null-move pruning.
-        if (null_allowed && depth >= 3 && static_eval >= beta && board_.hasNonPawnMaterial(board_.sideToMove())) {
+        if (features_.nmp && null_allowed && depth >= 3 && static_eval >= beta &&
+            board_.hasNonPawnMaterial(board_.sideToMove())) {
             const int r = 3 + depth / 6;
             stack_move_[ply] = -1;
             board_.makeNullMove();
@@ -425,7 +427,8 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     // Singular extension: the TT move is extended when every other move fails low against a margin
     // below its TT score in a reduced search; multi-cut and a negative extension otherwise.
     int tt_ext = 0;
-    if (!verifying && depth >= SE_MIN_DEPTH && hit && tt_move.move() != Move::NO_MOVE && e.depth >= depth - 3 &&
+    if (features_.se && !verifying && depth >= SE_MIN_DEPTH && hit && tt_move.move() != Move::NO_MOVE &&
+        e.depth >= depth - 3 &&
         (e.bound == BOUND_LOWER || e.bound == BOUND_EXACT)) {
         const int tt_score = score_from_tt(e.score, ply);
         if (!is_decisive(tt_score)) {
@@ -462,13 +465,16 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
         if (searched > 0 && best > -MATE_BOUND) {
             if (!pv_node && !in_check && quiet) {
                 // Late move pruning of quiet moves near the leaves.
-                if (depth <= 3 && searched >= (improving ? 4 + 2 * depth * depth : 2 + depth * depth)) continue;
+                if (features_.lmp && depth <= 3 &&
+                    searched >= (improving ? 4 + 2 * depth * depth : 2 + depth * depth))
+                    continue;
                 // Futility pruning: a quiet move that does not give check cannot lift the static eval to alpha.
-                if (depth <= 6 && static_eval + 120 + 100 * depth <= alpha && board_.givesCheck(m) == CheckType::NO_CHECK)
+                if (features_.futility && depth <= 6 && static_eval + 120 + 100 * depth <= alpha &&
+                    board_.givesCheck(m) == CheckType::NO_CHECK)
                     continue;
             }
             // SEE pruning: losing captures, and quiet moves that put a piece en prise.
-            if (depth <= 8) {
+            if (features_.see_pruning && depth <= 8) {
                 if (quiet && see(board_, m) < -30 * depth * depth) continue;
                 if (capture && scores[i] < 0 && see(board_, m) < -100 * depth) continue;
             }
@@ -486,7 +492,7 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
             score = -negamax(-beta, -alpha, new_depth, ply + 1, true);
         } else {
             int r = 0;
-            if (depth >= 3 && searched >= 3 && quiet && !in_check && !gives_check) {
+            if (features_.lmr && depth >= 3 && searched >= 3 && quiet && !in_check && !gives_check) {
                 r = lmr_[std::min(depth, MAX_DEPTH)][std::min(searched, 63)];
                 if (pv_node) --r;
                 if (m == killers_[ply][0] || m == killers_[ply][1]) --r;
@@ -544,7 +550,8 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     // Correction history learns from quiet results that bound the static eval on the informative side.
     const bool quiet_best = best_move.move() == Move::NO_MOVE ||
                             (!board_.isCapture(best_move) && best_move.typeOf() != Move::PROMOTION);
-    if (!in_check && quiet_best && !is_decisive(best) && !(bound == BOUND_LOWER && best <= static_eval) &&
+    if (features_.correction && !in_check && quiet_best && !is_decisive(best) &&
+        !(bound == BOUND_LOWER && best <= static_eval) &&
         !(bound == BOUND_UPPER && best >= static_eval))
         update_correction(stm, raw_eval, best, depth);
     return best;
@@ -717,7 +724,8 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
             // Aspiration windows (ARCHITECTURE.md §4) on line 1 from depth 5,
             // unless the previous score is a mate score.
             int alpha = -INF_SCORE, beta = INF_SCORE, delta = ASPIRATION_DELTA, fails = 0;
-            const bool aspirate = pvi == 0 && depth >= ASPIRATION_MIN_DEPTH && have_last && !is_decisive(last_score);
+            const bool aspirate =
+                features_.aspiration && pvi == 0 && depth >= ASPIRATION_MIN_DEPTH && have_last && !is_decisive(last_score);
             if (aspirate) {
                 alpha = std::max(-INF_SCORE, last_score - delta);
                 beta = std::min(INF_SCORE, last_score + delta);

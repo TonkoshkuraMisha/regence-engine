@@ -1,0 +1,24 @@
+{
+  "name": "2026-11-23",
+  "engines_branch": "sprt-engines",
+  "results_branch": "sprt-results",
+  "engines": {
+    "03ac4cf8e5f899268f740d6cfb7d61920fa3d23f": {
+      "bench": 500127,
+      "win32_sha256": "587fc76bf6b84407b9d4ea0cbd6fb8d696464b9666ad8a907ae8010467af692d"
+    },
+    "d391f02b5cd297e1bce96c646ee336176ebfdf57": {
+      "bench": 419360,
+      "win32_sha256": "5ae2053668e9101bee81752d45d13a89f0542a255c670ae429250a121fd3d6ff"
+    }
+  },
+  "jobs": [
+    {
+      "id": "texel-gainer",
+      "title": "M10 Texel-tuned evaluation (tools.tune --l2 1e-8, branch m10-texel) vs hand-set values",
+      "base": "03ac4cf8e5f899268f740d6cfb7d61920fa3d23f",
+      "dev": "d391f02b5cd297e1bce96c646ee336176ebfdf57",
+      "bounds": "gainer"
+    }
+  ]
+}
