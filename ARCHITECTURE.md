@@ -203,7 +203,7 @@ Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `PersonalityName`, `W_
 | `divide <d>` (alias: `go perft <d>`) | `divide {"depth":d,"nodes":n,"time_ms":t,"nps":r,"moves":{"e2e4":n,...}}` |
 | `d` | `fen <FEN>` |
 | `see <uci>` | `see {"move":uci,"value":cp}`: static exchange evaluation of a legal move (mover's gain) |
-| `replay (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after},...],"outcome":o}`: replays a game without touching the current position (below) |
+| `replay [quiet] (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after,"check":b[,"quiet":b]},...],"outcome":o}`: replays a game without touching the current position (below) |
 | `allocs` | `allocs {"count":n}`: global `operator new` calls since process start (diagnostic) |
 | `bench [depth <d>]` | `bench {"depth":d,"positions":8,"nodes":n,"time_ms":t,"nps":r,"per_position":[n1,...,n8]}` |
 
@@ -217,7 +217,11 @@ read and validated exactly like `position`. Each move may be UCI (`e2e4`, `e1h1`
 is answered with the move in the protocol's UCI notation, its SAN with check marks (`Qxf7#`), and the FEN after it.
 A SAN token must equal the SAN of exactly one legal move (minimal disambiguation, check marks ignored); the engine
 compares it with the SAN of every legal move instead of parsing it, so a malformed token is simply not found.
-`outcome` describes the final position: `null` (game goes on), `"checkmate"`, `"stalemate"`,
+`check` tells whether the side to move is in check after the move. With the keyword `quiet`, every ply also gets
+`quiet`: true when the position after it is not in check and the quiescence search of the neutral evaluation
+(`Searcher::quiescence_line`, the same one that gives `analyze_move` its quiet leaves) finds no capture better than
+standing pat. This is the quiet-position filter of the M10 tuning dataset; it costs one quiescence search per ply
+and may use the transposition table, so it is off by default. `outcome` describes the final position: `null` (game goes on), `"checkmate"`, `"stalemate"`,
 `"insufficient_material"`, `"fifty_moves"` or `"threefold_repetition"`. An illegal, ambiguous or malformed move
 is answered with `error {"command":"replay","message":"ply <n>: illegal move <m>"}` (n counts from 1). The current
 position never changes, whether the command succeeds or fails.
@@ -363,6 +367,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | No memory error or undefined behaviour in the functional suite | CI job `sanitizers` (pytest `-m "not slow and not timing"` against an ASan/UBSan engine) |
 | Elo/score conversion, pentanomial statistics, LLR and bounds, gauntlet fit, PGN pairing, bench guard | `test_match_tools.py` |
 | `replay` (SAN/UCI, annotations, castling incl. Chess960, promotion, en passant, outcomes, errors leave the position unchanged), PGN parse/write round trip on fastchess games, comments/NAGs/variations, coached export | `test_pgn.py` |
+| Tuning dataset: labels, FEN key, line format, seeded sampling, quiet plies only, skipped plies, unfinished and illegal games | `test_dataset.py` |
 | `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.
@@ -459,3 +464,24 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
   `tools/syzygy_345.json`, unless `--syzygy DIR` is given.
 - The runner is tied to fastchess like `tools.match` (kill-on-close job / parent-death signal) and keeps Windows
   awake (`SetThreadExecutionState`) while it runs.
+
+## 10. Evaluation tuning (M10)
+
+### 10.1 Dataset (`tools/dataset.py`)
+
+`uv run python -m tools.dataset build [--pgn GLOB ...] [--out FILE] [--per-game N] [--skip-plies K] [--seed S]`
+turns finished games into labelled positions for a Texel-style tuner.
+
+- **Sources**: PGN files (default: every `games.pgn` of `.cache/matches/` and `.cache/campaigns/`), read with
+  `regence_sdk.pgn` and replayed with `replay quiet` (§6.2). Games without a result (`*`) and games with a move the
+  engine rejects are counted and skipped.
+- **Candidates**: the positions after ply `K + 1` onwards (default `K` = 8; SPRT games already start from book
+  positions) that are `quiet`: not in check, and the neutral quiescence search finds no capture better than
+  standing pat. The final position of a mate or stalemate is never quiet or has no moves, so it is not used.
+- **Sampling**: at most `N` positions per game (default 10), drawn without replacement with
+  `random.Random(f"{S}:{file}:{game index}")`, so the dataset depends only on the files, their order and `S`.
+  Positions are deduplicated by the first four FEN fields (the first occurrence wins).
+- **Label**: the game result for White, 1.0 / 0.5 / 0.0.
+- **Format**: one position per line, `<FEN> | <label>`, in the order of files, games and plies; next to it
+  `<out stem>.json` with the counts (`files`, `games`, `unfinished`, `illegal`, `candidates`, `positions`,
+  `duplicates`, `labels` {"1.0","0.5","0.0"}).

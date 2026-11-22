@@ -278,7 +278,8 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
 
 ## Milestone 10 — Evaluation tuning (pure HCE)
 
-- [ ] Tuning dataset: positions from self-play (M7 harness) labelled with game results, quiet-position filter; generation script in `tools/`
+- [x] Tuning dataset: positions from self-play (M7 harness) labelled with game results, quiet-position filter; generation script in `tools/`
+  - `uv run python -m tools.dataset build` (ARCHITECTURE §10.1): every finished game of `.cache/matches` and `.cache/campaigns`, replayed with the new `replay quiet` (per ply: `check`, and `quiet` = not in check and the neutral quiescence search finds no capture beating stand-pat), ≤ 10 quiet positions per game after ply 8, seeded per file and game, deduplicated by the first four FEN fields, label = result for White. 2026-11-22 on this laptop: **425,355 positions** from 43,007 SPRT games (15 files, 0 unfinished, 0 illegal; 3,336,801 candidates, 4,345 duplicates; labels 1.0/0.5/0.0 = 145,184/156,186/123,985), 10 min on one core, 25 MB in `.cache/dataset/positions.txt` (not committed). `tests/test_dataset.py` 7 tests + `test_replay_marks_checks_and_quiet_positions`; mutations (no quiet filter, no skipped plies, unseeded RNG) each fail a test
 - [ ] Texel / gradient-descent tuner for all HCE parameters (PSQT, feature bonuses), written from scratch; tuned values must keep exact `EvalTrace` decomposition and mirror symmetry (M2 tests unchanged)
 - [ ] SPRT: tuned vs hand-set parameters
 - [x] **NNUE decision (user, 2026-11-20): (a) pure HCE.** Explanations describe exactly the evaluation that plays; about 2950 CCRL Blitz is judged enough for amateurs, masters and grandmasters. No NNUE or hybrid work is planned; recorded as invariant 4 in `ARCHITECTURE.md` §3.4

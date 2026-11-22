@@ -492,15 +492,16 @@ class EngineClient:
             data = await self._json_command("set_personality json " + text, "personality", self.startup_timeout)
         return PersonalityEcho.model_validate(data)
 
-    async def replay(self, moves: Iterable[str], fen: str | None = None) -> ReplayResult:
+    async def replay(self, moves: Iterable[str], fen: str | None = None, *, quiet: bool = False) -> ReplayResult:
         """Positions of a game from ``fen`` (the start position when None); moves in SAN or UCI.
 
-        The engine's current position is left unchanged. An illegal or ambiguous move raises
-        :class:`EngineCommandError` naming its ply (counted from 1).
+        ``quiet`` adds the quiet-position flag to every ply (one quiescence search each). The engine's current
+        position is left unchanged. An illegal or ambiguous move raises :class:`EngineCommandError` naming its
+        ply (counted from 1).
         """
         start = f"fen {fen}" if fen else "startpos"
         tokens = list(moves)
-        command = f"replay {start}" + (" moves " + " ".join(tokens) if tokens else "")
+        command = "replay " + ("quiet " if quiet else "") + start + (" moves " + " ".join(tokens) if tokens else "")
         async with self._lock:
             data = await self._json_command(command, "replay")
         return ReplayResult.model_validate(data)

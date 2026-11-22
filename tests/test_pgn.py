@@ -15,6 +15,7 @@ from regence_sdk import (
     PgnGame,
     PgnMove,
     coach_game,
+    load_profile,
     parse_pgn,
     replay_game,
     write_pgn,
@@ -89,6 +90,24 @@ async def test_replay_outcomes(engine: EngineClient) -> None:
     assert (await engine.replay(shuffle)).outcome == "threefold_repetition"
     fifty = await engine.replay(["Kd1"], fen="4k3/8/8/8/8/8/8/R3K3 w - - 99 80")
     assert fifty.outcome == "fifty_moves"
+
+
+async def test_replay_marks_checks_and_quiet_positions(engine: EngineClient) -> None:
+    plain = await engine.replay(["e4", "f6", "Qh5"])
+    assert [p.check for p in plain.plies] == [False, False, True]
+    assert all(p.quiet is None for p in plain.plies)
+    r = await engine.replay(["e4", "e5", "Nf3", "Qg5"], quiet=True)
+    assert [p.quiet for p in r.plies] == [True, True, True, False]  # after 2...Qg5 White wins the queen: Nxg5
+    checked = await engine.replay(["e4", "f6", "Qh5"], quiet=True)
+    assert (checked.plies[-1].check, checked.plies[-1].quiet) == (True, False)
+    # The quiet flag does not depend on the engine's personality (always the neutral evaluation).
+    await engine.apply_profile(load_profile("tal_attacker"))
+    assert [p.quiet for p in (await engine.replay(["e4", "e5", "Nf3", "Qg5"], quiet=True)).plies] == [
+        True,
+        True,
+        True,
+        False,
+    ]
 
 
 async def test_replay_chess960_castling(engine: EngineClient) -> None:

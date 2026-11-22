@@ -612,27 +612,26 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
     searcher_.set_personality(personality_);
 }
 
-// Reads `startpos` or `fen <FEN>` from t[1...] into `b` (validated like `position`, §6.1) and leaves `i` on the
+// Reads `startpos` or `fen <FEN>` from t[i...] into `b` (validated like `position`, §6.1) and leaves `i` on the
 // token after it. Emits `error {"command":<command>}` and returns false on a bad start position.
 bool UciEngine::read_start_position(const std::vector<std::string>& t, const char* command, std::size_t& i,
                                     Board& b) {
-    if (t.size() < 2) {
+    if (t.size() <= i) {
         emit_error(command, "expected 'startpos' or 'fen'");
         return false;
     }
-    i = 1;
     b.set960(chess960_);
-    if (lower(t[1]) == "startpos") {
+    if (lower(t[i]) == "startpos") {
         b = Board(constants::STARTPOS, chess960_);
-        i = 2;
+        ++i;
         return true;
     }
-    if (lower(t[1]) != "fen") {
+    if (lower(t[i]) != "fen") {
         emit_error(command, "expected 'startpos' or 'fen'");
         return false;
     }
     std::string fen;
-    i = 2;
+    ++i;
     while (i < t.size() && lower(t[i]) != "moves") {
         if (!fen.empty()) fen += ' ';
         fen += t[i++];
@@ -672,8 +671,13 @@ void UciEngine::cmd_position(const std::vector<std::string>& t) {
 
 void UciEngine::cmd_replay(const std::vector<std::string>& t) {
     std::size_t i = 1;
+    const bool with_quiet = t.size() > 1 && lower(t[1]) == "quiet";
+    if (with_quiet) ++i;
     Board b;
     if (!read_start_position(t, "replay", i, b)) return;
+    // The quiet filter always uses the neutral evaluation (like coaching); the personality is restored below.
+    const Personality saved = searcher_.personality();
+    if (with_quiet) searcher_.set_personality(Personality{});
     std::string out = "replay {\"fen\":" + json_string(b.getFen()) + ",\"plies\":[";
     if (i < t.size() && lower(t[i]) == "moves") {
         int ply = 0;
@@ -682,16 +686,24 @@ void UciEngine::cmd_replay(const std::vector<std::string>& t) {
             Move m = legal_uci_move(b, t[i]);
             if (m == Move::NO_MOVE) m = legal_san_move(b, t[i]);
             if (m == Move::NO_MOVE) {
+                if (with_quiet) searcher_.set_personality(saved);
                 emit_error("replay", "ply " + std::to_string(ply) + ": illegal move " + t[i]);
                 return;
             }
             const std::string san = uci::moveToSan(b, m);
             b.makeMove(m);
+            const bool check = b.inCheck();
             if (ply > 1) out += ',';
             out += "{\"uci\":" + json_string(move_str(m)) + ",\"san\":" + json_string(san) +
-                   ",\"fen\":" + json_string(b.getFen()) + "}";
+                   ",\"fen\":" + json_string(b.getFen()) + ",\"check\":" + (check ? "true" : "false");
+            if (with_quiet) {
+                const bool quiet = !check && searcher_.quiescence_line(b).empty();
+                out += std::string(",\"quiet\":") + (quiet ? "true" : "false");
+            }
+            out += '}';
         }
     }
+    if (with_quiet) searcher_.set_personality(saved);
     out += "],\"outcome\":" + outcome_json(b) + "}";
     emit(out);
 }

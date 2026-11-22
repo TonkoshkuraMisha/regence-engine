@@ -270,6 +270,10 @@ class ReplayPly(_Model):
     uci: str
     san: str
     fen: str = Field(description="Position after the move")
+    check: bool = Field(description="The side to move is in check after the move")
+    quiet: bool | None = Field(
+        default=None, description="Not in check and no capture beats standing pat (only with quiet=True)"
+    )
 
 
 class ReplayResult(_Model):

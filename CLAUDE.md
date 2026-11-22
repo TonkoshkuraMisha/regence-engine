@@ -150,11 +150,13 @@ pyproject.toml            uv project, ruff/mypy/pytest config
 core/include/             eval_trace.hpp evaluator.hpp personality.hpp tt.hpp search.hpp uci_ext.hpp
                           json.hpp diagnostics.hpp
 core/src/                 evaluator.cpp search.cpp uci_ext.cpp main.cpp json.cpp diagnostics.cpp
-regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py personalities/*.json
+regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py pgn.py personalities/*.json
 tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval_trace.py test_search.py
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
                           test_match_tools.py test_uci_compliance.py test_docs.py test_campaign.py
+                          test_pgn.py test_dataset.py (+ data/fastchess_games.pgn)
 tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py campaign.py
+                          dataset.py (M10 tuning positions)
                           (campaigns/*.json, syzygy_345.json; downloads in .cache/);
                           gui_games.py (GUI-style referee for pondering and clock tests)
 fuzz/                     fuzz_json.cpp fuzz_uci.cpp (libFuzzer entry points), standalone_main.cpp, corpus/{json,uci}
