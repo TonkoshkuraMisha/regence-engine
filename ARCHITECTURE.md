@@ -540,6 +540,8 @@ the expected score of the evaluation, σ(e) = 1 / (1 + 10^(−K·e/400)), over t
      [0.1, 3] for the minimum of the error) and then kept fixed, so the scale of the evaluation stays put.
   3. Full-batch Adam (β₁ = 0.9, β₂ = 0.999, default 2,000 epochs, learning rate 1 cp) on all mg and eg values at
      once; the gradient is exact (analytic). The king's material is not a parameter.
+     `--l2 λ` adds λ·Σ(θ − θ₀)² to the error (θ₀ = the starting values): a parameter seen in few positions
+     then stays near its start instead of absorbing the noise of those positions.
   4. The result is rounded to integers. The output JSON holds `mg`, `eg`, `K`, the training and hold-out
      errors before and after (after rounding), and the number of positions. Default: `.cache/dataset/tuned.json`.
 - A tuned set is applied by writing it as the defaults (§10.4) and is accepted only with an SPRT (§9.3).

@@ -163,3 +163,18 @@ async def test_engine_uses_the_committed_defaults_file(engine: EngineClient) -> 
     assert parse_defaults(text) == (params.mg, params.eg)
     groups = [(g.name, g.offset, g.size) for g in params.groups]
     assert render_defaults(groups, params.mg, params.eg) == text
+
+
+def test_l2_keeps_rare_parameters_near_their_start() -> None:
+    c, true_mg, true_eg = _synthetic(4000, 25, 6)
+    start_mg = (true_mg + 50).round().astype(int)
+    start_eg = (true_eg + 50).round().astype(int)
+    free = fit(c, start_mg, start_eg, epochs=600, lr=2.0, k=1.0)
+    held = fit(c, start_mg, start_eg, epochs=600, lr=2.0, k=1.0, l2=1e-2)
+    assert held.l2 == 1e-2
+    moved_free = np.abs(np.array(free.mg) - start_mg).mean()
+    moved_held = np.abs(np.array(held.mg) - start_mg).mean()
+    assert moved_held < moved_free / 5
+    assert held.train_after > free.train_after
+    zero = fit(c, start_mg, start_eg, epochs=600, lr=2.0, k=1.0, l2=0.0)
+    assert zero.mg == free.mg

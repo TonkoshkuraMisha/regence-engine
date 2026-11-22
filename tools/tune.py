@@ -77,6 +77,7 @@ class TuneResult(BaseModel):
     mg: list[int]
     eg: list[int]
     k: float
+    l2: float
     epochs: int
     train_positions: int
     holdout_positions: int
@@ -153,12 +154,17 @@ def fit(
     epochs: int = 2000,
     lr: float = 1.0,
     k: float | None = None,
+    l2: float = 0.0,
     log_every: int = 0,
 ) -> TuneResult:
-    """Adam on all parameters at once; K is fitted first (unless given) and then kept fixed."""
+    """Adam on all parameters at once; K is fitted first (unless given) and then kept fixed.
+
+    `l2` adds l2 * sum((value - start)^2) to the error, which keeps rarely seen parameters near their start.
+    """
     train, hold = ~c.holdout, c.holdout
     mg = np.asarray(start_mg, dtype=np.float64).copy()
     eg = np.asarray(start_eg, dtype=np.float64).copy()
+    mg0, eg0 = mg.copy(), eg.copy()
     k = fit_k(c, mg, eg, train) if k is None else k
     before = (loss(c, mg, eg, k, train), loss(c, mg, eg, k, hold) if hold.any() else 0.0)
     b1, b2 = ADAM_BETAS
@@ -166,7 +172,7 @@ def fit(
     v = np.zeros(2 * c.n_params)
     for t in range(1, epochs + 1):
         g_mg, g_eg = gradient(c, mg, eg, k, train)
-        g = np.concatenate([g_mg, g_eg])
+        g = np.concatenate([g_mg + 2.0 * l2 * (mg - mg0), g_eg + 2.0 * l2 * (eg - eg0)])
         m = b1 * m + (1 - b1) * g
         v = b2 * v + (1 - b2) * g * g
         step = lr * (m / (1 - b1**t)) / (np.sqrt(v / (1 - b2**t)) + ADAM_EPS)
@@ -179,6 +185,7 @@ def fit(
         mg=[int(x) for x in mg_i],
         eg=[int(x) for x in eg_i],
         k=k,
+        l2=l2,
         epochs=epochs,
         train_positions=int(train.sum()),
         holdout_positions=int(hold.sum()),
@@ -301,7 +308,7 @@ def _fit(a: argparse.Namespace) -> int:
         print(f"{a.coeffs} has no starting parameters", file=sys.stderr)
         return 1
     started = time.monotonic()
-    result = fit(c, c.start_mg, c.start_eg, epochs=a.epochs, lr=a.lr, log_every=a.log_every)
+    result = fit(c, c.start_mg, c.start_eg, epochs=a.epochs, lr=a.lr, l2=a.l2, log_every=a.log_every)
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(result.model_dump_json(indent=2) + "\n", encoding="utf-8")
@@ -342,6 +349,7 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--coeffs", default=str(DEFAULT_COEFFS))
     f.add_argument("--epochs", type=int, default=2000)
     f.add_argument("--lr", type=float, default=1.0)
+    f.add_argument("--l2", type=float, default=0.0, help="pull towards the start values (ARCHITECTURE §10.3)")
     f.add_argument("--log-every", type=int, default=100)
     f.add_argument("--out", default=str(DEFAULT_TUNED))
     ap = sub.add_parser("apply", help="write a parameter set as core/src/eval_params_default.inc")
