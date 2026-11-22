@@ -93,6 +93,63 @@ Move parse_uci_move(const Board& board, const std::string& text) {
     return uci::uciToMove(board, text);
 }
 
+// `text` as a legal move in UCI notation, or Move::NO_MOVE.
+Move legal_uci_move(const Board& board, const std::string& text) {
+    Move m = Move::NO_MOVE;
+    try {
+        m = parse_uci_move(board, text);
+    } catch (...) {
+        return Move::NO_MOVE;
+    }
+    if (m == Move::NO_MOVE) return m;
+    Movelist legal;
+    movegen::legalmoves(legal, board);
+    return std::find(legal.begin(), legal.end(), m) == legal.end() ? Move::NO_MOVE : m;
+}
+
+// SAN without what does not identify the move: check marks, annotation glyphs, "e.p.", the '=' of a promotion and
+// the zero-for-O castling spelling ("0-0" -> "O-O").
+std::string san_key(std::string_view san) {
+    std::string s(san);
+    if (s.size() >= 4 && s.compare(s.size() - 4, 4, "e.p.") == 0) s.resize(s.size() - 4);
+    while (!s.empty() && std::string_view("+#!?").find(s.back()) != std::string_view::npos) s.pop_back();
+    if (s == "0-0") s = "O-O";
+    if (s == "0-0-0") s = "O-O-O";
+    std::erase(s, '=');
+    return s;
+}
+
+// `text` in SAN, matched against the SAN of every legal move (no SAN parser sees the input). The generated SAN is
+// minimally disambiguated, so at most one move matches; an under-disambiguated "Nd2" matches none.
+Move legal_san_move(const Board& board, const std::string& text) {
+    const std::string key = san_key(text);
+    if (key.empty()) return Move::NO_MOVE;
+    Movelist legal;
+    movegen::legalmoves(legal, board);
+    for (const Move& m : legal) {
+        if (san_key(uci::moveToSan(board, m)) == key) return m;
+    }
+    return Move::NO_MOVE;
+}
+
+// `outcome` of `replay` (§6.2) for the final position.
+std::string outcome_json(const Board& b) {
+    switch (b.isGameOver().first) {
+        case GameResultReason::CHECKMATE:
+            return "\"checkmate\"";
+        case GameResultReason::STALEMATE:
+            return "\"stalemate\"";
+        case GameResultReason::INSUFFICIENT_MATERIAL:
+            return "\"insufficient_material\"";
+        case GameResultReason::FIFTY_MOVE_RULE:
+            return "\"fifty_moves\"";
+        case GameResultReason::THREEFOLD_REPETITION:
+            return "\"threefold_repetition\"";
+        default:
+            return "null";
+    }
+}
+
 // `go` keywords that take an integer argument.
 bool is_numeric_go_key(const std::string& k) {
     static const char* const keys[] = {"depth", "movetime", "nodes",     "wtime",   "btime",
@@ -396,6 +453,8 @@ bool UciEngine::handle(const std::string& line) {
         cmd_perft(t, true);
     } else if (cmd == "see") {
         cmd_see(t);
+    } else if (cmd == "replay") {
+        cmd_replay(t);
     } else if (cmd == "bench") {
         cmd_bench(t);
     } else if (cmd == "allocs") {
@@ -553,52 +612,55 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
     searcher_.set_personality(personality_);
 }
 
-void UciEngine::cmd_position(const std::vector<std::string>& t) {
+// Reads `startpos` or `fen <FEN>` from t[1...] into `b` (validated like `position`, §6.1) and leaves `i` on the
+// token after it. Emits `error {"command":<command>}` and returns false on a bad start position.
+bool UciEngine::read_start_position(const std::vector<std::string>& t, const char* command, std::size_t& i,
+                                    Board& b) {
     if (t.size() < 2) {
-        emit_error("position", "expected 'startpos' or 'fen'");
-        return;
+        emit_error(command, "expected 'startpos' or 'fen'");
+        return false;
     }
-    std::size_t i = 1;
-    Board b;
+    i = 1;
     b.set960(chess960_);
     if (lower(t[1]) == "startpos") {
         b = Board(constants::STARTPOS, chess960_);
         i = 2;
-    } else if (lower(t[1]) == "fen") {
-        std::string fen;
-        i = 2;
-        while (i < t.size() && lower(t[i]) != "moves") {
-            if (!fen.empty()) fen += ' ';
-            fen += t[i++];
-        }
-        if (fen.empty() || !fen_placement_well_formed(fen) || !castling_field_charset(fen) || !b.setFen(fen) ||
-            !position_legal(b)) {
-            emit_error("position", "invalid FEN: " + fen);
-            return;
-        }
-        if (!chess960_ && !standard_castling_field(fen)) {
-            emit_error("position", "invalid FEN: castling rights in Shredder/X-FEN form need UCI_Chess960: " + fen);
-            return;
-        }
-        if (!castling_rights_consistent(b, chess960_)) {
-            emit_error("position", "invalid FEN: a castling right has no king or rook in place: " + fen);
-            return;
-        }
-    } else {
-        emit_error("position", "expected 'startpos' or 'fen'");
-        return;
+        return true;
     }
+    if (lower(t[1]) != "fen") {
+        emit_error(command, "expected 'startpos' or 'fen'");
+        return false;
+    }
+    std::string fen;
+    i = 2;
+    while (i < t.size() && lower(t[i]) != "moves") {
+        if (!fen.empty()) fen += ' ';
+        fen += t[i++];
+    }
+    if (fen.empty() || !fen_placement_well_formed(fen) || !castling_field_charset(fen) || !b.setFen(fen) ||
+        !position_legal(b)) {
+        emit_error(command, "invalid FEN: " + fen);
+        return false;
+    }
+    if (!chess960_ && !standard_castling_field(fen)) {
+        emit_error(command, "invalid FEN: castling rights in Shredder/X-FEN form need UCI_Chess960: " + fen);
+        return false;
+    }
+    if (!castling_rights_consistent(b, chess960_)) {
+        emit_error(command, "invalid FEN: a castling right has no king or rook in place: " + fen);
+        return false;
+    }
+    return true;
+}
+
+void UciEngine::cmd_position(const std::vector<std::string>& t) {
+    std::size_t i = 1;
+    Board b;
+    if (!read_start_position(t, "position", i, b)) return;
     if (i < t.size() && lower(t[i]) == "moves") {
         for (++i; i < t.size(); ++i) {
-            Movelist legal;
-            movegen::legalmoves(legal, b);
-            Move m = Move::NO_MOVE;
-            try {
-                m = parse_uci_move(b, t[i]);
-            } catch (...) {
-                m = Move::NO_MOVE;
-            }
-            if (m == Move::NO_MOVE || std::find(legal.begin(), legal.end(), m) == legal.end()) {
+            const Move m = legal_uci_move(b, t[i]);
+            if (m == Move::NO_MOVE) {
                 emit_error("position", "illegal move: " + t[i]);
                 return;
             }
@@ -606,6 +668,32 @@ void UciEngine::cmd_position(const std::vector<std::string>& t) {
         }
     }
     board_ = std::move(b);
+}
+
+void UciEngine::cmd_replay(const std::vector<std::string>& t) {
+    std::size_t i = 1;
+    Board b;
+    if (!read_start_position(t, "replay", i, b)) return;
+    std::string out = "replay {\"fen\":" + json_string(b.getFen()) + ",\"plies\":[";
+    if (i < t.size() && lower(t[i]) == "moves") {
+        int ply = 0;
+        for (++i; i < t.size(); ++i) {
+            ++ply;
+            Move m = legal_uci_move(b, t[i]);
+            if (m == Move::NO_MOVE) m = legal_san_move(b, t[i]);
+            if (m == Move::NO_MOVE) {
+                emit_error("replay", "ply " + std::to_string(ply) + ": illegal move " + t[i]);
+                return;
+            }
+            const std::string san = uci::moveToSan(b, m);
+            b.makeMove(m);
+            if (ply > 1) out += ',';
+            out += "{\"uci\":" + json_string(move_str(m)) + ",\"san\":" + json_string(san) +
+                   ",\"fen\":" + json_string(b.getFen()) + "}";
+        }
+    }
+    out += "],\"outcome\":" + outcome_json(b) + "}";
+    emit(out);
 }
 
 void UciEngine::cmd_go(const std::vector<std::string>& t) {

@@ -263,6 +263,23 @@ class PerftResult(_Model):
 # ---------------------------------------------------------------------------
 # Coaching
 # ---------------------------------------------------------------------------
+GameOutcome = Literal["checkmate", "stalemate", "insufficient_material", "fifty_moves", "threefold_repetition"]
+
+
+class ReplayPly(_Model):
+    uci: str
+    san: str
+    fen: str = Field(description="Position after the move")
+
+
+class ReplayResult(_Model):
+    """``replay``: a game turned into positions (ARCHITECTURE §6.2)."""
+
+    fen: str = Field(description="Start position")
+    plies: list[ReplayPly]
+    outcome: GameOutcome | None
+
+
 class MoveClassification(StrEnum):
     BEST = "best"
     EXCELLENT = "excellent"

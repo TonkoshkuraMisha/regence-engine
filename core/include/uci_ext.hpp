@@ -57,6 +57,9 @@ class UciEngine {
     void cmd_uci();
     void cmd_setoption(const std::vector<std::string>& tokens);
     void cmd_position(const std::vector<std::string>& tokens);
+    void cmd_replay(const std::vector<std::string>& tokens);
+    bool read_start_position(const std::vector<std::string>& tokens, const char* command, std::size_t& i,
+                             chess::Board& b);
     void cmd_go(const std::vector<std::string>& tokens);
     void cmd_analyse(const std::vector<std::string>& tokens);
     void cmd_explain(const std::vector<std::string>& tokens);

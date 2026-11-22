@@ -203,12 +203,24 @@ Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `PersonalityName`, `W_
 | `divide <d>` (alias: `go perft <d>`) | `divide {"depth":d,"nodes":n,"time_ms":t,"nps":r,"moves":{"e2e4":n,...}}` |
 | `d` | `fen <FEN>` |
 | `see <uci>` | `see {"move":uci,"value":cp}`: static exchange evaluation of a legal move (mover's gain) |
+| `replay (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after},...],"outcome":o}`: replays a game without touching the current position (below) |
 | `allocs` | `allocs {"count":n}`: global `operator new` calls since process start (diagnostic) |
 | `bench [depth <d>]` | `bench {"depth":d,"positions":8,"nodes":n,"time_ms":t,"nps":r,"per_position":[n1,...,n8]}` |
 
 `bench` searches 8 fixed positions (startpos, Kiwipete, the perft suite positions 3–6, a Greek-gift middlegame and a rook endgame) to depth *d* (default 10, range 1..20) with the neutral personality, MultiPV 1 and a cleared hash and history before **each** position, always on a 16 MB table (the user's Hash size is restored afterwards). Node counts therefore depend only on the code and *d*, not on earlier commands or the `Hash` size, and `nodes` is the engine's **signature**: any change to search or evaluation that alters it must be explained. The engine's personality is restored afterwards. `nps` = nodes × 1000 / max(1, time_ms). A `bench` interrupted by `stop` or `quit` answers `error {"command":"bench",...}` and never reports partial node counts as a signature (piped scripts should end at EOF, which lets it finish).
 
 At the end of every `go`, before `bestmove`, the engine emits `info string search nodes <n> aspiration_researches <k>`.
+
+**`replay`** turns a game into positions for PGN import and export (§7, `regence_sdk/pgn.py`). The start position is
+read and validated exactly like `position`. Each move may be UCI (`e2e4`, `e1h1` under Chess960) or SAN (`Nf3`,
+`exd6`, `e8=Q`, `O-O`; `0-0`, `e8Q` and `exd6e.p.` are accepted; trailing `+`, `#`, `!` and `?` are ignored). Each ply
+is answered with the move in the protocol's UCI notation, its SAN with check marks (`Qxf7#`), and the FEN after it.
+A SAN token must equal the SAN of exactly one legal move (minimal disambiguation, check marks ignored); the engine
+compares it with the SAN of every legal move instead of parsing it, so a malformed token is simply not found.
+`outcome` describes the final position: `null` (game goes on), `"checkmate"`, `"stalemate"`,
+`"insufficient_material"`, `"fifty_moves"` or `"threefold_repetition"`. An illegal, ambiguous or malformed move
+is answered with `error {"command":"replay","message":"ply <n>: illegal move <m>"}` (n counts from 1). The current
+position never changes, whether the command succeeds or fails.
 
 ### 6.3 `eval_json`
 
@@ -315,6 +327,23 @@ Every known deviation from this spec has been closed; the list records where eac
   - The motif is **tactical** when a mate is involved, or when material + threats account for ≥ 50 % of the summed losses (negative delta_trace terms, tempo excluded: the leaf tempo flips with the parity of the PV length); **positional** otherwise; **none** for the best move.
   - `summary` is one or two Russian sentences: the classification, the loss in pawns versus the best move, and the main root cause.
 - `BotSelector.decide(analysis) → BotDecision`: implements §5.2–5.4 exactly. Presets live in `regence_sdk/personalities/*.json`, validated by `BotProfile`.
+- `EngineClient.replay(moves, fen=None) → ReplayResult`: the `replay` command (§6.2).
+- PGN (`regence_sdk/pgn.py`, written from scratch, export format of the PGN standard):
+  - `parse_pgn(text) → list[PgnGame]`: tags in file order (with `\"` and `\` escapes), the mainline moves as
+    written, the comments after each move (`{…}` and `;` comments, several per move allowed), NAGs (`$n`; the
+    suffixes `! ? !! ?? !? ?!` become `$1 $2 $3 $4 $5 $6`), a comment before the first move, and the result. Move
+    numbers are skipped. Variations `( … )` are skipped (nested ones too). A malformed game raises `PgnError`
+    with its line number.
+  - `write_pgn(game) → str`: tags in their order (the `Result` tag always equals the game result), a blank line,
+    movetext with move numbers (`12...` when Black moves first or after a comment), lines of at most 80 characters,
+    a blank line after the game. A `}` inside a comment is written as `)`. `parse_pgn(write_pgn(g)) == g` for
+    every game without variations.
+  - `replay_game(client, game) → ReplayResult`: positions of the game from its `FEN` tag (or the start
+    position).
+  - `coach_game(client, game, *, depth=10, multipv=3, side=None) → CoachedGame`: `CoachInterpreter` on every move
+    (of one side when `side` is given), with the history of the game as `position … moves`. The returned game
+    keeps the original comments and appends the Russian summary as one more comment; inaccuracy, mistake and
+    blunder add the NAGs `$6`, `$2` and `$4`.
 
 ## 8. Verification matrix
 
@@ -333,6 +362,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | No crash, hang or out-of-bounds access on arbitrary JSON and command scripts; JSON reader invariants (error offset in range, depth limit, unique keys, exact integers) | `fuzz/` (libFuzzer + ASan/UBSan in CI; standalone driver with `_GLIBCXX_ASSERTIONS` on MinGW) |
 | No memory error or undefined behaviour in the functional suite | CI job `sanitizers` (pytest `-m "not slow and not timing"` against an ASan/UBSan engine) |
 | Elo/score conversion, pentanomial statistics, LLR and bounds, gauntlet fit, PGN pairing, bench guard | `test_match_tools.py` |
+| `replay` (SAN/UCI, annotations, castling incl. Chess960, promotion, en passant, outcomes, errors leave the position unchanged), PGN parse/write round trip on fastchess games, comments/NAGs/variations, coached export | `test_pgn.py` |
 | `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.

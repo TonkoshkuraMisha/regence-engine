@@ -143,6 +143,7 @@ uv sync      # создаёт .venv с SDK и инструментами раз�
 | `set_personality json {...}` | смена личности на лету (частичная, атомарная) |
 | `perft N`, `divide N` | подсчёт позиций (проверка генератора ходов) |
 | `bench [depth N]` | сигнатура поиска |
+| `replay startpos moves e4 e5 Nf3` | партия по ходам: для каждого хода UCI, SAN и позиция после него, плюс исход (мат, пат, повторение и т. п.). Ходы можно давать в SAN или UCI, текущая позиция не меняется. На этой команде держится импорт PGN. |
 | `see <uci>`, `allocs`, `d` | диагностика |
 
 Схемы всех JSON-ответов — `ARCHITECTURE.md` §6.
@@ -183,6 +184,27 @@ async with EngineClient() as engine:
 
 Пресеты ботов: `regence_sdk/personalities/*.json`, список — `available_profiles()`.
 
+PGN (`regence_sdk/pgn.py`): прочитать партии, разобрать их коучем и записать обратно с комментариями.
+
+```python
+from pathlib import Path
+from regence_sdk import EngineClient, coach_game, parse_pgn, write_pgn
+
+async with EngineClient() as engine:
+    game = parse_pgn(Path("game.pgn").read_text(encoding="utf-8"))[0]
+    coached = await coach_game(engine, game, depth=10, side="white")  # side=None: ходы обеих сторон
+    Path("game_coached.pgn").write_text(write_pgn(coached.game), encoding="utf-8")
+```
+
+- `parse_pgn` читает теги, ходы главной линии, комментарии `{…}` и `;`, NAG (`$n`, а также `!`, `?`, `!?` и т. п.)
+  и результат. Варианты `( … )` пропускаются. Ошибка в файле даёт `PgnError` с номером строки.
+- `write_pgn` записывает партию в стандартном виде: номера ходов, строки не длиннее 80 символов. После
+  `parse_pgn` и `write_pgn` партия без вариантов не меняется.
+- `coach_game` сохраняет исходные комментарии и добавляет к каждому разобранному ходу вывод коуча на русском.
+  Неточность, ошибка и грубая ошибка получают NAG `$6`, `$2` и `$4`, поэтому GUI показывает их как `?!`, `?`
+  и `??`. Разбор одного хода на глубине 10 занимает доли секунды.
+- `replay_game(engine, game)` и `EngineClient.replay(moves, fen)` дают UCI-ходы и позиции партии.
+
 ## 5. Как тестировать
 
 ### 5.1 Обязательные проверки перед каждым коммитом
@@ -220,6 +242,7 @@ uv run pytest -v
 | `test_uci_compliance.py` | пондеринг, опции, Chess960, проверка ввода |
 | `test_stress.py` | параллельные клиенты, soak, `bench` |
 | `test_match_tools.py` | статистика SPRT, разбор PGN, инструменты |
+| `test_pgn.py` | команда `replay` (SAN/UCI, рокировки, превращения, взятие на проходе, исходы, ошибки), чтение и запись PGN, разбор партии коучем |
 | `test_campaign.py` | файлы кампаний SPRT, учёт чанков, вердикт по всем чанкам, пины таблиц 3–5 фигур |
 | `test_docs.py` | этот документ упоминает все опции, команды и задачи CI |
 

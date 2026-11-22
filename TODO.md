@@ -309,7 +309,8 @@ Exact results for positions with up to 7 pieces: the engine stops misplaying sim
 - [ ] Coaching: `analyze_move` and the coach report a tablebase result (win/draw/loss and distance) when the position is in the tables; the `EvalTrace` explanation stays for positions outside them; Russian texts
 - [ ] Tests on the 3–4–5 set (CI downloads and caches only the few files the tests need): known KPK/KRK/KQKR results, a position where only DTZ keeps the win, no change without `SyzygyPath` (bench unchanged)
 - [ ] SPRT with 3–4–5 tables vs without (non-regression at least)
-- [ ] SDK: PGN import/export (`regence_sdk/pgn.py`): read a game into positions and moves for the coach, write a coached game back as PGN with the explanations as comments; round-trip test on the M7 match PGNs
+- [x] SDK: PGN import/export (`regence_sdk/pgn.py`): read a game into positions and moves for the coach, write a coached game back as PGN with the explanations as comments; round-trip test on the M7 match PGNs
+  - Engine command `replay` (ARCHITECTURE §6.2): SAN or UCI per move, SAN matched against the SAN of every legal move (no SAN parser sees the input), UCI/SAN/FEN per ply and the outcome; `position` and `replay` share one start-position validator. SDK: `EngineClient.replay`, `regence_sdk/pgn.py` (`parse_pgn`, `write_pgn`, `replay_game`, `coach_game` with NAGs $6/$2/$4 and the Russian summary as a comment). `tests/test_pgn.py`: 36 tests incl. a round trip of 4 fastchess games from the M7 SPRT (`tests/data/fastchess_games.pgn`, comments per move, ≤ 80-character lines) and their replay to `PlyCount`; Scholar's mate coached at depth 6 flags 3...Nf6 as a blunder. Mutation checks: 4 engine and 8 SDK mutations each fail at least one test. New fuzz seed `fuzz/corpus/uci/replay.txt`
 
 **DoD:** tablebase probing behind `SyzygyPath` with tests; bench unchanged when the option is empty; coaching states tablebase results in Russian; SPRT recorded.
 
