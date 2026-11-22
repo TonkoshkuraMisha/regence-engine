@@ -62,6 +62,22 @@ struct SearchResult {
 // Called after each completed iteration with the current MultiPV lines.
 using InfoCallback = std::function<void(const SearchResult&)>;
 
+// Switches for single search techniques (ARCHITECTURE.md §4, "Feature switches"); all on by default.
+struct SearchFeatures {
+    bool rfp = true;
+    bool nmp = true;
+    bool iir = true;
+    bool se = true;
+    bool lmp = true;
+    bool futility = true;
+    bool see_pruning = true;
+    bool lmr = true;
+    bool correction = true;
+    bool aspiration = true;
+
+    bool operator==(const SearchFeatures&) const = default;
+};
+
 class Searcher {
    public:
     static constexpr int MAX_DEPTH = 64;
@@ -77,6 +93,8 @@ class Searcher {
 
     void set_hash(std::size_t mb) { tt_.resize(mb); }
     void clear();
+    void set_features(const SearchFeatures& f) { features_ = f; }
+    [[nodiscard]] const SearchFeatures& features() const { return features_; }
     // The evaluation parameters changed: forget every cached score (TT, histories, pawn cache).
     void params_changed() {
         clear();
@@ -122,6 +140,7 @@ class Searcher {
 
     chess::Board board_;
     TranspositionTable tt_;
+    SearchFeatures features_;
     PawnCache pawn_cache_;  // pure function of the pawn sets and the parameters: cleared by params_changed()
     Personality personality_;
     chess::Color root_color_ = chess::Color::WHITE;

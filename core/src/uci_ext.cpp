@@ -150,6 +150,58 @@ std::string outcome_json(const Board& b) {
     }
 }
 
+// The switches of SearchFeatures by name (ARCHITECTURE.md §4, "Feature switches").
+constexpr std::pair<std::string_view, bool SearchFeatures::*> FEATURE_SWITCHES[] = {
+    {"rfp", &SearchFeatures::rfp},         {"nmp", &SearchFeatures::nmp},
+    {"iir", &SearchFeatures::iir},         {"se", &SearchFeatures::se},
+    {"lmp", &SearchFeatures::lmp},         {"futility", &SearchFeatures::futility},
+    {"see_pruning", &SearchFeatures::see_pruning}, {"lmr", &SearchFeatures::lmr},
+    {"correction", &SearchFeatures::correction},   {"aspiration", &SearchFeatures::aspiration},
+};
+
+// Applies a SearchFeatures value ("all,-nmp,+se", ...) to `f`; false with `err` on the first bad token (`f` is then
+// unchanged).
+bool parse_search_features(const std::string& value, SearchFeatures& f, std::string& err) {
+    SearchFeatures next = f;
+    std::size_t pos = 0;
+    while (true) {
+        const std::size_t comma = value.find(',', pos);
+        const std::string token = lower(value.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos));
+        if (token == "all" || token == "none") {
+            for (const auto& sw : FEATURE_SWITCHES) next.*(sw.second) = token == "all";
+        } else {
+            const bool on = token.empty() || token[0] != '-';
+            const std::string_view name =
+                !token.empty() && (token[0] == '-' || token[0] == '+') ? std::string_view(token).substr(1) : token;
+            bool found = false;
+            for (const auto& sw : FEATURE_SWITCHES) {
+                if (sw.first != name) continue;
+                next.*(sw.second) = on;
+                found = true;
+            }
+            if (!found) {
+                err = "unknown switch '" + token + "' (all, none, [+|-]rfp|nmp|iir|se|lmp|futility|see_pruning|lmr|" +
+                      "correction|aspiration)";
+                return false;
+            }
+        }
+        if (comma == std::string::npos) break;
+        pos = comma + 1;
+    }
+    f = next;
+    return true;
+}
+
+std::string search_features_text(const SearchFeatures& f) {
+    std::string out;
+    for (const auto& sw : FEATURE_SWITCHES) {
+        if (!(f.*(sw.second))) continue;
+        if (!out.empty()) out += ' ';
+        out += sw.first;
+    }
+    return out.empty() ? "none" : out;
+}
+
 // `go` keywords that take an integer argument.
 bool is_numeric_go_key(const std::string& k) {
     static const char* const keys[] = {"depth", "movetime", "nodes",     "wtime",   "btime",
@@ -494,6 +546,7 @@ void UciEngine::cmd_uci() {
     emit("option name Clear Hash type button");
     emit("option name MultiPV type spin default 1 min 1 max 64");
     emit("option name PersonalityName type string default neutral");
+    emit("option name SearchFeatures type string default all");
     emit("option name W_Material type spin default 100 min 0 max 400");
     emit("option name W_PSQT type spin default 100 min 0 max 400");
     emit("option name W_PawnStructure type spin default 100 min 0 max 400");
@@ -539,6 +592,18 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
 
     if (key == "clear hash") {
         searcher_.clear();
+        return;
+    }
+    if (key == "searchfeatures") {
+        SearchFeatures f = searcher_.features();
+        std::string err;
+        if (!parse_search_features(value, f, err)) {
+            emit_error("setoption", "SearchFeatures: " + err);
+            return;
+        }
+        searcher_.set_features(f);
+        searcher_.clear();  // no TT entry or history learnt with other switches survives
+        emit("info string SearchFeatures: " + search_features_text(f));
         return;
     }
     if (key == "personalityname") {
@@ -1433,6 +1498,9 @@ void UciEngine::cmd_bench(const std::vector<std::string>& t) {
         searcher_.set_personality(Personality{});
         // The signature must not depend on the user's Hash setting: bench always uses the default size.
         if (hash_mb_ != DEFAULT_HASH_MB) searcher_.set_hash(DEFAULT_HASH_MB);
+        // The signature never depends on SearchFeatures: every technique is on during bench.
+        const SearchFeatures saved_features = searcher_.features();
+        searcher_.set_features(SearchFeatures{});
         SearchLimits lim;
         lim.depth = depth;
         std::uint64_t total = 0;
@@ -1451,6 +1519,7 @@ void UciEngine::cmd_bench(const std::vector<std::string>& t) {
         if (hash_mb_ != DEFAULT_HASH_MB) searcher_.set_hash(hash_mb_);
         searcher_.clear();
         searcher_.set_personality(saved);
+        searcher_.set_features(saved_features);
         // A stopped search returns early: its node counts are not the signature, so never report them as one.
         if (stop_requested_.load()) {
             emit_error("bench", "interrupted by stop/quit before completion; no signature reported");
