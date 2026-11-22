@@ -349,6 +349,15 @@ Every known deviation from this spec has been closed; the list records where eac
     (of one side when `side` is given), with the history of the game as `position … moves`. The returned game
     keeps the original comments and appends the Russian summary as one more comment; inaccuracy, mistake and
     blunder add the NAGs `$6`, `$2` and `$4`.
+  - `game_report(coached) → GameReport` (`regence_sdk/report.py`): per side that was coached, the number of
+    moves, the count of every classification, the average centipawn loss (mean `delta_cp`, ACPL), the average
+    expected-score loss ΔW, and the **accuracy**: the mean over the moves of
+    `clamp(103.1668·e^(−0.04354·ΔW) − 3.1669, 0, 100)` (ΔW in percentage points; a best move scores 100, a move
+    losing 30 points about 24). `key_moments`: the three moves with the largest ΔW (ties: earlier first), with
+    their move number (`12.` / `12...`), SAN, classification and summary. `summary_ru`: one Russian sentence per
+    side, e.g. «Белые: точность 87 %, 1 грубая ошибка, 2 неточности.» (mistakes and inaccuracies are named only
+    when present; «без ошибок» otherwise). `report_tags(report)` gives the PGN tags `WhiteAccuracy`/`BlackAccuracy`
+    (one decimal) and `WhiteACPL`/`BlackACPL` (integers) for the sides that were coached.
 
 ## 8. Verification matrix
 
@@ -372,6 +381,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | Evaluation parameters: groups and defaults, linear model of `eval_coeffs` within 8 cp on 50 positions, mirrored coefficients, each group moves `total` by count·Δ, caches cleared on change, bad values rejected | `test_eval_params.py` |
 | Tuner: sigmoid, tapered linear model, analytic gradient vs finite differences, K fit, recovery of known parameters, engine coefficients within 8 cp, defaults file round trip and consistency with the engine | `test_tune.py` |
 | Search feature switches: every pruning prunes at a fixed depth, SE only from depth 8, no null move without pieces, tactics under every switch set, bench independent of the option, state cleared on change | `test_search_features.py` |
+| Game report: accuracy formula, counts, ACPL, key moments and their move numbers, Russian summaries, PGN tags, report of a coached game | `test_report.py` |
 | `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.

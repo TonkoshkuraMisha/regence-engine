@@ -10,6 +10,7 @@ from .engine_client import (
     find_engine_binary,
 )
 from .pgn import CoachedGame, PgnError, PgnGame, PgnMove, coach_game, parse_pgn, replay_game, write_pgn
+from .report import GameReport, KeyMoment, SideReport, game_report, move_accuracy, report_tags
 from .schemas import (
     TERM_NAMES,
     Analysis,
@@ -59,6 +60,8 @@ __all__ = [
     "EvalParamGroup",
     "EvalParameters",
     "EvalTrace",
+    "GameReport",
+    "KeyMoment",
     "MoveClassification",
     "MoveExplanation",
     "PerftResult",
@@ -68,12 +71,16 @@ __all__ = [
     "PgnMove",
     "ReplayPly",
     "ReplayResult",
+    "SideReport",
     "__version__",
     "available_profiles",
     "coach_game",
     "find_engine_binary",
+    "game_report",
     "load_profile",
+    "move_accuracy",
     "parse_pgn",
     "replay_game",
+    "report_tags",
     "write_pgn",
 ]
