@@ -153,8 +153,9 @@ core/src/                 evaluator.cpp search.cpp uci_ext.cpp main.cpp json.cpp
 regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py personalities/*.json
 tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval_trace.py test_search.py
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
-                          test_match_tools.py test_uci_compliance.py test_docs.py
-tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py (downloads in .cache/);
+                          test_match_tools.py test_uci_compliance.py test_docs.py test_campaign.py
+tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py campaign.py
+                          (campaigns/*.json, syzygy_345.json; downloads in .cache/);
                           gui_games.py (GUI-style referee for pondering and clock tests)
 fuzz/                     fuzz_json.cpp fuzz_uci.cpp (libFuzzer entry points), standalone_main.cpp, corpus/{json,uci}
 .clang-tidy               static-analysis checks (pinned clang-tidy 23.1.4)

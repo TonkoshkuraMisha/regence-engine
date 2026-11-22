@@ -353,6 +353,7 @@ Playing strength is measured only by games. Node counts and `bench` say whether 
 | `tools/sprt.py` | statistics written from scratch: Elo, confidence intervals, LLR, gauntlet fit | — |
 | `tools/build.py` | builds any git ref of Regence with `REGENCE_PORTABLE=ON` in its own worktree and checks its `bench` | — |
 | `tools/match.py` | command line: `sprt`, `gauntlet`, `verify` | — |
+| `tools/campaign.py` | unattended list of SPRTs on another machine (§9.6) | campaign file pins commits, benches and binary SHA-256 |
 
 Downloads and builds live in `.cache/` (git-ignored). Every downloaded file is checked against its pinned SHA-256 before use; a mismatch aborts.
 
@@ -403,3 +404,28 @@ Several versions of **Stash** (Morgan Houppin, GPL-3.0; only the compiled binari
 | `v25.0` | 2932 | 18 |
 
 A first 8-game probe scored 7.5/8 against `v12` (1882) and `v14`, so `v12` was replaced by `v25.0` to bracket Regence from above. The list's ± is used as one standard deviation, which is conservative if it is a 95 % margin. Anchors are compiled from their pinned commits with the host `gcc` (`-O3`, SSE3 + POPCNT, the generic configuration of their own build files), one thread.
+
+### 9.6 Campaigns (unattended SPRTs)
+
+Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run python -m tools.campaign run`.
+
+- **Campaign file** `tools/campaigns/<name>.json` (pydantic, `extra="forbid"`): `engines` maps full commit SHAs to
+  their `bench` and, optionally, the SHA-256 of a prebuilt Windows binary; `jobs` lists SPRTs (`id`, `title`, `base`,
+  `dev`, `bounds` gainer|nonreg, `tc`, `dev_options`/`base_options` as `NAME=VALUE`, `max_games`). The placeholder
+  `{syzygy}` in an option stands for the tablebase directory. The latest file (by name) is the default.
+- **Engines**: binaries come from the orphan branch `sprt-engines` (`regence-<sha12>.exe`, built with
+  `REGENCE_PORTABLE=ON`), are checked against the pinned SHA-256 and then against their `bench`; a missing binary is
+  built from source (§9.2).
+- **Chunks**: each job plays chunks of 200 game pairs, each a separate fastchess run without `-sprt`, with opening
+  seed `20261118 + chunk index`. A run that is interrupted keeps the complete pairs of its last chunk; the next run
+  starts a new chunk. Pairs never span chunks (`tools/pgn.py` pairs games by `[FEN]` within one PGN).
+- **Verdict**: after every chunk, `tools/sprt.py` computes the pentanomial LLR over all pairs of the job with the
+  bounds of §9.3. The job ends at H0/H1, or at `max_games` (default 80,000) with the verdict `inconclusive`.
+  Checking only at chunk ends makes the test slightly more conservative than a game-by-game SPRT.
+- **Results**: committed and pushed to the branch `sprt-results` after every chunk: `<campaign>/status.json`, and at
+  the end of a job `<job>.json` plus `<job>.pgn.gz`. A failed push is a warning; everything stays in
+  `.cache/campaigns/<campaign>/`.
+- **Tablebases** for `{syzygy}`: the 290 Syzygy files of 3–5 pieces from Lichess, pinned by size and SHA-256 in
+  `tools/syzygy_345.json`, unless `--syzygy DIR` is given.
+- The runner is tied to fastchess like `tools.match` (kill-on-close job / parent-death signal) and keeps Windows
+  awake (`SetThreadExecutionState`) while it runs.

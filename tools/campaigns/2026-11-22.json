@@ -1,0 +1,63 @@
+{
+  "name": "2026-11-22",
+  "engines_branch": "sprt-engines",
+  "results_branch": "sprt-results",
+  "engines": {
+    "363fd4e10d1c502c301c4adc6d7dc6612b372d96": {
+      "bench": 247731,
+      "win32_sha256": "e29e5dcc9207fb979b9ef027999198b4e3f27508aa10ce5a23643c9c20ccc1fc"
+    },
+    "c755c9f7accf163ec96ee9dc1b744b133dfcc559": {
+      "bench": 247731,
+      "win32_sha256": "f60b7008e7d590546beaedcf80414f3d8fe6265a05dc6128ea4cc65a48a523e1"
+    },
+    "44a997fbc9df1971a42ad3d040b35547b8acd44d": {
+      "bench": 500127,
+      "win32_sha256": "7e0f02ed4ae18facdca82a6c3e6a60f66dacbe167eb4b5434c8a983bca880311"
+    },
+    "b7b7d58e3873c36d8bb05dc60bb9ecd1bbd46b6a": {
+      "bench": 500127,
+      "win32_sha256": "f5cbe4f05d75666256455879d61a0ae6fa5fa354d358d34abb1fb628651e8c96"
+    },
+    "fc6bbfd6c528cb52d4bf31bd4b729472941ebe9b": {
+      "bench": 500127,
+      "win32_sha256": "9a2b557f90abdf01b2ca223864e6375fd13f7a141c3d31aa74116c2c8bf1bc8e"
+    }
+  },
+  "jobs": [
+    {
+      "id": "syzygy-nonreg",
+      "title": "M12 Syzygy: SyzygyPath (3-5 pieces) vs no tablebases, same binary",
+      "base": "fc6bbfd6c528cb52d4bf31bd4b729472941ebe9b",
+      "dev": "fc6bbfd6c528cb52d4bf31bd4b729472941ebe9b",
+      "bounds": "nonreg",
+      "dev_options": [
+        "SyzygyPath={syzygy}"
+      ]
+    },
+    {
+      "id": "smp-nonreg",
+      "title": "M9 Lazy SMP at Threads=1 vs its parent (no slowdown of the single-thread search)",
+      "base": "363fd4e10d1c502c301c4adc6d7dc6612b372d96",
+      "dev": "c755c9f7accf163ec96ee9dc1b744b133dfcc559",
+      "bounds": "nonreg"
+    },
+    {
+      "id": "smp-4v1",
+      "title": "M9 Lazy SMP scaling: Threads=4 vs Threads=1, same binary",
+      "base": "c755c9f7accf163ec96ee9dc1b744b133dfcc559",
+      "dev": "c755c9f7accf163ec96ee9dc1b744b133dfcc559",
+      "bounds": "gainer",
+      "dev_options": [
+        "Threads=4"
+      ]
+    },
+    {
+      "id": "time-se-nonreg",
+      "title": "M9 merge: time management + singular extensions vs singular extensions alone",
+      "base": "44a997fbc9df1971a42ad3d040b35547b8acd44d",
+      "dev": "b7b7d58e3873c36d8bb05dc60bb9ecd1bbd46b6a",
+      "bounds": "nonreg"
+    }
+  ]
+}
