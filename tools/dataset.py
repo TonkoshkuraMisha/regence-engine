@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import glob
+import gzip
 import json
 import random
 import sys
@@ -36,6 +37,13 @@ class DatasetStats(BaseModel):
     positions: int  # written
     duplicates: int
     labels: dict[str, int]
+
+
+def read_pgn_text(path: Path) -> str:
+    """A PGN file, plain or gzip-compressed (`.gz`, as campaign results are published)."""
+    if path.suffix == ".gz":
+        return gzip.decompress(path.read_bytes()).decode("utf-8")
+    return path.read_text(encoding="utf-8")
 
 
 def game_label(result: str) -> float | None:
@@ -79,7 +87,7 @@ async def build_dataset(
     counts = {"games": 0, "unfinished": 0, "illegal": 0, "candidates": 0, "duplicates": 0}
     labels = {f"{v:.1f}": 0 for v in LABELS.values()}
     for path in files:
-        text = await asyncio.to_thread(path.read_text, encoding="utf-8")
+        text = await asyncio.to_thread(read_pgn_text, path)
         for index, game in enumerate(parse_pgn(text)):
             counts["games"] += 1
             label = game_label(game.result)

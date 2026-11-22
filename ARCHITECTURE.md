@@ -510,7 +510,8 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
 `uv run python -m tools.dataset build [--pgn GLOB ...] [--out FILE] [--per-game N] [--skip-plies K] [--seed S]`
 turns finished games into labelled positions for a Texel-style tuner.
 
-- **Sources**: PGN files (default: every `games.pgn` of `.cache/matches/` and `.cache/campaigns/`), read with
+- **Sources**: PGN files, plain or `.gz` (default: every `games.pgn` of `.cache/matches/` and `.cache/campaigns/`;
+  the `<job>.pgn.gz` files of the results branch can be passed with `--pgn`), read with
   `regence_sdk.pgn` and replayed with `replay quiet` (§6.2). Games without a result (`*`) and games with a move the
   engine rejects are counted and skipped.
 - **Candidates**: the positions after ply `K + 1` onwards (default `K` = 8; SPRT games already start from book
