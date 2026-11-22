@@ -628,6 +628,12 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     const int multipv = std::clamp(limits.multipv, 1, static_cast<int>(root_moves_.size()));
     const int max_depth = limits.depth > 0 ? std::min(limits.depth, MAX_DEPTH) : MAX_DEPTH;
 
+    // Clock management state (ARCHITECTURE.md §4, Time): how many iterations in a row kept the best move,
+    // and the previous iteration's score.
+    Move prev_best(Move::NO_MOVE);
+    int stability = 0;
+    int prev_score = 0;
+
     for (int depth = 1; depth <= max_depth; ++depth) {
         std::vector<RootLine> lines;
         std::vector<Move> excluded;
@@ -704,7 +710,23 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
         if (on_info) on_info(result);
 
         if (limits.infinite || pondering_.load(std::memory_order_acquire)) continue;
-        if (soft_ms_ > 0 && elapsed_ms() >= soft_ms_ * 6 / 10) break;
+        if (soft_ms_ > 0) {
+            // A forced move needs no thought.
+            if (root_moves_.size() == 1) break;
+            const Move best_now = result.lines.front().move;
+            const int score_now = result.lines.front().score;
+            stability = best_now == prev_best ? std::min(stability + 1, TM_MAX_STABILITY) : 0;
+            // Scale (in percent): 150 for a new best move down to 85 after 5 stable iterations,
+            // times 100 + drop·2/3 for a score that fell since the last iteration (clamped to [90, 160]).
+            std::int64_t scale = 150 - 13 * stability;
+            if (depth > 1 && !is_mate_score(score_now) && !is_mate_score(prev_score)) {
+                const int drop = std::clamp(100 + (prev_score - score_now) * 2 / 3, 90, 160);
+                scale = scale * drop / 100;
+            }
+            prev_best = best_now;
+            prev_score = score_now;
+            if (elapsed_ms() * 100 >= soft_ms_ * 6 / 10 * scale) break;
+        }
         if (node_limit_ > 0 && nodes_ >= node_limit_) break;
         // A forced mate found with a full-width search cannot improve further.
         if (limits.depth == 0 && is_mate_score(result.lines.front().score) && depth >= 2 * mate_in_moves(std::abs(result.lines.front().score)) + 2)
