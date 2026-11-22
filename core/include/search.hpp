@@ -69,6 +69,8 @@ class Searcher {
     static constexpr int ASPIRATION_MIN_DEPTH = 5;
     static constexpr int ASPIRATION_MAX_FAILS = 3;
     static constexpr int TM_MAX_STABILITY = 5;
+    static constexpr int SE_MIN_DEPTH = 8;        // singular extensions (ARCHITECTURE.md §4)
+    static constexpr int SE_MAX_DOUBLE = 6;       // double extensions allowed along one line
 
     Searcher();
 
@@ -164,6 +166,10 @@ class Searcher {
     int stack_move_[MAX_PLY + 4]{};
     // Static eval of the negamax node at each ply; -INF_SCORE when in check (or at the root).
     int eval_stack_[MAX_PLY + 4]{};
+    // Move excluded from the node at each ply during a singular-extension verification search.
+    chess::Move excluded_[MAX_PLY + 4]{};
+    // Double extensions made on the line from the root to each ply.
+    int double_ext_[MAX_PLY + 4]{};
     chess::Move pv_[MAX_PLY + 4][MAX_PLY + 4]{};
     int pv_len_[MAX_PLY + 4]{};
     int lmr_[MAX_DEPTH + 1][64]{};
