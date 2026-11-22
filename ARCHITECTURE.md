@@ -368,6 +368,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | Elo/score conversion, pentanomial statistics, LLR and bounds, gauntlet fit, PGN pairing, bench guard | `test_match_tools.py` |
 | `replay` (SAN/UCI, annotations, castling incl. Chess960, promotion, en passant, outcomes, errors leave the position unchanged), PGN parse/write round trip on fastchess games, comments/NAGs/variations, coached export | `test_pgn.py` |
 | Tuning dataset: labels, FEN key, line format, seeded sampling, quiet plies only, skipped plies, unfinished and illegal games | `test_dataset.py` |
+| Evaluation parameters: groups and defaults, linear model of `eval_coeffs` within 8 cp on 50 positions, mirrored coefficients, each group moves `total` by count·Δ, caches cleared on change, bad values rejected | `test_eval_params.py` |
 | `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.
@@ -485,3 +486,39 @@ turns finished games into labelled positions for a Texel-style tuner.
 - **Format**: one position per line, `<FEN> | <label>`, in the order of files, games and plies; next to it
   `<out stem>.json` with the counts (`files`, `games`, `unfinished`, `illegal`, `candidates`, `positions`,
   `duplicates`, `labels` {"1.0","0.5","0.0"}).
+
+### 10.2 Evaluation parameters (`eval_params`, `eval_coeffs`)
+
+Every constant the tuner may change is one `Score` {mg, eg} in a flat vector `EvalParams::v`
+(`core/include/eval_params.hpp`), read by the evaluator through one process-wide active copy. The defaults are the
+hand-set values, so `bench` and every `EvalTrace` stay identical. Groups, in index order:
+
+| Group | Size | Coefficient (count for White minus count for Black) |
+|---|---|---|
+| `material` | 5 | pieces of each type, pawn … queen |
+| `psqt_pawn` … `psqt_king` | 6 × 64 | the piece on that table square (index `sq ^ 56` for White, `sq` for Black, a8 = 0) |
+| `bishop_pair` | 1 | 1 per side with two or more bishops |
+| `doubled`, `isolated`, `backward` | 1 each | doubled pawns beyond the first per file; isolated; backward pawns |
+| `connected`, `passed` | 8 each | connected / passed pawns by relative rank |
+| `mobility` | 4 | Σ (mobility − baseline) of the knights, bishops, rooks, queens (baselines 4, 6, 7, 13 stay fixed) |
+| `king_shield`, `king_missing_shield`, `king_semiopen_file`, `king_open_file` | 1 each | per file next to and on the king's file |
+| `threat_by_pawn`, `threat_minor_on_major`, `threat_rook_on_queen`, `hanging_piece`, `hanging_pawn` | 1 each | as in §3 (credited to the attacking side) |
+| `space` | 1 | the space count |
+| `knight_outpost`, `bishop_outpost`, `rook_open_file`, `rook_semiopen_file`, `rook_seventh` | 1 each | as in §3 |
+| `tempo` | 1 | +1 White to move, −1 Black to move |
+
+Not tunable (they enter the evaluation non-linearly or index other tables): king-danger units and their
+quadratic scaling, mobility baselines, phase increments, SEE values.
+
+- `eval_params` → `eval_params {"groups":[{"name":n,"offset":o,"size":s},...],"mg":[...],"eg":[...]}`, the active
+  values.
+- `eval_params set <index> <mg> <eg>` changes one entry (integers, |value| ≤ 10,000) and `eval_params reset`
+  restores the defaults; both answer like `eval_params` and clear the transposition table, the histories and the
+  pawn cache, so no search reuses scores of other parameters. A bad index or value is an `error` and changes
+  nothing. Tuning and test command: a fresh engine always starts from the defaults (and `bench` from them).
+- `eval_coeffs` → `eval_coeffs {"phase":p,"total":t,"fixed":{"mg":m,"eg":e},"coeffs":[[index,count],...]}` for the
+  current position: `total` is the neutral White-POV evaluation (`eval_json`'s `total`), `coeffs` the non-zero
+  counts in index order, `fixed` the non-tunable king-danger part (White minus Black, untapered). With the active
+  values θ: `mg = Σ count·θ.mg + fixed.mg`, `eg = Σ count·θ.eg + fixed.eg`, and
+  `(mg·p + eg·(24 − p)) / 24` equals `total` up to the per-term truncation of `taper` (|error| < 8, one term
+  per domain). Mirroring a position negates every count and `fixed`.

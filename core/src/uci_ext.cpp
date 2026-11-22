@@ -455,6 +455,10 @@ bool UciEngine::handle(const std::string& line) {
         cmd_see(t);
     } else if (cmd == "replay") {
         cmd_replay(t);
+    } else if (cmd == "eval_params") {
+        cmd_eval_params(t);
+    } else if (cmd == "eval_coeffs") {
+        cmd_eval_coeffs();
     } else if (cmd == "bench") {
         cmd_bench(t);
     } else if (cmd == "allocs") {
@@ -1302,6 +1306,81 @@ void UciEngine::cmd_see(const std::vector<std::string>& t) {
         return;
     }
     emit("see {\"move\":" + json_string(t[1]) + ",\"value\":" + std::to_string(Searcher::see(board_, m)) + "}");
+}
+
+namespace {
+
+std::string eval_params_json(const EvalParams& p) {
+    std::string s = "eval_params {\"groups\":[";
+    for (std::size_t g = 0; g < PARAM_GROUPS.size(); ++g) {
+        if (g > 0) s += ',';
+        s += "{\"name\":" + json_string(std::string(PARAM_GROUPS[g].name)) +
+             ",\"offset\":" + std::to_string(PARAM_GROUPS[g].offset) +
+             ",\"size\":" + std::to_string(PARAM_GROUPS[g].size) + "}";
+    }
+    std::string mg, eg;
+    for (std::size_t i = 0; i < p.v.size(); ++i) {
+        if (i > 0) {
+            mg += ',';
+            eg += ',';
+        }
+        mg += std::to_string(p.v[i].mg);
+        eg += std::to_string(p.v[i].eg);
+    }
+    return s + "],\"mg\":[" + mg + "],\"eg\":[" + eg + "]}";
+}
+
+}  // namespace
+
+void UciEngine::cmd_eval_params(const std::vector<std::string>& t) {
+    // eval_params | eval_params set <index> <mg> <eg> | eval_params reset (ARCHITECTURE.md §10.2)
+    static constexpr const char* usage = "usage: eval_params [set <index> <mg> <eg> | reset]";
+    if (t.size() == 1) {
+        emit(eval_params_json(Evaluator::params()));
+        return;
+    }
+    const std::string sub = lower(t[1]);
+    if (sub == "reset" && t.size() == 2) {
+        Evaluator::set_params(Evaluator::default_params());
+    } else if (sub == "set" && t.size() == 5) {
+        long long index = 0, mg = 0, eg = 0;
+        if (!parse_int(t[2], index) || !parse_int(t[3], mg) || !parse_int(t[4], eg)) {
+            emit_error("eval_params", usage);
+            return;
+        }
+        if (index < 0 || index >= P_COUNT) {
+            emit_error("eval_params", "index out of range 0.." + std::to_string(P_COUNT - 1) + ": " + t[2]);
+            return;
+        }
+        if (mg < -PARAM_LIMIT || mg > PARAM_LIMIT || eg < -PARAM_LIMIT || eg > PARAM_LIMIT) {
+            emit_error("eval_params", "values must be within +-" + std::to_string(PARAM_LIMIT));
+            return;
+        }
+        EvalParams next = Evaluator::params();
+        next.v[static_cast<std::size_t>(index)] = {static_cast<int>(mg), static_cast<int>(eg)};
+        Evaluator::set_params(next);
+    } else {
+        emit_error("eval_params", usage);
+        return;
+    }
+    searcher_.params_changed();  // no cached score of the old parameters may survive
+    emit(eval_params_json(Evaluator::params()));
+}
+
+void UciEngine::cmd_eval_coeffs() {
+    EvalCoeffs co;
+    const int total = Evaluator::coefficients(board_, co);
+    std::string s = "eval_coeffs {\"phase\":" + std::to_string(Evaluator::phase(board_)) +
+                    ",\"total\":" + std::to_string(total) + ",\"fixed\":{\"mg\":" + std::to_string(co.fixed.mg) +
+                    ",\"eg\":" + std::to_string(co.fixed.eg) + "},\"coeffs\":[";
+    bool first = true;
+    for (std::size_t i = 0; i < co.count.size(); ++i) {
+        if (co.count[i] == 0) continue;
+        if (!first) s += ',';
+        first = false;
+        s += "[" + std::to_string(i) + "," + std::to_string(co.count[i]) + "]";
+    }
+    emit(s + "]}");
 }
 
 void UciEngine::cmd_bench(const std::vector<std::string>& t) {

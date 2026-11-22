@@ -436,3 +436,16 @@ async def test_impossible_positions_are_rejected(raw: RawEngine, fen: str) -> No
 async def test_side_to_move_in_check_is_a_legal_position(raw: RawEngine) -> None:
     await raw.send("position fen 4k3/8/8/8/8/8/8/4R1K1 b - - 0 1")
     assert not any(ln.startswith("error ") for ln in await raw.sync())
+
+
+@pytest.mark.parametrize(
+    "args", ["set", "set 0", "set 0 1", "set x 1 1", "set 0 1 y", "set 0 1 2 3", "bogus", "reset now"]
+)
+async def test_malformed_eval_params_commands_are_errors(raw: RawEngine, args: str) -> None:
+    await raw.send("eval_params")
+    before, _ = await raw.expect("eval_params ")
+    await raw.send(f"eval_params {args}")
+    assert any(ln.startswith('error {"command":"eval_params"') for ln in await raw.sync())
+    await raw.send("eval_params")
+    after, _ = await raw.expect("eval_params ")
+    assert after == before

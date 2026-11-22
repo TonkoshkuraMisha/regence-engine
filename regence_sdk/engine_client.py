@@ -25,6 +25,8 @@ from .schemas import (
     BestMove,
     BotProfile,
     EngineExplain,
+    EvalCoeffs,
+    EvalParameters,
     EvalTrace,
     InfoLine,
     PerftResult,
@@ -491,6 +493,30 @@ class EngineClient:
         async with self._lock:
             data = await self._json_command("set_personality json " + text, "personality", self.startup_timeout)
         return PersonalityEcho.model_validate(data)
+
+    async def eval_params(self) -> EvalParameters:
+        """The active tunable evaluation parameters (ARCHITECTURE.md §10.2)."""
+        async with self._lock:
+            data = await self._json_command("eval_params", "eval_params")
+        return EvalParameters.model_validate(data)
+
+    async def set_eval_param(self, index: int, mg: int, eg: int) -> EvalParameters:
+        """Changes one parameter; the engine forgets every cached score. A tuning and test command."""
+        async with self._lock:
+            data = await self._json_command(f"eval_params set {index} {mg} {eg}", "eval_params")
+        return EvalParameters.model_validate(data)
+
+    async def reset_eval_params(self) -> EvalParameters:
+        async with self._lock:
+            data = await self._json_command("eval_params reset", "eval_params")
+        return EvalParameters.model_validate(data)
+
+    async def eval_coeffs(self, fen: str | None = None, moves: Iterable[str] | None = None) -> EvalCoeffs:
+        """Coefficients of every parameter in the neutral evaluation of the position."""
+        async with self._lock:
+            await self._position_locked(fen, moves)
+            data = await self._json_command("eval_coeffs", "eval_coeffs")
+        return EvalCoeffs.model_validate(data)
 
     async def replay(self, moves: Iterable[str], fen: str | None = None, *, quiet: bool = False) -> ReplayResult:
         """Positions of a game from ``fen`` (the start position when None); moves in SAN or UCI.

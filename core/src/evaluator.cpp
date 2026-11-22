@@ -164,6 +164,46 @@ constexpr Score ROOK_SEVENTH{15, 25};
 
 constexpr Score TEMPO{18, 10};
 
+// Connected pawns: {5 + 2 * rr, 3 + 2 * rr} by relative rank rr.
+constexpr Score connected_default(int rr) { return {5 + 2 * rr, 3 + 2 * rr}; }
+
+constexpr EvalParams make_default_params() {
+    EvalParams p;
+    for (int pt = 0; pt < 5; ++pt) p.v[P_MATERIAL + pt] = {MG_VALUE[pt], EG_VALUE[pt]};
+    for (int pt = 0; pt < 6; ++pt)
+        for (int i = 0; i < 64; ++i) p.v[P_PSQT + pt * 64 + i] = {MG_PSQT[pt][i], EG_PSQT[pt][i]};
+    p.v[P_BISHOP_PAIR] = BISHOP_PAIR;
+    p.v[P_DOUBLED] = DOUBLED;
+    p.v[P_ISOLATED] = ISOLATED;
+    p.v[P_BACKWARD] = BACKWARD;
+    for (int r = 0; r < 8; ++r) {
+        p.v[P_CONNECTED + r] = connected_default(r);
+        p.v[P_PASSED + r] = {PASSED_MG[r], PASSED_EG[r]};
+    }
+    for (int pt = KNIGHT; pt <= QUEEN; ++pt) p.v[P_MOBILITY + pt - KNIGHT] = {MOB_MG[pt], MOB_EG[pt]};
+    p.v[P_KING_SHIELD] = {SHIELD_PAWN_MG, 0};
+    p.v[P_KING_MISSING_SHIELD] = {-MISSING_SHIELD_MG, 0};
+    p.v[P_KING_SEMIOPEN_FILE] = {-SEMIOPEN_NEAR_KING_MG, 0};
+    p.v[P_KING_OPEN_FILE] = {-OPEN_NEAR_KING_MG, 0};
+    p.v[P_THREAT_BY_PAWN] = THREAT_BY_PAWN;
+    p.v[P_THREAT_MINOR_ON_MAJOR] = THREAT_BY_MINOR_ON_MAJOR;
+    p.v[P_THREAT_ROOK_ON_QUEEN] = THREAT_BY_ROOK_ON_QUEEN;
+    p.v[P_HANGING_PIECE] = HANGING_PIECE;
+    p.v[P_HANGING_PAWN] = HANGING_PAWN;
+    p.v[P_SPACE] = {SPACE_MG, 0};
+    p.v[P_KNIGHT_OUTPOST] = KNIGHT_OUTPOST;
+    p.v[P_BISHOP_OUTPOST] = BISHOP_OUTPOST;
+    p.v[P_ROOK_OPEN_FILE] = ROOK_OPEN_FILE;
+    p.v[P_ROOK_SEMIOPEN_FILE] = ROOK_SEMIOPEN_FILE;
+    p.v[P_ROOK_SEVENTH] = ROOK_SEVENTH;
+    p.v[P_TEMPO] = TEMPO;
+    return p;
+}
+
+constexpr EvalParams DEFAULT_PARAMS = make_default_params();
+// The active parameters. Changed only while no search runs (`eval_params` is handled when the engine is idle).
+EvalParams g_params = DEFAULT_PARAMS;
+
 constexpr U64 FILE_A_BB = 0x0101010101010101ULL;
 constexpr U64 FILE_H_BB = FILE_A_BB << 7;
 constexpr U64 file_bb(int f) { return FILE_A_BB << f; }
@@ -251,20 +291,38 @@ EvalTrace Evaluator::trace(const Board& board) {
     return t;
 }
 
+const EvalParams& Evaluator::params() { return g_params; }
+const EvalParams& Evaluator::default_params() { return DEFAULT_PARAMS; }
+void Evaluator::set_params(const EvalParams& p) { g_params = p; }
+
+int Evaluator::coefficients(const Board& board, EvalCoeffs& out) {
+    out = EvalCoeffs{};
+    static const Personality neutral{};
+    EvalTrace t;
+    evaluate_impl(board, neutral, board.sideToMove(), &t, nullptr, &out);
+    return t.total;
+}
+
 int Evaluator::evaluate(const Board& board, const Personality& pers, Color engine, EvalTrace* out) {
-    return evaluate_impl(board, pers, engine, out, nullptr);
+    return evaluate_impl(board, pers, engine, out, nullptr, nullptr);
 }
 
 int Evaluator::evaluate(const Board& board, const Personality& pers, Color engine, PawnCache& pawns) {
-    return evaluate_impl(board, pers, engine, nullptr, &pawns);
+    return evaluate_impl(board, pers, engine, nullptr, &pawns, nullptr);
 }
 
 int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color engine, EvalTrace* out,
-                             PawnCache* pawns) {
+                             PawnCache* pawns, EvalCoeffs* co) {
     EvalTrace local;
     EvalTrace& tr = out ? *out : local;
     auto& T = tr.terms;
     auto& F = tr.features;
+    const auto& V = g_params.v;
+    // Adds parameter `idx` n times to term `t` of colour `c`, and records the coefficient when asked.
+    const auto add = [&](int t, int c, int idx, int n) {
+        T[t][c] += V[static_cast<std::size_t>(idx)] * n;
+        if (co != nullptr) co->count[static_cast<std::size_t>(idx)] += c == 0 ? n : -n;
+    };
 
     U64 bb[2][6];
     U64 occ_c[2];
@@ -297,13 +355,13 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
             while (b) {
                 const int sq = pop_lsb(b);
                 const int idx = c == 0 ? (sq ^ 56) : sq;
-                T[T_MATERIAL][c] += Score{MG_VALUE[pt], EG_VALUE[pt]};
-                T[T_PSQT][c] += Score{MG_PSQT[pt][idx], EG_PSQT[pt][idx]};
+                if (pt < KING) add(T_MATERIAL, c, P_MATERIAL + pt, 1);
+                add(T_PSQT, c, P_PSQT + pt * 64 + idx, 1);
                 phase += PHASE_INC[pt];
             }
         }
         if (popcnt(bb[c][BISHOP]) >= 2) {
-            T[T_MATERIAL][c] += BISHOP_PAIR;
+            add(T_MATERIAL, c, P_BISHOP_PAIR, 1);
             F[F_BISHOP_PAIR][c] = 1;
         }
     }
@@ -325,7 +383,7 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
         for (int f = 0; f < 8; ++f) {
             const int n = popcnt(P & file_bb(f));
             if (n > 1) {
-                T[T_PAWNS][c] += DOUBLED * (n - 1);
+                add(T_PAWNS, c, P_DOUBLED, n - 1);
                 F[F_DOUBLED][c] += n - 1;
             }
         }
@@ -341,22 +399,22 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
             const bool phalanx = (P & MASKS.adj[f] & rank_bb(r)) != 0;
 
             if (isolated) {
-                T[T_PAWNS][c] += ISOLATED;
+                add(T_PAWNS, c, P_ISOLATED, 1);
                 F[F_ISOLATED][c]++;
             } else {
                 const U64 support_behind = P & MASKS.adj[f] & ~MASKS.forward_ranks[c][r];
                 const bool stop_attacked = stop >= 0 && stop < 64 && (pawn_att[them] & bit(stop));
                 if (!support_behind && stop_attacked && !passed) {
-                    T[T_PAWNS][c] += BACKWARD;
+                    add(T_PAWNS, c, P_BACKWARD, 1);
                     F[F_BACKWARD][c]++;
                 }
             }
             if (supported || phalanx) {
-                T[T_PAWNS][c] += Score{5 + 2 * rr, 3 + 2 * rr};
+                add(T_PAWNS, c, P_CONNECTED + rr, 1);
                 F[F_CONNECTED][c]++;
             }
             if (passed) {
-                T[T_PAWNS][c] += Score{PASSED_MG[rr], PASSED_EG[rr]};
+                add(T_PAWNS, c, P_PASSED + rr, 1);
                 F[F_PASSED][c]++;
             }
         }
@@ -383,7 +441,7 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
 
                 const int mob = popcnt(att & area);
                 F[F_MOBILITY][c] += mob;
-                T[T_MOBILITY][c] += Score{(mob - MOB_BASE[pt]) * MOB_MG[pt], (mob - MOB_BASE[pt]) * MOB_EG[pt]};
+                add(T_MOBILITY, c, P_MOBILITY + pt - KNIGHT, mob - MOB_BASE[pt]);
 
                 const U64 z = att & king_zone[them];
                 if (z) {
@@ -397,19 +455,19 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
                     const bool outpost = rr >= 3 && rr <= 5 && (pawn_att[c] & bit(sq)) &&
                                          (E & MASKS.adj_front[c][sq]) == 0;
                     if (outpost) {
-                        T[T_SPACE][c] += pt == KNIGHT ? KNIGHT_OUTPOST : BISHOP_OUTPOST;
+                        add(T_SPACE, c, pt == KNIGHT ? P_KNIGHT_OUTPOST : P_BISHOP_OUTPOST, 1);
                         F[F_OUTPOSTS][c]++;
                     }
                 } else if (pt == ROOK) {
                     if (((P | E) & file_bb(f)) == 0) {
-                        T[T_SPACE][c] += ROOK_OPEN_FILE;
+                        add(T_SPACE, c, P_ROOK_OPEN_FILE, 1);
                         F[F_ROOK_OPEN_FILES][c]++;
                     } else if ((P & file_bb(f)) == 0) {
-                        T[T_SPACE][c] += ROOK_SEMIOPEN_FILE;
+                        add(T_SPACE, c, P_ROOK_SEMIOPEN_FILE, 1);
                         F[F_ROOK_SEMIOPEN_FILES][c]++;
                     }
                     if (rr == 6) {
-                        T[T_SPACE][c] += ROOK_SEVENTH;
+                        add(T_SPACE, c, P_ROOK_SEVENTH, 1);
                         F[F_ROOK_SEVENTH][c]++;
                     }
                 }
@@ -429,19 +487,18 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
             const int r = c == 0 ? kr + d : kr - d;
             if (r >= 0 && r < 8) front |= rank_bb(r);
         }
-        Score ks{};
         for (int f = std::max(0, kf - 1); f <= std::min(7, kf + 1); ++f) {
             const U64 own = P & file_bb(f);
             if (own & front) {
-                ks.mg += SHIELD_PAWN_MG;
+                add(T_KING_SAFETY, c, P_KING_SHIELD, 1);
                 F[F_KING_SHIELD][c]++;
             } else {
-                ks.mg -= MISSING_SHIELD_MG;
+                add(T_KING_SAFETY, c, P_KING_MISSING_SHIELD, 1);
             }
             if (!own) {
-                ks.mg -= SEMIOPEN_NEAR_KING_MG;
+                add(T_KING_SAFETY, c, P_KING_SEMIOPEN_FILE, 1);
                 if (!(E & file_bb(f))) {
-                    ks.mg -= OPEN_NEAR_KING_MG;
+                    add(T_KING_SAFETY, c, P_KING_OPEN_FILE, 1);
                     F[F_KING_OPEN_FILES][c]++;
                 }
             }
@@ -453,8 +510,9 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
         else
             danger = units * 2;
         if (!bb[them][QUEEN]) danger /= 2;
-        ks -= Score{danger, danger / 4};
-        T[T_KING_SAFETY][c] += ks;
+        const Score danger_score{danger, danger / 4};
+        T[T_KING_SAFETY][c] -= danger_score;
+        if (co != nullptr) co->fixed -= c == 0 ? danger_score : -danger_score;
         F[F_KING_ATTACKERS][c] = attackers_on[c];
         F[F_KING_ATTACK_UNITS][c] = units;
     }
@@ -469,24 +527,24 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
                 const U64 s = bit(pop_lsb(b));
                 bool threatened = false;
                 if (pawn_att[c] & s) {
-                    T[T_THREATS][c] += THREAT_BY_PAWN;
+                    add(T_THREATS, c, P_THREAT_BY_PAWN, 1);
                     threatened = true;
                 } else if (pt >= ROOK && (minors & s)) {
-                    T[T_THREATS][c] += THREAT_BY_MINOR_ON_MAJOR;
+                    add(T_THREATS, c, P_THREAT_MINOR_ON_MAJOR, 1);
                     threatened = true;
                 } else if (pt == QUEEN && (attacked_by[c][ROOK] & s)) {
-                    T[T_THREATS][c] += THREAT_BY_ROOK_ON_QUEEN;
+                    add(T_THREATS, c, P_THREAT_ROOK_ON_QUEEN, 1);
                     threatened = true;
                 }
                 if (threatened) F[F_THREATENED][them]++;
                 if ((attacked[c] & s) && !(attacked[them] & s)) {
-                    T[T_THREATS][c] += HANGING_PIECE;
+                    add(T_THREATS, c, P_HANGING_PIECE, 1);
                     F[F_HANGING][them]++;
                 }
             }
         }
         const U64 hanging_pawns = bb[them][PAWN] & attacked[c] & ~attacked[them];
-        T[T_THREATS][c] += HANGING_PAWN * popcnt(hanging_pawns);
+        add(T_THREATS, c, P_HANGING_PAWN, popcnt(hanging_pawns));
     }
 
     // ---------------- Space ----------------
@@ -499,12 +557,12 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
         const U64 behind = c == 0 ? ((P >> 8) | (P >> 16) | (P >> 24)) : ((P << 8) | (P << 16) | (P << 24));
         const int count = popcnt(safe) + popcnt(safe & behind);
         F[F_SPACE][c] = count;
-        T[T_SPACE][c] += Score{count * SPACE_MG, 0};
+        add(T_SPACE, c, P_SPACE, count);
     }
 
     // ---------------- Tempo ----------------
     const int stm = board.sideToMove() == Color::WHITE ? 0 : 1;
-    T[T_TEMPO][stm] += TEMPO;
+    add(T_TEMPO, stm, P_TEMPO, 1);
 
     // ---------------- Personality weighting & taper ----------------
     const int eng = engine == Color::BLACK ? 1 : 0;

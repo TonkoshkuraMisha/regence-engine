@@ -76,6 +76,11 @@ class Searcher {
 
     void set_hash(std::size_t mb) { tt_.resize(mb); }
     void clear();
+    // The evaluation parameters changed: forget every cached score (TT, histories, pawn cache).
+    void params_changed() {
+        clear();
+        pawn_cache_.clear();
+    }
     void set_personality(const Personality& p) {
         personality_ = p;
         tt_dirty_ = true;  // cached scores depend on the evaluation weights
@@ -116,7 +121,7 @@ class Searcher {
 
     chess::Board board_;
     TranspositionTable tt_;
-    PawnCache pawn_cache_;  // pure function of the pawn sets: never needs clearing
+    PawnCache pawn_cache_;  // pure function of the pawn sets and the parameters: cleared by params_changed()
     Personality personality_;
     chess::Color root_color_ = chess::Color::WHITE;
     chess::Color tt_color_ = chess::Color::WHITE;
