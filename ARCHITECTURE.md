@@ -369,6 +369,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | `replay` (SAN/UCI, annotations, castling incl. Chess960, promotion, en passant, outcomes, errors leave the position unchanged), PGN parse/write round trip on fastchess games, comments/NAGs/variations, coached export | `test_pgn.py` |
 | Tuning dataset: labels, FEN key, line format, seeded sampling, quiet plies only, skipped plies, unfinished and illegal games | `test_dataset.py` |
 | Evaluation parameters: groups and defaults, linear model of `eval_coeffs` within 8 cp on 50 positions, mirrored coefficients, each group moves `total` by count·Δ, caches cleared on change, bad values rejected | `test_eval_params.py` |
+| Tuner: sigmoid, tapered linear model, analytic gradient vs finite differences, K fit, recovery of known parameters, engine coefficients within 8 cp, defaults file round trip and consistency with the engine | `test_tune.py` |
 | `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.
@@ -522,3 +523,32 @@ quadratic scaling, mobility baselines, phase increments, SEE values.
   values θ: `mg = Σ count·θ.mg + fixed.mg`, `eg = Σ count·θ.eg + fixed.eg`, and
   `(mg·p + eg·(24 − p)) / 24` equals `total` up to the per-term truncation of `taper` (|error| < 8, one term
   per domain). Mirroring a position negates every count and `fixed`.
+
+### 10.3 Tuner (`tools/tune.py`)
+
+Texel's method, written from scratch: minimise the mean squared error between the game result *R* (for White) and
+the expected score of the evaluation, σ(e) = 1 / (1 + 10^(−K·e/400)), over the quiet positions of §10.1.
+
+- `uv run python -m tools.tune coeffs [--dataset FILE] [--out FILE]` asks the engine for `eval_coeffs` (§10.2)
+  of every dataset position and stores them in a NumPy `.npz` (sparse rows: `indptr`, `index`, `count`; per
+  position `phase`, `fixed_mg`, `fixed_eg`, `total`, `result`, and `holdout` = CRC-32 of the FEN mod 10 == 0,
+  i.e. about 10 % kept out of the fit). Default: `.cache/dataset/coeffs.npz`.
+- `uv run python -m tools.tune fit [--coeffs FILE] [--epochs N] [--lr X] [--out FILE]`:
+  1. *e*(θ) = (MG·p + EG·(24 − p)) / 24 with MG = Σ count·θ.mg + fixed.mg (EG likewise): the linear model of
+     §10.2, without the per-term truncation.
+  2. *K* is fitted first on the training positions with the starting parameters (golden-section search on
+     [0.1, 3] for the minimum of the error) and then kept fixed, so the scale of the evaluation stays put.
+  3. Full-batch Adam (β₁ = 0.9, β₂ = 0.999, default 2,000 epochs, learning rate 1 cp) on all mg and eg values at
+     once; the gradient is exact (analytic). The king's material is not a parameter.
+  4. The result is rounded to integers. The output JSON holds `mg`, `eg`, `K`, the training and hold-out
+     errors before and after (after rounding), and the number of positions. Default: `.cache/dataset/tuned.json`.
+- A tuned set is applied by writing it as the defaults (§10.4) and is accepted only with an SPRT (§9.3).
+
+### 10.4 Defaults file (`core/src/eval_params_default.inc`)
+
+The default values of all 429 parameters live in one generated file, `core/src/eval_params_default.inc`: the
+initialiser of `EvalParams::v`, one `{mg, eg}` per entry, a comment with the group name before each group, and the
+PSQT groups as 8 entries per line from a8 to h1. `uv run python -m tools.tune apply [--params FILE]` writes it from
+a tuner result (or any JSON with `mg` and `eg`); `tools.tune apply --from-engine` writes the values of the built
+engine. The file is the only source of these numbers: the evaluator has no other copy, and a test checks that
+the built engine reports exactly the values in the file and that the file is in its canonical form.
