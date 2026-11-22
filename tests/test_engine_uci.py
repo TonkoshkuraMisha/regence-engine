@@ -282,6 +282,17 @@ async def test_go_clock_uses_fraction_of_remaining_time(engine: EngineClient) ->
     assert elapsed_ms < 1200, f"used {elapsed_ms:.0f} ms of a 3 s clock"
 
 
+@pytest.mark.timing
+async def test_go_clock_with_a_single_legal_move_answers_at_once(engine: EngineClient) -> None:
+    # The rook on g1 gives check and Kxg1 is the only legal move; pawns stay on the board afterwards.
+    fen = "4k3/pp6/8/8/8/1P6/P6P/6rK w - - 0 1"
+    start = time.perf_counter()
+    best = await engine.go(fen, wtime=60000, btime=60000, winc=0, binc=0)
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    assert best.move == "h1g1"
+    assert elapsed_ms < 150, f"used {elapsed_ms:.0f} ms for a forced move"
+
+
 async def test_go_searchmoves_restricts_root(engine: EngineClient) -> None:
     best = await engine.go(depth=4, searchmoves=["a2a3", "h2h3"])
     assert best.move in {"a2a3", "h2h3"}

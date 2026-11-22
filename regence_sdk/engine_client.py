@@ -25,10 +25,13 @@ from .schemas import (
     BestMove,
     BotProfile,
     EngineExplain,
+    EvalCoeffs,
+    EvalParameters,
     EvalTrace,
     InfoLine,
     PerftResult,
     PersonalityEcho,
+    ReplayResult,
 )
 
 ENGINE_PATH_ENV = "REGENCE_ENGINE_PATH"
@@ -490,6 +493,44 @@ class EngineClient:
         async with self._lock:
             data = await self._json_command("set_personality json " + text, "personality", self.startup_timeout)
         return PersonalityEcho.model_validate(data)
+
+    async def eval_params(self) -> EvalParameters:
+        """The active tunable evaluation parameters (ARCHITECTURE.md §10.2)."""
+        async with self._lock:
+            data = await self._json_command("eval_params", "eval_params")
+        return EvalParameters.model_validate(data)
+
+    async def set_eval_param(self, index: int, mg: int, eg: int) -> EvalParameters:
+        """Changes one parameter; the engine forgets every cached score. A tuning and test command."""
+        async with self._lock:
+            data = await self._json_command(f"eval_params set {index} {mg} {eg}", "eval_params")
+        return EvalParameters.model_validate(data)
+
+    async def reset_eval_params(self) -> EvalParameters:
+        async with self._lock:
+            data = await self._json_command("eval_params reset", "eval_params")
+        return EvalParameters.model_validate(data)
+
+    async def eval_coeffs(self, fen: str | None = None, moves: Iterable[str] | None = None) -> EvalCoeffs:
+        """Coefficients of every parameter in the neutral evaluation of the position."""
+        async with self._lock:
+            await self._position_locked(fen, moves)
+            data = await self._json_command("eval_coeffs", "eval_coeffs")
+        return EvalCoeffs.model_validate(data)
+
+    async def replay(self, moves: Iterable[str], fen: str | None = None, *, quiet: bool = False) -> ReplayResult:
+        """Positions of a game from ``fen`` (the start position when None); moves in SAN or UCI.
+
+        ``quiet`` adds the quiet-position flag to every ply (one quiescence search each). The engine's current
+        position is left unchanged. An illegal or ambiguous move raises :class:`EngineCommandError` naming its
+        ply (counted from 1).
+        """
+        start = f"fen {fen}" if fen else "startpos"
+        tokens = list(moves)
+        command = "replay " + ("quiet " if quiet else "") + start + (" moves " + " ".join(tokens) if tokens else "")
+        async with self._lock:
+            data = await self._json_command(command, "replay")
+        return ReplayResult.model_validate(data)
 
     async def see(self, move: str, fen: str | None = None, moves: Iterable[str] | None = None) -> int:
         """Static exchange evaluation of ``move`` in centipawns (mover's gain)."""

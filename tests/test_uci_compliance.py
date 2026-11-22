@@ -439,3 +439,44 @@ async def test_impossible_positions_are_rejected(raw: RawEngine, fen: str) -> No
 async def test_side_to_move_in_check_is_a_legal_position(raw: RawEngine) -> None:
     await raw.send("position fen 4k3/8/8/8/8/8/8/4R1K1 b - - 0 1")
     assert not any(ln.startswith("error ") for ln in await raw.sync())
+
+
+@pytest.mark.parametrize(
+    "args", ["set", "set 0", "set 0 1", "set x 1 1", "set 0 1 y", "set 0 1 2 3", "bogus", "reset now"]
+)
+async def test_malformed_eval_params_commands_are_errors(raw: RawEngine, args: str) -> None:
+    await raw.send("eval_params")
+    before, _ = await raw.expect("eval_params ")
+    await raw.send(f"eval_params {args}")
+    assert any(ln.startswith('error {"command":"eval_params"') for ln in await raw.sync())
+    await raw.send("eval_params")
+    after, _ = await raw.expect("eval_params ")
+    assert after == before
+
+
+@pytest.mark.parametrize(
+    "fen",
+    [
+        "4k3/8/8/3PP3/8/8/8/4K3 w - d6 0 2",  # d5 holds a white pawn: e5xd6 would remove it (fuzzing find)
+        "4k3/8/8/4P3/8/8/8/4K3 w - d6 0 2",  # nothing on d5 to take
+        "4k3/8/3p4/3pP3/8/8/8/4K3 w - d6 0 2",  # d6 occupied
+        "4k3/3p4/8/3pP3/8/8/8/4K3 w - d6 0 2",  # d7 occupied: the pawn could not have come from there
+        "4k3/8/8/8/3p4/8/8/4K3 b - e3 0 2",  # Black to move: e3 needs a white pawn on e4, there is none
+    ],
+)
+async def test_inconsistent_en_passant_square_is_rejected(raw: RawEngine, fen: str) -> None:
+    await raw.send("position startpos moves e2e4")
+    for command in (f"position fen {fen}", f"replay fen {fen} moves Kd1"):
+        await raw.send(command)
+        assert any(ln.startswith("error ") and "en passant" in ln for ln in await raw.sync()), command
+    await raw.send("d")
+    line, _ = await raw.expect("fen ")
+    assert line == "fen rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+
+
+async def test_consistent_en_passant_square_is_kept(raw: RawEngine) -> None:
+    await raw.send("position fen 4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2 moves e5d6")
+    assert not any(ln.startswith("error ") for ln in await raw.sync())
+    await raw.send("d")
+    line, _ = await raw.expect("fen ")
+    assert line.startswith("fen 4k3/8/3P4/8/8/8/8/4K3 b")

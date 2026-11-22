@@ -93,6 +93,115 @@ Move parse_uci_move(const Board& board, const std::string& text) {
     return uci::uciToMove(board, text);
 }
 
+// `text` as a legal move in UCI notation, or Move::NO_MOVE.
+Move legal_uci_move(const Board& board, const std::string& text) {
+    Move m = Move::NO_MOVE;
+    try {
+        m = parse_uci_move(board, text);
+    } catch (...) {
+        return Move::NO_MOVE;
+    }
+    if (m == Move::NO_MOVE) return m;
+    Movelist legal;
+    movegen::legalmoves(legal, board);
+    return std::find(legal.begin(), legal.end(), m) == legal.end() ? Move::NO_MOVE : m;
+}
+
+// SAN without what does not identify the move: check marks, annotation glyphs, "e.p.", the '=' of a promotion and
+// the zero-for-O castling spelling ("0-0" -> "O-O").
+std::string san_key(std::string_view san) {
+    std::string s(san);
+    if (s.size() >= 4 && s.compare(s.size() - 4, 4, "e.p.") == 0) s.resize(s.size() - 4);
+    while (!s.empty() && std::string_view("+#!?").find(s.back()) != std::string_view::npos) s.pop_back();
+    if (s == "0-0") s = "O-O";
+    if (s == "0-0-0") s = "O-O-O";
+    std::erase(s, '=');
+    return s;
+}
+
+// `text` in SAN, matched against the SAN of every legal move (no SAN parser sees the input). The generated SAN is
+// minimally disambiguated, so at most one move matches; an under-disambiguated "Nd2" matches none.
+Move legal_san_move(const Board& board, const std::string& text) {
+    const std::string key = san_key(text);
+    if (key.empty()) return Move::NO_MOVE;
+    Movelist legal;
+    movegen::legalmoves(legal, board);
+    for (const Move& m : legal) {
+        if (san_key(uci::moveToSan(board, m)) == key) return m;
+    }
+    return Move::NO_MOVE;
+}
+
+// `outcome` of `replay` (§6.2) for the final position.
+std::string outcome_json(const Board& b) {
+    switch (b.isGameOver().first) {
+        case GameResultReason::CHECKMATE:
+            return "\"checkmate\"";
+        case GameResultReason::STALEMATE:
+            return "\"stalemate\"";
+        case GameResultReason::INSUFFICIENT_MATERIAL:
+            return "\"insufficient_material\"";
+        case GameResultReason::FIFTY_MOVE_RULE:
+            return "\"fifty_moves\"";
+        case GameResultReason::THREEFOLD_REPETITION:
+            return "\"threefold_repetition\"";
+        default:
+            return "null";
+    }
+}
+
+// The switches of SearchFeatures by name (ARCHITECTURE.md §4, "Feature switches").
+constexpr std::pair<std::string_view, bool SearchFeatures::*> FEATURE_SWITCHES[] = {
+    {"rfp", &SearchFeatures::rfp},         {"nmp", &SearchFeatures::nmp},
+    {"iir", &SearchFeatures::iir},         {"se", &SearchFeatures::se},
+    {"lmp", &SearchFeatures::lmp},         {"futility", &SearchFeatures::futility},
+    {"see_pruning", &SearchFeatures::see_pruning}, {"lmr", &SearchFeatures::lmr},
+    {"correction", &SearchFeatures::correction},   {"aspiration", &SearchFeatures::aspiration},
+};
+
+// Applies a SearchFeatures value ("all,-nmp,+se", ...) to `f`; false with `err` on the first bad token (`f` is then
+// unchanged).
+bool parse_search_features(const std::string& value, SearchFeatures& f, std::string& err) {
+    SearchFeatures next = f;
+    std::size_t pos = 0;
+    while (true) {
+        const std::size_t comma = value.find(',', pos);
+        const std::string token = lower(value.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos));
+        if (token == "all" || token == "none") {
+            for (const auto& sw : FEATURE_SWITCHES) next.*(sw.second) = token == "all";
+        } else {
+            const bool on = token.empty() || token[0] != '-';
+            const std::string_view name =
+                !token.empty() && (token[0] == '-' || token[0] == '+') ? std::string_view(token).substr(1) : token;
+            bool found = false;
+            for (const auto& sw : FEATURE_SWITCHES) {
+                if (sw.first != name) continue;
+                next.*(sw.second) = on;
+                found = true;
+            }
+            if (!found) {
+                err = "unknown switch '" + token + "' (all, none, [+|-]rfp|nmp|iir|se|lmp|futility|see_pruning|lmr|" +
+                      "correction|aspiration)";
+                return false;
+            }
+        }
+        if (comma == std::string::npos) break;
+        pos = comma + 1;
+    }
+    f = next;
+    return true;
+}
+
+std::string search_features_text(const SearchFeatures& f) {
+    std::string out;
+    for (const auto& sw : FEATURE_SWITCHES) {
+        if (!(f.*(sw.second))) continue;
+        if (!out.empty()) out += ' ';
+        out += sw.first;
+    }
+    return out.empty() ? "none" : out;
+}
+
 // `go` keywords that take an integer argument.
 bool is_numeric_go_key(const std::string& k) {
     static const char* const keys[] = {"depth", "movetime", "nodes",     "wtime",   "btime",
@@ -144,6 +253,22 @@ bool position_legal(const Board& b) {
     if (b.isAttacked(b.kingSq(~mover), mover)) return false;
     constexpr std::uint64_t back_ranks = 0xFF000000000000FFULL;
     return (b.pieces(PieceType::PAWN).getBits() & back_ranks) == 0;
+}
+
+// An en passant square must be one the opponent's last double pawn push could have left: on the mover's sixth rank,
+// empty, with an enemy pawn in front of it and an empty square behind it. chess-library keeps other squares and then
+// generates a capture that removes whatever stands in front (an assertion in makeMove, found by fuzzing).
+bool en_passant_consistent(const Board& b) {
+    const Square ep = b.enpassantSq();
+    if (ep == Square::NO_SQ) return true;
+    const Color mover = b.sideToMove();
+    const int up = mover == Color::WHITE ? 8 : -8;  // towards the opponent
+    const Rank sixth = mover == Color::WHITE ? Rank::RANK_6 : Rank::RANK_3;
+    if (ep.rank() != sixth) return false;
+    const Square pushed(ep.index() - up);  // where the opponent's pawn stands now
+    const Square origin(ep.index() + up);  // where it came from
+    return b.at(ep) == Piece::NONE && b.at(origin) == Piece::NONE &&
+           b.at(pushed) == Piece(PieceType::PAWN, ~mover);
 }
 
 // True when the castling field uses only the letters of standard FEN, X-FEN and Shredder-FEN.
@@ -277,8 +402,8 @@ double complexity_score(int legal_moves, int captures, int checks, bool in_check
 // ---------------------------------------------------------------------------
 // UciEngine
 // ---------------------------------------------------------------------------
-UciEngine::UciEngine() : board_(constants::STARTPOS), rng_(std::random_device{}()) {
-    searcher_.set_hash(hash_mb_);
+UciEngine::UciEngine(std::size_t hash_mb)
+    : board_(constants::STARTPOS), searcher_(hash_mb), hash_mb_(hash_mb), rng_(std::random_device{}()) {
     searcher_.set_personality(personality_);
     reseed();
 }
@@ -396,6 +521,12 @@ bool UciEngine::handle(const std::string& line) {
         cmd_perft(t, true);
     } else if (cmd == "see") {
         cmd_see(t);
+    } else if (cmd == "replay") {
+        cmd_replay(t);
+    } else if (cmd == "eval_params") {
+        cmd_eval_params(t);
+    } else if (cmd == "eval_coeffs") {
+        cmd_eval_coeffs();
     } else if (cmd == "bench") {
         cmd_bench(t);
     } else if (cmd == "allocs") {
@@ -415,6 +546,7 @@ void UciEngine::cmd_uci() {
     emit("option name Clear Hash type button");
     emit("option name MultiPV type spin default 1 min 1 max 64");
     emit("option name PersonalityName type string default neutral");
+    emit("option name SearchFeatures type string default all");
     emit("option name W_Material type spin default 100 min 0 max 400");
     emit("option name W_PSQT type spin default 100 min 0 max 400");
     emit("option name W_PawnStructure type spin default 100 min 0 max 400");
@@ -460,6 +592,18 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
 
     if (key == "clear hash") {
         searcher_.clear();
+        return;
+    }
+    if (key == "searchfeatures") {
+        SearchFeatures f = searcher_.features();
+        std::string err;
+        if (!parse_search_features(value, f, err)) {
+            emit_error("setoption", "SearchFeatures: " + err);
+            return;
+        }
+        searcher_.set_features(f);
+        searcher_.clear();  // no TT entry or history learnt with other switches survives
+        emit("info string SearchFeatures: " + search_features_text(f));
         return;
     }
     if (key == "personalityname") {
@@ -552,52 +696,58 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
     searcher_.set_personality(personality_);
 }
 
-void UciEngine::cmd_position(const std::vector<std::string>& t) {
-    if (t.size() < 2) {
-        emit_error("position", "expected 'startpos' or 'fen'");
-        return;
+// Reads `startpos` or `fen <FEN>` from t[i...] into `b` (validated like `position`, §6.1) and leaves `i` on the
+// token after it. Emits `error {"command":<command>}` and returns false on a bad start position.
+bool UciEngine::read_start_position(const std::vector<std::string>& t, const char* command, std::size_t& i,
+                                    Board& b) {
+    if (t.size() <= i) {
+        emit_error(command, "expected 'startpos' or 'fen'");
+        return false;
     }
+    b.set960(chess960_);
+    if (lower(t[i]) == "startpos") {
+        b = Board(constants::STARTPOS, chess960_);
+        ++i;
+        return true;
+    }
+    if (lower(t[i]) != "fen") {
+        emit_error(command, "expected 'startpos' or 'fen'");
+        return false;
+    }
+    std::string fen;
+    ++i;
+    while (i < t.size() && lower(t[i]) != "moves") {
+        if (!fen.empty()) fen += ' ';
+        fen += t[i++];
+    }
+    if (fen.empty() || !fen_placement_well_formed(fen) || !castling_field_charset(fen) || !b.setFen(fen) ||
+        !position_legal(b)) {
+        emit_error(command, "invalid FEN: " + fen);
+        return false;
+    }
+    if (!chess960_ && !standard_castling_field(fen)) {
+        emit_error(command, "invalid FEN: castling rights in Shredder/X-FEN form need UCI_Chess960: " + fen);
+        return false;
+    }
+    if (!castling_rights_consistent(b, chess960_)) {
+        emit_error(command, "invalid FEN: a castling right has no king or rook in place: " + fen);
+        return false;
+    }
+    if (!en_passant_consistent(b)) {
+        emit_error(command, "invalid FEN: the en passant square does not follow a double pawn push: " + fen);
+        return false;
+    }
+    return true;
+}
+
+void UciEngine::cmd_position(const std::vector<std::string>& t) {
     std::size_t i = 1;
     Board b;
-    b.set960(chess960_);
-    if (lower(t[1]) == "startpos") {
-        b = Board(constants::STARTPOS, chess960_);
-        i = 2;
-    } else if (lower(t[1]) == "fen") {
-        std::string fen;
-        i = 2;
-        while (i < t.size() && lower(t[i]) != "moves") {
-            if (!fen.empty()) fen += ' ';
-            fen += t[i++];
-        }
-        if (fen.empty() || !fen_placement_well_formed(fen) || !castling_field_charset(fen) || !b.setFen(fen) ||
-            !position_legal(b)) {
-            emit_error("position", "invalid FEN: " + fen);
-            return;
-        }
-        if (!chess960_ && !standard_castling_field(fen)) {
-            emit_error("position", "invalid FEN: castling rights in Shredder/X-FEN form need UCI_Chess960: " + fen);
-            return;
-        }
-        if (!castling_rights_consistent(b, chess960_)) {
-            emit_error("position", "invalid FEN: a castling right has no king or rook in place: " + fen);
-            return;
-        }
-    } else {
-        emit_error("position", "expected 'startpos' or 'fen'");
-        return;
-    }
+    if (!read_start_position(t, "position", i, b)) return;
     if (i < t.size() && lower(t[i]) == "moves") {
         for (++i; i < t.size(); ++i) {
-            Movelist legal;
-            movegen::legalmoves(legal, b);
-            Move m = Move::NO_MOVE;
-            try {
-                m = parse_uci_move(b, t[i]);
-            } catch (...) {
-                m = Move::NO_MOVE;
-            }
-            if (m == Move::NO_MOVE || std::find(legal.begin(), legal.end(), m) == legal.end()) {
+            const Move m = legal_uci_move(b, t[i]);
+            if (m == Move::NO_MOVE) {
                 emit_error("position", "illegal move: " + t[i]);
                 return;
             }
@@ -605,6 +755,45 @@ void UciEngine::cmd_position(const std::vector<std::string>& t) {
         }
     }
     board_ = std::move(b);
+}
+
+void UciEngine::cmd_replay(const std::vector<std::string>& t) {
+    std::size_t i = 1;
+    const bool with_quiet = t.size() > 1 && lower(t[1]) == "quiet";
+    if (with_quiet) ++i;
+    Board b;
+    if (!read_start_position(t, "replay", i, b)) return;
+    // The quiet filter always uses the neutral evaluation (like coaching); the personality is restored below.
+    const Personality saved = searcher_.personality();
+    if (with_quiet) searcher_.set_personality(Personality{});
+    std::string out = "replay {\"fen\":" + json_string(b.getFen()) + ",\"plies\":[";
+    if (i < t.size() && lower(t[i]) == "moves") {
+        int ply = 0;
+        for (++i; i < t.size(); ++i) {
+            ++ply;
+            Move m = legal_uci_move(b, t[i]);
+            if (m == Move::NO_MOVE) m = legal_san_move(b, t[i]);
+            if (m == Move::NO_MOVE) {
+                if (with_quiet) searcher_.set_personality(saved);
+                emit_error("replay", "ply " + std::to_string(ply) + ": illegal move " + t[i]);
+                return;
+            }
+            const std::string san = uci::moveToSan(b, m);
+            b.makeMove(m);
+            const bool check = b.inCheck();
+            if (ply > 1) out += ',';
+            out += "{\"uci\":" + json_string(move_str(m)) + ",\"san\":" + json_string(san) +
+                   ",\"fen\":" + json_string(b.getFen()) + ",\"check\":" + (check ? "true" : "false");
+            if (with_quiet) {
+                const bool quiet = !check && searcher_.quiescence_line(b).empty();
+                out += std::string(",\"quiet\":") + (quiet ? "true" : "false");
+            }
+            out += '}';
+        }
+    }
+    if (with_quiet) searcher_.set_personality(saved);
+    out += "],\"outcome\":" + outcome_json(b) + "}";
+    emit(out);
 }
 
 void UciEngine::cmd_go(const std::vector<std::string>& t) {
@@ -1204,6 +1393,81 @@ void UciEngine::cmd_see(const std::vector<std::string>& t) {
     emit("see {\"move\":" + json_string(t[1]) + ",\"value\":" + std::to_string(Searcher::see(board_, m)) + "}");
 }
 
+namespace {
+
+std::string eval_params_json(const EvalParams& p) {
+    std::string s = "eval_params {\"groups\":[";
+    for (std::size_t g = 0; g < PARAM_GROUPS.size(); ++g) {
+        if (g > 0) s += ',';
+        s += "{\"name\":" + json_string(std::string(PARAM_GROUPS[g].name)) +
+             ",\"offset\":" + std::to_string(PARAM_GROUPS[g].offset) +
+             ",\"size\":" + std::to_string(PARAM_GROUPS[g].size) + "}";
+    }
+    std::string mg, eg;
+    for (std::size_t i = 0; i < p.v.size(); ++i) {
+        if (i > 0) {
+            mg += ',';
+            eg += ',';
+        }
+        mg += std::to_string(p.v[i].mg);
+        eg += std::to_string(p.v[i].eg);
+    }
+    return s + "],\"mg\":[" + mg + "],\"eg\":[" + eg + "]}";
+}
+
+}  // namespace
+
+void UciEngine::cmd_eval_params(const std::vector<std::string>& t) {
+    // eval_params | eval_params set <index> <mg> <eg> | eval_params reset (ARCHITECTURE.md §10.2)
+    static constexpr const char* usage = "usage: eval_params [set <index> <mg> <eg> | reset]";
+    if (t.size() == 1) {
+        emit(eval_params_json(Evaluator::params()));
+        return;
+    }
+    const std::string sub = lower(t[1]);
+    if (sub == "reset" && t.size() == 2) {
+        Evaluator::set_params(Evaluator::default_params());
+    } else if (sub == "set" && t.size() == 5) {
+        long long index = 0, mg = 0, eg = 0;
+        if (!parse_int(t[2], index) || !parse_int(t[3], mg) || !parse_int(t[4], eg)) {
+            emit_error("eval_params", usage);
+            return;
+        }
+        if (index < 0 || index >= P_COUNT) {
+            emit_error("eval_params", "index out of range 0.." + std::to_string(P_COUNT - 1) + ": " + t[2]);
+            return;
+        }
+        if (mg < -PARAM_LIMIT || mg > PARAM_LIMIT || eg < -PARAM_LIMIT || eg > PARAM_LIMIT) {
+            emit_error("eval_params", "values must be within +-" + std::to_string(PARAM_LIMIT));
+            return;
+        }
+        EvalParams next = Evaluator::params();
+        next.v[static_cast<std::size_t>(index)] = {static_cast<int>(mg), static_cast<int>(eg)};
+        Evaluator::set_params(next);
+    } else {
+        emit_error("eval_params", usage);
+        return;
+    }
+    searcher_.params_changed();  // no cached score of the old parameters may survive
+    emit(eval_params_json(Evaluator::params()));
+}
+
+void UciEngine::cmd_eval_coeffs() {
+    EvalCoeffs co;
+    const int total = Evaluator::coefficients(board_, co);
+    std::string s = "eval_coeffs {\"phase\":" + std::to_string(Evaluator::phase(board_)) +
+                    ",\"total\":" + std::to_string(total) + ",\"fixed\":{\"mg\":" + std::to_string(co.fixed.mg) +
+                    ",\"eg\":" + std::to_string(co.fixed.eg) + "},\"coeffs\":[";
+    bool first = true;
+    for (std::size_t i = 0; i < co.count.size(); ++i) {
+        if (co.count[i] == 0) continue;
+        if (!first) s += ',';
+        first = false;
+        s += "[" + std::to_string(i) + "," + std::to_string(co.count[i]) + "]";
+    }
+    emit(s + "]}");
+}
+
 void UciEngine::cmd_bench(const std::vector<std::string>& t) {
     // bench [depth N]: fixed positions, neutral personality, fresh hash per position.
     int depth = BENCH_DEFAULT_DEPTH;
@@ -1234,6 +1498,9 @@ void UciEngine::cmd_bench(const std::vector<std::string>& t) {
         searcher_.set_personality(Personality{});
         // The signature must not depend on the user's Hash setting: bench always uses the default size.
         if (hash_mb_ != DEFAULT_HASH_MB) searcher_.set_hash(DEFAULT_HASH_MB);
+        // The signature never depends on SearchFeatures: every technique is on during bench.
+        const SearchFeatures saved_features = searcher_.features();
+        searcher_.set_features(SearchFeatures{});
         SearchLimits lim;
         lim.depth = depth;
         std::uint64_t total = 0;
@@ -1252,6 +1519,7 @@ void UciEngine::cmd_bench(const std::vector<std::string>& t) {
         if (hash_mb_ != DEFAULT_HASH_MB) searcher_.set_hash(hash_mb_);
         searcher_.clear();
         searcher_.set_personality(saved);
+        searcher_.set_features(saved_features);
         // A stopped search returns early: its node counts are not the signature, so never report them as one.
         if (stop_requested_.load()) {
             emit_error("bench", "interrupted by stop/quit before completion; no signature reported");

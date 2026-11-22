@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -93,15 +94,29 @@ def fastchess_verdict(value: float, bounds: tuple[float, float]) -> Verdict:
     return verdict(value, (lower + LLR_PRINT_TOLERANCE, upper - LLR_PRINT_TOLERANCE))
 
 
-def engine_args(engine: BuiltEngine | Path, name: str, threads: int = 1) -> list[str]:
-    """fastchess `-engine` arguments; `Threads` is set only above one (the UCI default)."""
-    if threads < 1:
-        raise ValueError(f"threads must be >= 1, got {threads}")
+def engine_options(options: Sequence[str]) -> list[str]:
+    """`NAME=VALUE` UCI options of one match side as fastchess `option.NAME=VALUE` arguments."""
+    out: list[str] = []
+    for opt in options:
+        name, sep, value = opt.partition("=")
+        if not sep or not name.strip():
+            raise ValueError(f"engine option must be NAME=VALUE, got {opt!r}")
+        out.append(f"option.{name}={value}")
+    return out
+
+
+def threads_of(options: Sequence[str]) -> int:
+    """The `Threads=N` value among UCI options (1 when absent)."""
+    for opt in options:
+        name, _, value = opt.partition("=")
+        if name.strip().lower() == "threads":
+            return max(1, int(value))
+    return 1
+
+
+def _engine_args(engine: BuiltEngine | Path, name: str, options: Sequence[str] = ()) -> list[str]:
     path = engine.path if isinstance(engine, BuiltEngine) else engine
-    args = ["-engine", f"cmd={path}", f"name={name}"]
-    if threads > 1:
-        args.append(f"option.Threads={threads}")
-    return args
+    return ["-engine", f"cmd={path}", f"name={name}", *engine_options(options)]
 
 
 def report(pgn: Path, engine: str, elo0: float, elo1: float, log: Path | None) -> dict[str, object]:
@@ -138,18 +153,16 @@ def cmd_sprt(a: argparse.Namespace) -> int:
     base = build_ref(a.base, a.base_bench)
     dev = build_ref(a.dev, a.dev_bench)
     book = ensure_book(SPRT_BOOK)
-    threads = "" if a.dev_threads == a.base_threads == 1 else f"-t{a.dev_threads}v{a.base_threads}"
-    out = _match_dir(f"sprt-{a.tc}{threads}-{dev.sha[:8]}-vs-{base.sha[:8]}")
+    with_options = "-opt" if a.dev_option or a.base_option else ""
+    out = _match_dir(f"sprt-{a.tc}{with_options}-{dev.sha[:8]}-vs-{base.sha[:8]}")
     pgn, log = out / "games.pgn", out / "fastchess.log"
     cores = psutil.cpu_count(logical=False) or 1
-    if a.concurrency * max(a.dev_threads, a.base_threads) > cores:
-        print(
-            f"warning: {a.concurrency} games x {max(a.dev_threads, a.base_threads)} threads > {cores} cores",
-            file=sys.stderr,
-        )
+    threads = max(threads_of(a.dev_option), threads_of(a.base_option))
+    if a.concurrency * threads > cores:
+        print(f"warning: {a.concurrency} games x {threads} threads > {cores} cores", file=sys.stderr)
     args = [
-        *engine_args(dev, "dev", a.dev_threads),
-        *engine_args(base, "base", a.base_threads),
+        *_engine_args(dev, "dev", a.dev_option),
+        *_engine_args(base, "base", a.base_option),
         "-each", f"tc={tc.tc}", f"option.Hash={tc.hash_mb}", "proto=uci",
         "-openings", f"file={book}", "format=epd", "order=random",
         "-srand", str(OPENING_SEED),
@@ -166,7 +179,7 @@ def cmd_sprt(a: argparse.Namespace) -> int:
         "base": [base.ref, base.sha, base.bench],
         "dev": [dev.ref, dev.sha, dev.bench],
         "tc": tc.tc,
-        "threads": {"dev": a.dev_threads, "base": a.base_threads},
+        "options": {"dev": a.dev_option, "base": a.base_option},
     }
     summary |= report(pgn, "dev", elo0, elo1, log)
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
@@ -184,9 +197,9 @@ def cmd_gauntlet(a: argparse.Namespace) -> int:
     book = ensure_book(GAUNTLET_BOOK)
     out = _match_dir(f"gauntlet-{engine.sha[:8]}")
     pgn, log = out / "games.pgn", out / "fastchess.log"
-    args = [*engine_args(engine, "regence")]
+    args = [*_engine_args(engine, "regence")]
     for x in anchors:
-        args += engine_args(paths[x.name], x.name)  # one search thread by default
+        args += _engine_args(paths[x.name], x.name)  # one search thread by default
     args += [
         "-tournament", "gauntlet", "-seeds", "1",
         "-each", f"tc={GAUNTLET_TC.tc}", f"option.Hash={GAUNTLET_TC.hash_mb}", "proto=uci",
@@ -248,8 +261,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--base-bench", type=int)
     s.add_argument("--dev-bench", type=int)
     s.add_argument("--concurrency", type=int, default=default_concurrency())
-    s.add_argument("--dev-threads", type=int, default=1, help="Threads option of dev (Lazy SMP scaling tests)")
-    s.add_argument("--base-threads", type=int, default=1)
+    s.add_argument(
+        "--dev-option", action="append", default=[], metavar="NAME=VALUE", help="UCI option of dev (repeatable)"
+    )
+    s.add_argument("--base-option", action="append", default=[], metavar="NAME=VALUE", help="UCI option of base")
     s.set_defaults(func=cmd_sprt)
 
     g = sub.add_parser("gauntlet", help="rate one ref against the pinned anchors")

@@ -9,6 +9,7 @@ from .engine_client import (
     EngineNotFoundError,
     find_engine_binary,
 )
+from .pgn import CoachedGame, PgnError, PgnGame, PgnMove, coach_game, parse_pgn, replay_game, write_pgn
 from .schemas import (
     TERM_NAMES,
     Analysis,
@@ -21,11 +22,16 @@ from .schemas import (
     Complexity,
     DeltaTrace,
     EngineExplain,
+    EvalCoeffs,
+    EvalParameters,
+    EvalParamGroup,
     EvalTrace,
     MoveClassification,
     MoveExplanation,
     PerftResult,
     PersonalityEcho,
+    ReplayPly,
+    ReplayResult,
 )
 
 __version__ = "0.1.1"
@@ -40,6 +46,7 @@ __all__ = [
     "BotSelector",
     "Candidate",
     "CoachInterpreter",
+    "CoachedGame",
     "CoachingInsight",
     "Complexity",
     "DeltaTrace",
@@ -48,13 +55,25 @@ __all__ = [
     "EngineError",
     "EngineExplain",
     "EngineNotFoundError",
+    "EvalCoeffs",
+    "EvalParamGroup",
+    "EvalParameters",
     "EvalTrace",
     "MoveClassification",
     "MoveExplanation",
     "PerftResult",
     "PersonalityEcho",
+    "PgnError",
+    "PgnGame",
+    "PgnMove",
+    "ReplayPly",
+    "ReplayResult",
     "__version__",
     "available_profiles",
+    "coach_game",
     "find_engine_binary",
     "load_profile",
+    "parse_pgn",
+    "replay_game",
+    "write_pgn",
 ]

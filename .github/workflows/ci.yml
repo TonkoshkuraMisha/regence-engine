@@ -83,7 +83,7 @@ jobs:
           cmake -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DREGENCE_FUZZ=ON
           cmake --build build-fuzz --target fuzz_json fuzz_uci
           ./build-fuzz/bin/fuzz_json.exe -runs=2000000 -seed=1 fuzz/corpus/json
-          ./build-fuzz/bin/fuzz_uci.exe -runs=5000 -seed=1 fuzz/corpus/uci
+          ./build-fuzz/bin/fuzz_uci.exe -runs=30000 -seed=1 fuzz/corpus/uci
 
       - name: Build wheel and sdist
         shell: pwsh

@@ -140,23 +140,29 @@ Additional rules:
 - Keep commits scoped to one task. Commit only when the user asks.
 - **Playing strength is judged only by games** (ARCHITECTURE §9). A commit that changes search or evaluation ends its message with `Bench: <n>` (the `bench` node count of that commit); `tools/build.py` refuses to build a ref whose bench differs. Such a change is accepted only with an SPRT result from `uv run python -m tools.match sprt`, recorded in `TODO.md`.
 - Report outcomes faithfully: if a gate fails, say so and show the output.
+- **`docs/GUIDE.md` is the user guide (in Russian) and must describe `master`.** Any change a user can see (options, commands, tools, CI jobs, build flags, release or deployment steps) updates it in the same commit. `tests/test_docs.py` fails when an engine option, `tools.match` subcommand, pytest marker, test file, CMake option or CI job is missing from it.
 
 ## 6. Repository map
 
 ```
 CMakeLists.txt            C++20 build (FetchContent chess-library, static MinGW, bin/ output)
 pyproject.toml            uv project, ruff/mypy/pytest config
-core/include/             eval_trace.hpp evaluator.hpp personality.hpp tt.hpp search.hpp uci_ext.hpp
+core/include/             eval_trace.hpp eval_params.hpp evaluator.hpp personality.hpp tt.hpp search.hpp uci_ext.hpp
                           json.hpp diagnostics.hpp
-core/src/                 evaluator.cpp search.cpp uci_ext.cpp main.cpp json.cpp diagnostics.cpp
-regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py personalities/*.json
+core/src/                 evaluator.cpp eval_params_default.inc (generated) search.cpp uci_ext.cpp main.cpp json.cpp diagnostics.cpp
+regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py pgn.py personalities/*.json
 tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval_trace.py test_search.py
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
-                          test_match_tools.py test_uci_compliance.py
-tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py (downloads in .cache/);
+                          test_match_tools.py test_uci_compliance.py test_docs.py test_campaign.py
+                          test_pgn.py test_dataset.py test_eval_params.py test_tune.py test_search_features.py
+                          (+ data/fastchess_games.pgn)
+tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py campaign.py
+                          dataset.py tune.py (M10 tuning positions, Texel tuner)
+                          (campaigns/*.json, syzygy_345.json; downloads in .cache/);
                           gui_games.py (GUI-style referee for pondering and clock tests)
 fuzz/                     fuzz_json.cpp fuzz_uci.cpp (libFuzzer entry points), standalone_main.cpp, corpus/{json,uci}
 .clang-tidy               static-analysis checks (pinned clang-tidy 23.1.4)
+docs/GUIDE.md             user guide (Russian): how it works, build, use, test, measure, release, deploy
 LICENSE, THIRD_PARTY_NOTICES.md   MIT licence; chess-library notice and GCC runtime notes (shipped in the wheel)
 .github/workflows/ci.yml  Windows (MSYS2 UCRT64 GCC) + Linux CI running all gates; ASan/UBSan, libFuzzer, clang-tidy
 ```

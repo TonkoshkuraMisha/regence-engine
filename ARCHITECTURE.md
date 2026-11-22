@@ -89,6 +89,7 @@ $$cp_d = \operatorname{taper}\big(\operatorname{scale}(T_{d,W}, \pi_{d,W}) - \op
 1. **Mirror symmetry:** $\text{Eval}_{white}(FEN) = -\text{Eval}_{white}(\text{mirror}(FEN))$, where `mirror` flips ranks, swaps colours and side to move, and mirrors castling and en-passant. It must also hold per term ($cp_d$) and per feature (swapped colours).
 2. **Exactness:** `total == sum(terms[d].cp)`.
 3. **Neutral objectivity:** `eval_json` and coaching always use the neutral personality.
+4. **The explained evaluation is the playing evaluation.** The engine plays with this hand-crafted evaluation and nothing else: no neural network (NNUE) or other opaque evaluator chooses moves (decision of 2026-11-20, `TODO.md` M10). Strength comes from search and from tuning these parameters, which must keep invariants 1–2.
 
 ## 4. Search architecture
 
@@ -106,10 +107,12 @@ $$cp_d = \operatorname{taper}\big(\operatorname{scale}(T_{d,W}, \pi_{d,W}) - \op
 | Move ordering | TT move → good captures (SEE ≥ 0; `16·value(victim) + capture history / 8`) → promotions → killer 1 → killer 2 → counter-move → quiets by `history + cont₁ + cont₂` → bad captures (same key). |
 | Histories | All per searcher, cleared with the TT, `int16` range `±16384` kept by the gravity update `h ← h + b − h·|b|/16384`. **Butterfly** `[side][from][to]` (halved at every `go`). **Continuation** `[piece, to of the move 1 ply back][piece][to]` (cont₁) and the same table for the move 2 plies back (cont₂); a null move has no entry. **Capture history** `[moving piece][to][captured type]`. **Counter-move** `[piece][to of the previous move]` → the quiet move that refuted it. Bonus `b = min(16·d² + 32·d + 16, 1200)`. On a β-cutoff by a quiet move: +b to its butterfly, cont₁, cont₂, killer and counter-move; −b to those of the quiets tried before it; −b to the capture history of the captures tried before it. On a β-cutoff by a capture: +b to its capture history, −b to the captures tried before it. |
 | Correction history | Per side to move and pawn structure: 2 × 16,384 `int16` entries, index = top 14 bits of the pawn-cache mix, values in 1/256 cp clamped to ±64 cp, cleared with the histories. At every negamax node not in check, the **pruning eval** = raw static eval + entry/256 (clamped inside the mate bounds); it feeds *improving*, RFP (and its return value), NMP and futility pruning. Quiescence stand-pat stays the raw evaluation, so PV leaf scores are still exactly the `EvalTrace` totals. Update after the node's TT store, when not in check, the best move is quiet (or none), the score is not a mate score, and the bound is informative (not a lower bound ≤ eval, not an upper bound ≥ eval): `c ← (c·(256 − w) + clamp(256·(score − raw), ±64·256)·w)/256`, w = min(depth + 1, 16). |
+| Singular extensions | At a non-root node with depth ≥ 8 whose TT entry has a move, depth ≥ depth − 3, a lower or exact bound and a non-mate score t: the node is searched again with the TT move excluded, null window at β_s = t − 2·depth, depth (depth − 1)/2, no TT cutoff, no RFP/NMP and no TT or correction-history store. If it fails low (< β_s) the TT move is extended by 1, or by 2 at non-PV nodes when the result is below β_s − 20 and the line from the root has fewer than 6 double extensions. Otherwise, at a non-PV node with β_s ≥ β the node returns β_s (multi-cut); else, when t ≥ β, the TT move is reduced by 1 (negative extension). |
 | Pruning and reductions | Check extension. IIR: depth ≥ 4 (after the check extension) and no TT move → depth − 1. **Improving**: not in check and the (corrected) static eval exceeds the one 2 plies back (4 plies back when that node was in check; true when neither exists, e.g. near the root). RFP: non-PV, not in check, depth ≤ 6, `eval − 80·(depth − improving) ≥ β`. NMP: non-PV, depth ≥ 3, `eval ≥ β`, side has non-pawn material, R = 3 + depth/6. Move-loop pruning, only after the first move was searched and while the best score is above a mated score: LMP of quiet moves (non-PV, not in check) at depth ≤ 3 after `4 + 2·depth²` moves when improving, `2 + depth²` otherwise; futility pruning of quiet non-checking moves (non-PV, not in check) at depth ≤ 6 when `eval + 120 + 100·depth ≤ α`; SEE pruning at depth ≤ 8 of quiet moves with `SEE < −30·depth²` and of losing captures with `SEE < −100·depth`. LMR: `R = ⌊0.75 + ln(d)·ln(m)/2.25⌋`, −1 at PV nodes, −1 for killers, +1 when not improving, `−(history + cont₁ + cont₂)/8192` (rounded toward zero), only for quiet non-checking moves after 3 moves, then clamped to `[0, depth − 2]`. Mate-distance pruning. |
+| Feature switches | UCI option `SearchFeatures` (string, default `all`) turns single techniques off for tests and ablation SPRTs: `rfp`, `nmp`, `iir`, `se` (singular extensions with multi-cut and negative extension), `lmp`, `futility`, `see_pruning` (move-loop SEE pruning; quiescence keeps its own), `lmr`, `correction` (correction history: nothing is learnt, so the pruning eval stays the raw eval), `aspiration`. Value: comma-separated tokens applied left to right, `all`/`none` set every switch, `-x` turns x off, `x` or `+x` on; e.g. `all,-nmp,-se`. An unknown token is an `error` and changes nothing; a valid value is echoed as `info string SearchFeatures: <enabled switches or none>` and clears the TT and the histories (correction history included), so nothing learnt with other switches carries over. `bench` always runs with every switch on (restored afterwards), so the signature never depends on the option. Bench with `all` equals the bench without the option. |
 | Draws | Repetition (1-fold within search), 50-move rule, insufficient material → `draw = −contempt` from the engine's perspective. |
 | MultiPV | For k = 1..K, search the root excluding the moves of lines 1..k−1; lines are sorted by score. Each line keeps its full PV. |
-| Time | `movetime` → hard deadline (`movetime − 5 − Move Overhead` ms). Clock → `usable = time − min(50, time/10) − Move Overhead`, `base = usable/mtg + 0.75·inc` (mtg = 30 if unknown); soft = base, hard = min(usable/3, 3·base); a new iteration starts only if elapsed < 0.6·soft. Node limits are checked every 1024 nodes. |
+| Time | `movetime` → hard deadline (`movetime − 5 − Move Overhead` ms). Clock → `usable = time − min(50, time/10) − Move Overhead`, `base = usable/mtg + 0.75·inc` (mtg = 30 if unknown); soft = base, hard = min(usable/3, 3·base). On the clock, a forced move (one legal root move) is played after depth 1; otherwise a new iteration starts only if elapsed < 0.6·soft·scale, where scale = (1.50 − 0.13·s)·d: s = number of consecutive iterations (max 5) that kept the best move, d = clamp(1 + 2/3·(previous score − score)/100, 0.9, 1.6) for the score change since the previous iteration (1 when either score is a mate score or at depth 1). `movetime` and depth/node limits are unaffected. Node limits are checked every 1024 nodes. |
 | Memory | No heap allocation in `negamax`, `qsearch`, `evaluate`, `see` or ordering: `chess::Movelist` and fixed-size arrays. chess.hpp keeps the board history in a private `std::vector`, so at search start the engine makes and unmakes `MAX_PLY + 8` null moves, growing its capacity once. This is verified by `test_hot_loop_does_not_allocate` through the `allocs` counter (a replaced global `operator new`): a 12-ply Kiwipete search makes about 29 allocations per iteration, all root bookkeeping, and fewer than 0.002 per node. |
 
 Mate scores: `MATE = 31000`, bound `MATE − 128`; `mate_in_moves(s) = (MATE − s + 1)/2` for s > 0.
@@ -184,7 +187,7 @@ Transport: UTF-8 lines over stdin/stdout. Every JSON reply is exactly one line: 
 
 `uci`, `isready`, `ucinewgame`, `setoption name <N> value <V>`, `position (startpos|fen <FEN>) [moves <uci>...]`, `go [depth|movetime|nodes|wtime|btime|winc|binc|movestogo|multipv|mate N] [infinite] [ponder] [searchmoves <uci>...]`, `ponderhit`, `stop`, `quit`. `info` lines: `info depth D seldepth S multipv K score (cp X|mate M) nodes N nps R hashfull H time T pv <moves>`.
 
-**Input validation.** `go`: a numeric keyword (`depth`, `movetime`, `nodes`, `wtime`, `btime`, `winc`, `binc`, `movestogo`, `multipv`, `mate`) must be followed by an integer, otherwise the reply is `error` and nothing is searched; unknown words are skipped one at a time. `position fen`: the placement must have exactly 8 ranks of 8 squares; there must be one king per side, the side that just moved must not be in check (so kings never touch), and no pawn may stand on the first or last rank; every castling right needs its king on the back rank and an own rook on the right's file (standard chess: king on e1/e8, rooks on a/h). Move text must match `[a-h][1-8][a-h][1-8][qrbn]?` before it is looked up. The board is left unchanged on any error. These rules close inputs that chess-library accepts silently and that crashed or hung the engine under fuzzing (§8).
+**Input validation.** `go`: a numeric keyword (`depth`, `movetime`, `nodes`, `wtime`, `btime`, `winc`, `binc`, `movestogo`, `multipv`, `mate`) must be followed by an integer, otherwise the reply is `error` and nothing is searched; unknown words are skipped one at a time. `position fen`: the placement must have exactly 8 ranks of 8 squares; there must be one king per side, the side that just moved must not be in check (so kings never touch), and no pawn may stand on the first or last rank; every castling right needs its king on the back rank and an own rook on the right's file (standard chess: king on e1/e8, rooks on a/h). An en passant square must be on the sixth rank from the mover's side, empty, with an enemy pawn in front of it (the pawn that just moved two squares) and an empty square behind it (where that pawn came from); chess-library otherwise generates a capture that removes the wrong piece (an assertion found by fuzzing). Move text must match `[a-h][1-8][a-h][1-8][qrbn]?` before it is looked up. The board is left unchanged on any error. These rules close inputs that chess-library accepts silently and that crashed or hung the engine under fuzzing (§8).
 
 **Pondering.** `go ponder …` searches the expected position with no time limit; `bestmove` is held until `ponderhit` or `stop`. On `ponderhit` the clock budget of that `go` command starts counting from the moment of `ponderhit` (the time spent pondering was the opponent's), and a search that already ended (depth limit, forced mate) answers at once. `stop` during ponder answers at once. `ponderhit` with no ponder search running is answered with `info string` and otherwise ignored.
 
@@ -192,7 +195,7 @@ Transport: UTF-8 lines over stdin/stdout. Every JSON reply is exactly one line: 
 
 **Chess960.** With `UCI_Chess960` on, FENs may use Shredder/X-FEN castling letters (`HFhf`), castling moves are read and written as king-takes-rook (`e1h1`), and every move in protocol output (`bestmove`, `pv`, JSON replies) uses that notation. With it off, a FEN whose castling field is not made of `KQkq-` is rejected (`invalid FEN: … need UCI_Chess960`), and castling is written `e1g1`.
 
-Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `PersonalityName`, `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo`, `Aggression`, `Caution`, `Contempt`, `BotMode`, `TargetElo`, `Temperature`, `BotMultiPV`, `BotSeed`.
+Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `SearchFeatures` (§4), `PersonalityName`, `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo`, `Aggression`, `Caution`, `Contempt`, `BotMode`, `TargetElo`, `Temperature`, `BotMultiPV`, `BotSeed`.
 
 ### 6.2 Utility extensions
 
@@ -202,12 +205,28 @@ Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `PersonalityName`, `W_
 | `divide <d>` (alias: `go perft <d>`) | `divide {"depth":d,"nodes":n,"time_ms":t,"nps":r,"moves":{"e2e4":n,...}}` |
 | `d` | `fen <FEN>` |
 | `see <uci>` | `see {"move":uci,"value":cp}`: static exchange evaluation of a legal move (mover's gain) |
+| `replay [quiet] (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after,"check":b[,"quiet":b]},...],"outcome":o}`: replays a game without touching the current position (below) |
 | `allocs` | `allocs {"count":n}`: global `operator new` calls since process start (diagnostic) |
 | `bench [depth <d>]` | `bench {"depth":d,"positions":8,"nodes":n,"time_ms":t,"nps":r,"per_position":[n1,...,n8]}` |
 
 `bench` searches 8 fixed positions (startpos, Kiwipete, the perft suite positions 3–6, a Greek-gift middlegame and a rook endgame) to depth *d* (default 10, range 1..20) with the neutral personality, MultiPV 1 and a cleared hash and history before **each** position, always on a 16 MB table (the user's Hash size is restored afterwards). Node counts therefore depend only on the code and *d*, not on earlier commands or the `Hash` size, and `nodes` is the engine's **signature**: any change to search or evaluation that alters it must be explained. The engine's personality is restored afterwards. `nps` = nodes × 1000 / max(1, time_ms). A `bench` interrupted by `stop` or `quit` answers `error {"command":"bench",...}` and never reports partial node counts as a signature (piped scripts should end at EOF, which lets it finish).
 
 At the end of every `go`, before `bestmove`, the engine emits `info string search nodes <n> aspiration_researches <k>`.
+
+**`replay`** turns a game into positions for PGN import and export (§7, `regence_sdk/pgn.py`). The start position is
+read and validated exactly like `position`. Each move may be UCI (`e2e4`, `e1h1` under Chess960) or SAN (`Nf3`,
+`exd6`, `e8=Q`, `O-O`; `0-0`, `e8Q` and `exd6e.p.` are accepted; trailing `+`, `#`, `!` and `?` are ignored). Each ply
+is answered with the move in the protocol's UCI notation, its SAN with check marks (`Qxf7#`), and the FEN after it.
+A SAN token must equal the SAN of exactly one legal move (minimal disambiguation, check marks ignored); the engine
+compares it with the SAN of every legal move instead of parsing it, so a malformed token is simply not found.
+`check` tells whether the side to move is in check after the move. With the keyword `quiet`, every ply also gets
+`quiet`: true when the position after it is not in check and the quiescence search of the neutral evaluation
+(`Searcher::quiescence_line`, the same one that gives `analyze_move` its quiet leaves) finds no capture better than
+standing pat. This is the quiet-position filter of the M10 tuning dataset; it costs one quiescence search per ply
+and may use the transposition table, so it is off by default. `outcome` describes the final position: `null` (game goes on), `"checkmate"`, `"stalemate"`,
+`"insufficient_material"`, `"fifty_moves"` or `"threefold_repetition"`. An illegal, ambiguous or malformed move
+is answered with `error {"command":"replay","message":"ply <n>: illegal move <m>"}` (n counts from 1). The current
+position never changes, whether the command succeeds or fails.
 
 ### 6.3 `eval_json`
 
@@ -314,6 +333,23 @@ Every known deviation from this spec has been closed; the list records where eac
   - The motif is **tactical** when a mate is involved, or when material + threats account for ≥ 50 % of the summed losses (negative delta_trace terms, tempo excluded: the leaf tempo flips with the parity of the PV length); **positional** otherwise; **none** for the best move.
   - `summary` is one or two Russian sentences: the classification, the loss in pawns versus the best move, and the main root cause.
 - `BotSelector.decide(analysis) → BotDecision`: implements §5.2–5.4 exactly. Presets live in `regence_sdk/personalities/*.json`, validated by `BotProfile`.
+- `EngineClient.replay(moves, fen=None) → ReplayResult`: the `replay` command (§6.2).
+- PGN (`regence_sdk/pgn.py`, written from scratch, export format of the PGN standard):
+  - `parse_pgn(text) → list[PgnGame]`: tags in file order (with `\"` and `\` escapes), the mainline moves as
+    written, the comments after each move (`{…}` and `;` comments, several per move allowed), NAGs (`$n`; the
+    suffixes `! ? !! ?? !? ?!` become `$1 $2 $3 $4 $5 $6`), a comment before the first move, and the result. Move
+    numbers are skipped. Variations `( … )` are skipped (nested ones too). A malformed game raises `PgnError`
+    with its line number.
+  - `write_pgn(game) → str`: tags in their order (the `Result` tag always equals the game result), a blank line,
+    movetext with move numbers (`12...` when Black moves first or after a comment), lines of at most 80 characters,
+    a blank line after the game. A `}` inside a comment is written as `)`. `parse_pgn(write_pgn(g)) == g` for
+    every game without variations.
+  - `replay_game(client, game) → ReplayResult`: positions of the game from its `FEN` tag (or the start
+    position).
+  - `coach_game(client, game, *, depth=10, multipv=3, side=None) → CoachedGame`: `CoachInterpreter` on every move
+    (of one side when `side` is given), with the history of the game as `position … moves`. The returned game
+    keeps the original comments and appends the Russian summary as one more comment; inaccuracy, mistake and
+    blunder add the NAGs `$6`, `$2` and `$4`.
 
 ## 8. Verification matrix
 
@@ -332,6 +368,12 @@ Every known deviation from this spec has been closed; the list records where eac
 | No crash, hang or out-of-bounds access on arbitrary JSON and command scripts; JSON reader invariants (error offset in range, depth limit, unique keys, exact integers) | `fuzz/` (libFuzzer + ASan/UBSan in CI; standalone driver with `_GLIBCXX_ASSERTIONS` on MinGW) |
 | No memory error or undefined behaviour in the functional suite | CI job `sanitizers` (pytest `-m "not slow and not timing"` against an ASan/UBSan engine) |
 | Elo/score conversion, pentanomial statistics, LLR and bounds, gauntlet fit, PGN pairing, bench guard | `test_match_tools.py` |
+| `replay` (SAN/UCI, annotations, castling incl. Chess960, promotion, en passant, outcomes, errors leave the position unchanged), PGN parse/write round trip on fastchess games, comments/NAGs/variations, coached export | `test_pgn.py` |
+| Tuning dataset: labels, FEN key, line format, seeded sampling, quiet plies only, skipped plies, unfinished and illegal games | `test_dataset.py` |
+| Evaluation parameters: groups and defaults, linear model of `eval_coeffs` within 8 cp on 50 positions, mirrored coefficients, each group moves `total` by count·Δ, caches cleared on change, bad values rejected | `test_eval_params.py` |
+| Tuner: sigmoid, tapered linear model, analytic gradient vs finite differences, K fit, recovery of known parameters, engine coefficients within 8 cp, defaults file round trip and consistency with the engine | `test_tune.py` |
+| Search feature switches: every pruning prunes at a fixed depth, SE only from depth 8, no null move without pieces, tactics under every switch set, bench independent of the option, state cleared on change | `test_search_features.py` |
+| `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.
 
@@ -351,6 +393,7 @@ Playing strength is measured only by games. Node counts and `bench` say whether 
 | `tools/sprt.py` | statistics written from scratch: Elo, confidence intervals, LLR, gauntlet fit | — |
 | `tools/build.py` | builds any git ref of Regence with `REGENCE_PORTABLE=ON` in its own worktree and checks its `bench` | — |
 | `tools/match.py` | command line: `sprt`, `gauntlet`, `verify` | — |
+| `tools/campaign.py` | unattended list of SPRTs on another machine (§9.6) | campaign file pins commits, benches and binary SHA-256 |
 
 Downloads and builds live in `.cache/` (git-ignored). Every downloaded file is checked against its pinned SHA-256 before use; a mismatch aborts.
 
@@ -365,7 +408,7 @@ Downloads and builds live in `.cache/` (git-ignored). Every downloaded file is c
 | Setting | STC | LTC |
 |---|---|---|
 | Time control | 8 s + 0.08 s | 40 s + 0.4 s |
-| Engine options | `Hash=16`, one thread (Lazy SMP scaling tests: `--dev-threads`/`--base-threads` set `Threads`, with concurrency × threads ≤ physical cores) | `Hash=64`, one thread |
+| Engine options | `Hash=16`, one thread; per side `--dev-option`/`--base-option NAME=VALUE` (e.g. `SyzygyPath` for a tablebase test, `Threads=4` for a Lazy SMP scaling test with concurrency × threads ≤ physical cores, recorded in `summary.json`) | `Hash=64`, one thread |
 | Book | `UHO_Lichess_4852_v1.epd` (unbalanced openings: fewer draws, so fewer games per decision; pairs cancel the colour bias), random order, fixed seed | same |
 | Adjudication | fishtest rules: resign after 3 consecutive moves with both engines reporting ≥ 600 cp for the same side; draw from move 34 after 8 consecutive moves within ±20 cp | same |
 
@@ -401,3 +444,116 @@ Several versions of **Stash** (Morgan Houppin, GPL-3.0; only the compiled binari
 | `v25.0` | 2932 | 18 |
 
 A first 8-game probe scored 7.5/8 against `v12` (1882) and `v14`, so `v12` was replaced by `v25.0` to bracket Regence from above. The list's ± is used as one standard deviation, which is conservative if it is a 95 % margin. Anchors are compiled from their pinned commits with the host `gcc` (`-O3`, SSE3 + POPCNT, the generic configuration of their own build files), one thread.
+
+### 9.6 Campaigns (unattended SPRTs)
+
+Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run python -m tools.campaign run`.
+
+- **Campaign file** `tools/campaigns/<name>.json` (pydantic, `extra="forbid"`): `engines` maps full commit SHAs to
+  their `bench` and, optionally, the SHA-256 of a prebuilt Windows binary; `jobs` lists SPRTs (`id`, `title`, `base`,
+  `dev`, `bounds` gainer|nonreg, `tc`, `dev_options`/`base_options` as `NAME=VALUE`, `max_games`). The placeholder
+  `{syzygy}` in an option stands for the tablebase directory. Without `--campaign`, `run` plays every campaign in name order (a campaign whose jobs are all done is skipped), so a new campaign file never leaves an older one unfinished.
+- **Engines**: binaries come from the orphan branch `sprt-engines` (`regence-<sha12>.exe`, built with
+  `REGENCE_PORTABLE=ON`), are checked against the pinned SHA-256 and then against their `bench`; a missing binary is
+  built from source (§9.2).
+- **Chunks**: each job plays chunks of 200 game pairs, each a separate fastchess run without `-sprt`, with opening
+  seed `20261118 + chunk index`. A run that is interrupted keeps the complete pairs of its last chunk; the next run
+  starts a new chunk. Pairs never span chunks (`tools/pgn.py` pairs games by `[FEN]` within one PGN).
+- **Verdict**: after every chunk, `tools/sprt.py` computes the pentanomial LLR over all pairs of the job with the
+  bounds of §9.3. The job ends at H0/H1, or at `max_games` (default 80,000) with the verdict `inconclusive`.
+  Checking only at chunk ends makes the test slightly more conservative than a game-by-game SPRT.
+- **Results**: committed and pushed to the branch `sprt-results` after every chunk: `<campaign>/status.json`, and at
+  the end of a job `<job>.json` plus `<job>.pgn.gz`. A failed push is a warning; everything stays in
+  `.cache/campaigns/<campaign>/`.
+- **Tablebases** for `{syzygy}`: the 290 Syzygy files of 3–5 pieces from Lichess, pinned by size and SHA-256 in
+  `tools/syzygy_345.json`, unless `--syzygy DIR` is given.
+- The runner is tied to fastchess like `tools.match` (kill-on-close job / parent-death signal) and keeps Windows
+  awake (`SetThreadExecutionState`) while it runs.
+
+## 10. Evaluation tuning (M10)
+
+### 10.1 Dataset (`tools/dataset.py`)
+
+`uv run python -m tools.dataset build [--pgn GLOB ...] [--out FILE] [--per-game N] [--skip-plies K] [--seed S]`
+turns finished games into labelled positions for a Texel-style tuner.
+
+- **Sources**: PGN files (default: every `games.pgn` of `.cache/matches/` and `.cache/campaigns/`), read with
+  `regence_sdk.pgn` and replayed with `replay quiet` (§6.2). Games without a result (`*`) and games with a move the
+  engine rejects are counted and skipped.
+- **Candidates**: the positions after ply `K + 1` onwards (default `K` = 8; SPRT games already start from book
+  positions) that are `quiet`: not in check, and the neutral quiescence search finds no capture better than
+  standing pat. The final position of a mate or stalemate is never quiet or has no moves, so it is not used.
+- **Sampling**: at most `N` positions per game (default 10), drawn without replacement with
+  `random.Random(f"{S}:{file}:{game index}")`, so the dataset depends only on the files, their order and `S`.
+  Positions are deduplicated by the first four FEN fields (the first occurrence wins).
+- **Label**: the game result for White, 1.0 / 0.5 / 0.0.
+- **Format**: one position per line, `<FEN> | <label>`, in the order of files, games and plies; next to it
+  `<out stem>.json` with the counts (`files`, `games`, `unfinished`, `illegal`, `candidates`, `positions`,
+  `duplicates`, `labels` {"1.0","0.5","0.0"}).
+
+### 10.2 Evaluation parameters (`eval_params`, `eval_coeffs`)
+
+Every constant the tuner may change is one `Score` {mg, eg} in a flat vector `EvalParams::v`
+(`core/include/eval_params.hpp`), read by the evaluator through one process-wide active copy. The defaults are the
+hand-set values, so `bench` and every `EvalTrace` stay identical. Groups, in index order:
+
+| Group | Size | Coefficient (count for White minus count for Black) |
+|---|---|---|
+| `material` | 5 | pieces of each type, pawn … queen |
+| `psqt_pawn` … `psqt_king` | 6 × 64 | the piece on that table square (index `sq ^ 56` for White, `sq` for Black, a8 = 0) |
+| `bishop_pair` | 1 | 1 per side with two or more bishops |
+| `doubled`, `isolated`, `backward` | 1 each | doubled pawns beyond the first per file; isolated; backward pawns |
+| `connected`, `passed` | 8 each | connected / passed pawns by relative rank |
+| `mobility` | 4 | Σ (mobility − baseline) of the knights, bishops, rooks, queens (baselines 4, 6, 7, 13 stay fixed) |
+| `king_shield`, `king_missing_shield`, `king_semiopen_file`, `king_open_file` | 1 each | per file next to and on the king's file |
+| `threat_by_pawn`, `threat_minor_on_major`, `threat_rook_on_queen`, `hanging_piece`, `hanging_pawn` | 1 each | as in §3 (credited to the attacking side) |
+| `space` | 1 | the space count |
+| `knight_outpost`, `bishop_outpost`, `rook_open_file`, `rook_semiopen_file`, `rook_seventh` | 1 each | as in §3 |
+| `tempo` | 1 | +1 White to move, −1 Black to move |
+
+Not tunable (they enter the evaluation non-linearly or index other tables): king-danger units and their
+quadratic scaling, mobility baselines, phase increments, SEE values.
+
+- `eval_params` → `eval_params {"groups":[{"name":n,"offset":o,"size":s},...],"mg":[...],"eg":[...]}`, the active
+  values.
+- `eval_params set <index> <mg> <eg>` changes one entry (integers, |value| ≤ 10,000) and `eval_params reset`
+  restores the defaults; both answer like `eval_params` and clear the transposition table, the histories and the
+  pawn cache, so no search reuses scores of other parameters. A bad index or value is an `error` and changes
+  nothing. Tuning and test command: a fresh engine always starts from the defaults (and `bench` from them).
+- `eval_coeffs` → `eval_coeffs {"phase":p,"total":t,"fixed":{"mg":m,"eg":e},"coeffs":[[index,count],...]}` for the
+  current position: `total` is the neutral White-POV evaluation (`eval_json`'s `total`), `coeffs` the non-zero
+  counts in index order, `fixed` the non-tunable king-danger part (White minus Black, untapered). With the active
+  values θ: `mg = Σ count·θ.mg + fixed.mg`, `eg = Σ count·θ.eg + fixed.eg`, and
+  `(mg·p + eg·(24 − p)) / 24` equals `total` up to the per-term truncation of `taper` (|error| < 8, one term
+  per domain). Mirroring a position negates every count and `fixed`.
+
+### 10.3 Tuner (`tools/tune.py`)
+
+Texel's method, written from scratch: minimise the mean squared error between the game result *R* (for White) and
+the expected score of the evaluation, σ(e) = 1 / (1 + 10^(−K·e/400)), over the quiet positions of §10.1.
+
+- `uv run python -m tools.tune coeffs [--dataset FILE] [--out FILE]` asks the engine for `eval_coeffs` (§10.2)
+  of every dataset position and stores them in a NumPy `.npz` (sparse rows: `indptr`, `index`, `count`; per
+  position `phase`, `fixed_mg`, `fixed_eg`, `total`, `result`, and `holdout` = CRC-32 of the FEN mod 10 == 0,
+  i.e. about 10 % kept out of the fit). Default: `.cache/dataset/coeffs.npz`.
+- `uv run python -m tools.tune fit [--coeffs FILE] [--epochs N] [--lr X] [--out FILE]`:
+  1. *e*(θ) = (MG·p + EG·(24 − p)) / 24 with MG = Σ count·θ.mg + fixed.mg (EG likewise): the linear model of
+     §10.2, without the per-term truncation.
+  2. *K* is fitted first on the training positions with the starting parameters (golden-section search on
+     [0.1, 3] for the minimum of the error) and then kept fixed, so the scale of the evaluation stays put.
+  3. Full-batch Adam (β₁ = 0.9, β₂ = 0.999, default 2,000 epochs, learning rate 1 cp) on all mg and eg values at
+     once; the gradient is exact (analytic). The king's material is not a parameter.
+     `--l2 λ` adds λ·Σ(θ − θ₀)² to the error (θ₀ = the starting values): a parameter seen in few positions
+     then stays near its start instead of absorbing the noise of those positions.
+  4. The result is rounded to integers. The output JSON holds `mg`, `eg`, `K`, the training and hold-out
+     errors before and after (after rounding), and the number of positions. Default: `.cache/dataset/tuned.json`.
+- A tuned set is applied by writing it as the defaults (§10.4) and is accepted only with an SPRT (§9.3).
+
+### 10.4 Defaults file (`core/src/eval_params_default.inc`)
+
+The default values of all 429 parameters live in one generated file, `core/src/eval_params_default.inc`: the
+initialiser of `EvalParams::v`, one `{mg, eg}` per entry, a comment with the group name before each group, and the
+PSQT groups as 8 entries per line from a8 to h1. `uv run python -m tools.tune apply [--params FILE]` writes it from
+a tuner result (or any JSON with `mg` and `eg`); `tools.tune apply --from-engine` writes the values of the built
+engine. The file is the only source of these numbers: the evaluator has no other copy, and a test checks that
+the built engine reports exactly the values in the file and that the file is in its canonical form.

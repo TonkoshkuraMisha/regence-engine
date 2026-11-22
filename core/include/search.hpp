@@ -64,22 +64,53 @@ struct SearchResult {
 // Called after each completed iteration with the current MultiPV lines.
 using InfoCallback = std::function<void(const SearchResult&)>;
 
+// Switches for single search techniques (ARCHITECTURE.md §4, "Feature switches"); all on by default.
+struct SearchFeatures {
+    bool rfp = true;
+    bool nmp = true;
+    bool iir = true;
+    bool se = true;
+    bool lmp = true;
+    bool futility = true;
+    bool see_pruning = true;
+    bool lmr = true;
+    bool correction = true;
+    bool aspiration = true;
+
+    bool operator==(const SearchFeatures&) const = default;
+};
+
 class Searcher {
    public:
     static constexpr int MAX_DEPTH = 64;
     static constexpr int ASPIRATION_DELTA = 25;
     static constexpr int ASPIRATION_MIN_DEPTH = 5;
     static constexpr int ASPIRATION_MAX_FAILS = 3;
+    static constexpr int TM_MAX_STABILITY = 5;
+    static constexpr int SE_MIN_DEPTH = 8;        // singular extensions (ARCHITECTURE.md §4)
+    static constexpr int SE_MAX_DOUBLE = 6;       // double extensions allowed along one line
 
     static constexpr int MAX_THREADS = 64;
 
-    Searcher();
+    // `hash_mb`: initial transposition-table size (set_hash changes it later).
+    explicit Searcher(std::size_t hash_mb = 16);
     ~Searcher();
     Searcher(const Searcher&) = delete;
     Searcher& operator=(const Searcher&) = delete;
 
     void set_hash(std::size_t mb) { tt_->resize(mb); }
     void clear();
+    void set_features(const SearchFeatures& f) {
+        features_ = f;
+        for (auto& h : helpers_) h->set_features(f);
+    }
+    [[nodiscard]] const SearchFeatures& features() const { return features_; }
+    // The evaluation parameters changed: forget every cached score (TT, histories, pawn cache).
+    void params_changed() {
+        clear();
+        pawn_cache_.clear();
+        for (auto& h : helpers_) h->pawn_cache_.clear();
+    }
     void set_personality(const Personality& p) {
         personality_ = p;
         tt_dirty_ = true;  // cached scores depend on the evaluation weights
@@ -127,7 +158,8 @@ class Searcher {
     std::shared_ptr<TranspositionTable> tt_;
     bool helper_ = false;
     std::vector<std::unique_ptr<Searcher>> helpers_;
-    PawnCache pawn_cache_;  // pure function of the pawn sets: never needs clearing
+    SearchFeatures features_;
+    PawnCache pawn_cache_;  // pure function of the pawn sets and the parameters: cleared by params_changed()
     Personality personality_;
     chess::Color root_color_ = chess::Color::WHITE;
     chess::Color tt_color_ = chess::Color::WHITE;
@@ -177,6 +209,10 @@ class Searcher {
     int stack_move_[MAX_PLY + 4]{};
     // Static eval of the negamax node at each ply; -INF_SCORE when in check (or at the root).
     int eval_stack_[MAX_PLY + 4]{};
+    // Move excluded from the node at each ply during a singular-extension verification search.
+    chess::Move excluded_[MAX_PLY + 4]{};
+    // Double extensions made on the line from the root to each ply.
+    int double_ext_[MAX_PLY + 4]{};
     chess::Move pv_[MAX_PLY + 4][MAX_PLY + 4]{};
     int pv_len_[MAX_PLY + 4]{};
     int lmr_[MAX_DEPTH + 1][64]{};

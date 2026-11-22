@@ -1,0 +1,6 @@
+setoption name SearchFeatures value all,-se,-nmp
+go depth 4
+setoption name SearchFeatures value none
+go depth 3
+setoption name SearchFeatures value bogus,,
+setoption name SearchFeatures value +

@@ -223,29 +223,74 @@ Every task below lands only with an SPRT pass (M7 protocol) recorded next to it,
   - *Measured first (2026-11-19, `bench depth 12`, pawn cache on, best 3 of 4 runs):* generating the legal moves a second time at every node costs **+79 ms of 1,591 (5.0 %)** in `negamax` and **+21 ms (1.3 %)** for the qsearch captures (node counts unchanged). Legal generation is therefore about 6 % of search time, and the pseudo-legal saving is only a part of that: low priority next to evaluation (about 40 %)
 - [ ] Pruning and reductions: futility pruning, SEE pruning of quiet moves and captures in the main search, internal iterative reductions (IIR), ProbCut, "improving" flag feeding RFP/LMP/LMR
   - [x] IIR, improving (RFP/LMP/LMR), futility, SEE pruning — `87e68c4`, bench 1,305,464 → **271,554**. SPRT STC [0, 5] vs `e19a372` (2026-11-20, `.cache/matches/20261120-075547-*`): **H1** after 456 games, pentanomial [2, 26, 82, 81, 37], **+97.7 Elo** (95 %: +75.6 … +120.7), LLR 4.11 (fastchess 2.96, verdicts agree). Coaching fixtures re-done in `7ba5c22` (one position per motif, same explanation at depths 7–10); allocation test at depth 12
-  - [ ] ProbCut
-- [ ] Extensions: singular extensions (plus double/negative extensions)
+  - [ ] ProbCut — written on branch `m9-probcut` (`50fc83f`, PROBCUT_MIN_DEPTH 5, margin 200; bench 247,731 → 275,683). It shifted the `bxc3` coaching fixture (psqt −46 overtook pawn_structure −36 at depth 8); the fixture was strengthened in `e05f485` (same explanation at depths 7–12 on three builds). SPRT STC [0, 5] vs `e05f485` (2026-11-21/22, `.cache/matches/20261121-141855-*`): **no verdict, stopped by hand** after 19,300 games (27 h), pentanomial [672, 2194, 3775, 2303, 706], **+3.2 Elo** (95 %: −0.3 … +6.7), LLR 1.06 (fastchess 1.06). The true gain sits near the middle of [0, 5], where SPRT can run indefinitely. **Not merged** (user, 2026-11-22); revisit after singular extensions are on master, with a tuned margin
+- [x] Extensions: singular extensions (plus double/negative extensions)
+  - Written on branch `m9-singular` (`44a997f`): SE from depth 8, β_s = tt_score − 2·depth at depth (depth−1)/2, double extensions capped at 6 per path, multi-cut, −1 extension; bench 247,731 → 500,127. SPRT STC [0, 5] vs `363fd4e` (2026-11-21, `.cache/matches/20261121-130427-*`): **H1** after 860 games, pentanomial [9, 81, 184, 116, 40], **+39.4 Elo** (95 %: +24.0 … +54.9), LLR 3.03 (fastchess 2.97, verdicts agree). Merged into master as `b7b7d58` (2026-11-22; one conflict in `search.hpp` constants, bench **500,127** as on the branch)
 - [x] Histories: history gravity update, capture history, counter-move and continuation history (1 and 2 ply); history-adjusted LMR
   - `e19a372`, bench 1,221,316 → **1,305,464**. SPRT STC [0, 5] vs `1373a4f` (2026-11-20, `.cache/matches/20261120-055008-*`): **H1** after 1,434 games, pentanomial [39, 136, 283, 182, 77], **+29.6 Elo** (95 %: +16.5 … +42.9), LLR 3.03 (fastchess 2.96, verdicts agree). Two earlier runs were interrupted (1,607 and 1,175 games, both about +8 Elo, no verdict)
 - [x] Correction history (pawn-structure keyed static-eval correction)
   - `1f7613b`: bench 271,554 → **247,731**; pruning eval only (qsearch stand-pat stays raw, so leaf scores equal `EvalTrace`); 584 tests green, clang-tidy clean. SPRT STC [0, 5] vs `87e68c4` (2026-11-20, `.cache/matches/20261120-083523-*`): **H1** after 3,268 games, pentanomial [91, 353, 659, 401, 130], **+13.4 Elo** (95 %: +5.0 … +21.8), LLR 2.96 (fastchess 2.95, verdicts agree)
-- [ ] Time management: soft limit scaled by best-move stability and score drop
+- [x] Time management: soft limit scaled by best-move stability and score drop
+  - Written on branch `m9-time` (`bfe2bfb`): scale = (150 − 13·stability)·drop/100, drop clamped to [90, 160], stability capped at 5; a single legal move is played after depth 1 (test: 1,739 ms before, instant after). Bench unchanged (247,731). SPRT STC [0, 5] vs `6da70ab` (2026-11-21, `.cache/matches/20261121-094425-*`): **H1** after 2,346 games, pentanomial [53, 253, 483, 295, 89], **+16.9 Elo** (95 %: +7.2 … +26.6), LLR 2.97 (fastchess 2.95, verdicts agree). Two earlier runs were stopped by the low-memory guard (2,880 games, +12.3 ± 8.6, LLR 2.57; 440 games). Merged into master as `1ae4414` (2026-11-22, bench 247,731 unchanged)
 - [ ] Lazy SMP behind `Threads` with a shared lock-free TT; determinism tests keep `Threads=1`; scaling measured by SPRT 1 vs 2 vs 4 threads
+  - Written on branch `m9-smp` (`c755c9f`): `Threads` 1–64, helpers search infinite with MultiPV 1, TT slot = two relaxed atomics {key^data, data}; only `go` uses threads (`bench`, `analyze_move` stay single-threaded and deterministic). Tests: mates with 4 threads, infinite + stop < 0.5 s, 30 short searches, bench/analyze_move independent of `Threads`. `0c658ad`: `tools.match --dev-threads/--base-threads` (replaced by the generic `--dev-option Threads=N` when master was merged in). In campaign `2026-11-22` (`tools.campaign`): non-regression SPRT [−5, 0] at 1 thread vs `363fd4e` (`smp-nonreg`), then 4 vs 1 threads (`smp-4v1`, gainer; DoD: ≥ +100 Elo)
+- [ ] Merge the passing branches into master **one at a time** (all four start from `363fd4e`; SE and ProbCut both change depth and may interact): after each merge, a short non-regression SPRT [−5, 0] and the coaching tests
+  - 2026-11-22: `m9-time` → `1ae4414` (bench 247,731), `m9-singular` → `b7b7d58` (bench 500,127). On `b7b7d58`: build 0 warnings, clang-tidy clean on `search.cpp`, ruff/format/mypy clean, **595 passed** (coaching fixtures included). Open: non-regression SPRT [−5, 0] of `b7b7d58` vs `44a997f` (SE alone; checks the time-management × SE interaction), job `time-se-nonreg` of campaign `2026-11-22`; `m9-smp` after its own SPRT
+- [ ] Tune the constants of the new techniques (SE margin and depth, ProbCut margin, time-management factors), one SPRT per change
+- [x] Unit tests for the M9 search changes where a behaviour can be pinned (most are covered only by SPRT and the general suite; time management and Lazy SMP have their own)
+  - 2026-11-23: UCI option `SearchFeatures` (ARCHITECTURE §4, "Feature switches") turns `rfp`, `nmp`, `iir`, `se`, `lmp`, `futility`, `see_pruning`, `lmr`, `correction`, `aspiration` off one by one (bench always with all on; unchanged 500,127). `tests/test_search_features.py` (21 tests, 5 s): each of the 7 prunings shrinks the depth-9 trees of 5 positions, SE/correction/aspiration change them, SE does nothing below depth 8, the null move is never tried without pieces (identical trees in a pawn ending), Qxf7# is found under 5 switch sets, bad values are errors, setting the option clears TT and histories. Mutations (unwired nmp/se/iir switch, SE from depth 6) each fail a test. It also enables ablation SPRTs without rebuilding: `--dev-option SearchFeatures=all,-se`
 - [ ] Re-run all M3 tactical tests (mates 11/11, WAC subset) and the M4/M5 coaching tests after each change: explainability must not regress
 
 **DoD:** cumulative SPRT-verified gain over v0.1.1 recorded with the M7 gauntlet rating; 4-thread scaling ≥ +100 Elo over 1 thread at STC; all existing tests green.
 
+**DoD status (2026-11-20, master `6da70ab`, bench 247,731):**
+- Cumulative SPRT STC [0, 5] vs `v0.1.1` (`.cache/matches/20261120-151310-*`): **H1** after 474 games, pentanomial [7, 14, 59, 87, 70], **+155.5 Elo** (95 %: +129.2 … +183.6), LLR 5.51 (fastchess 2.95, verdicts agree).
+- Gauntlet (`.cache/matches/20261120-155218-gauntlet-6da70ab0`): Stash 19/21/25, 200 pairs each at 10+0.1, `noob_3moves.epd`, concurrency 4, 1,200 games, 0 unpaired. Scores 93.0 / 80.9 / 48.4 %; **about 2937 CCRL Blitz (95 %: 2907–2967)**, σ_stat 10.9, σ_anchor 10.6; Stash 19 flagged (outside [0.1, 0.9]). Up from 2750 for `dfdb5ec`; the next gauntlet needs an anchor near 3100.
+- Open: the 4-thread scaling SPRT (Lazy SMP is still to land); a long-time-control check (see Release 0.2.0).
+
 ---
 
-## Milestone 10 — Evaluation tuning and NNUE decision
+## Release 0.2.0 — "strength release" (M7, M8 and the merged part of M9)
 
-- [ ] Tuning dataset: positions from self-play (M7 harness) labelled with game results, quiet-position filter; generation script in `tools/`
-- [ ] Texel / gradient-descent tuner for all HCE parameters (PSQT, feature bonuses), written from scratch; tuned values must keep exact `EvalTrace` decomposition and mirror symmetry (M2 tests unchanged)
+From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all five jobs).
+
+- [x] CI reads the expected sanitizer bench from the last `Bench:` line in the history instead of a hard-coded number (`363fd4e`; run 44742082499 had failed on 1,221,316 vs 247,731 and skipped pytest under ASan/UBSan)
+- [x] User guide in Russian, `docs/GUIDE.md` (build, use, test, measure, release, deploy), kept current by `tests/test_docs.py` and the `CLAUDE.md` §5 rule (`fd5c943`, pushed 2026-11-20)
+- [ ] **Blocker:** `README.md` rating and bench: replace 2750 (`dfdb5ec`) with the latest gauntlet (2937, 95 %: 2907–2967 for `6da70ab`, or a re-run on the final master if M9 branches merge) and the command to reproduce it
+- [ ] **Blocker:** version 0.2.0 in `pyproject.toml`, `regence_sdk.__version__` and the engine `id name` (CI checks they match); release notes: strength change, new bench, maximum `Threads`
+- [ ] **Blocker:** honest bot description: README and release notes state that `TargetElo` levels and `club_1400` are not calibrated and that bots got stronger with M9 (or the bot presets are held back until M11)
+- [ ] Long-time-control check: master vs `v0.1.1` at 40+0.4, non-regression bounds [−5, 0] (aggressive pruning can win at STC and lose at LTC; about one night on this laptop)
+- [ ] SPRT the four M9 branches (`m9-time`, `m9-singular`, `m9-probcut`, `m9-smp`); what passes ships in 0.2.0
+- [ ] Re-run the gauntlet on the final master with a stronger anchor (about 3100 CCRL Blitz): Stash 19 is no longer informative (93 %), Stash 25 is at 48 %
+- [ ] Tag, CI artifacts, `SHA256SUMS`, GitHub release (steps in `docs/GUIDE.md` §9)
+
+## Technical debt and risks (2026-11-20 review)
+
+- [ ] Coaching explanations depend on the search tree: keep fixtures "by motif" (stable across depths 7–12 and builds) and run the coaching tests on every M9–M10 commit
+- [ ] All anchors are one family (Stash), so their rating errors are correlated: add at least one anchor of another family to the gauntlet
+- [x] Command-handler fuzzing is slow in CI (about 7k runs in 4 min, one engine per run): schedule a long local run, or reuse one engine across inputs
+  - 2026-11-23: the time went into constructing each input's engine: the `Searcher` built a 16 MB table and then `setoption name Hash value 1` rebuilt it at 1 MB. `UciEngine(hash_mb)` and `Searcher(hash_mb)` now size the table once; the fuzz target asks for 1 MB. Locally 3,000 runs 37.2 s → 5.6 s (6.6×; construction alone was 17.6 of 19.4 s after the first half of the fix), 20,000 runs in 28 s. Inputs still get a fresh engine each (reproducible findings). Windows CI now runs 30,000 inputs instead of 5,000; the Linux job is time-bounded and simply gets through more. Bench unchanged (500,127)
+- [ ] Matches run on one 6-core / 16 GB laptop (two SPRTs killed by low memory): keep concurrency ≤ 4 and nothing heavy in parallel; move M10/M11 to a machine with more cores
+  - 2026-11-22: interrupted runs on the laptop (ProbCut stopped after 19,300 games, the SMP run lost to the laptop being needed) → **SPRTs no longer run on the laptop**. `tools.campaign` (ARCHITECTURE §9.6) plays a campaign file on another machine from one command: prebuilt engines from branch `sprt-engines`, resumable 400-game chunks, verdict over all chunks, results pushed to branch `sprt-results`. Verified end to end on a scratch clone with a local origin (engine fetched from the branch and SHA-checked, results pushed, a run killed mid-chunk resumed and kept its 6 games). Campaign `2026-11-22`: `syzygy-nonreg`, `smp-nonreg`, `smp-4v1`, `time-se-nonreg`
+- [ ] Commit `87e68c4` on master fails the tests (fixtures fixed in the next commit), which hurts `git bisect`: history is kept, but from now on a search commit lands together with its test updates
+- [ ] TDD red phase was often after the fact in M1–M3 (mutation checks compensate): write the failing test first for every new task
+- [ ] Coaching texts are Russian only
+
+---
+
+## Milestone 10 — Evaluation tuning (pure HCE)
+
+- [x] Tuning dataset: positions from self-play (M7 harness) labelled with game results, quiet-position filter; generation script in `tools/`
+  - `uv run python -m tools.dataset build` (ARCHITECTURE §10.1): every finished game of `.cache/matches` and `.cache/campaigns`, replayed with the new `replay quiet` (per ply: `check`, and `quiet` = not in check and the neutral quiescence search finds no capture beating stand-pat), ≤ 10 quiet positions per game after ply 8, seeded per file and game, deduplicated by the first four FEN fields, label = result for White. 2026-11-22 on this laptop: **425,355 positions** from 43,007 SPRT games (15 files, 0 unfinished, 0 illegal; 3,336,801 candidates, 4,345 duplicates; labels 1.0/0.5/0.0 = 145,184/156,186/123,985), 10 min on one core, 25 MB in `.cache/dataset/positions.txt` (not committed). `tests/test_dataset.py` 7 tests + `test_replay_marks_checks_and_quiet_positions`; mutations (no quiet filter, no skipped plies, unseeded RNG) each fail a test
+- [x] Texel / gradient-descent tuner for all HCE parameters (PSQT, feature bonuses), written from scratch; tuned values must keep exact `EvalTrace` decomposition and mirror symmetry (M2 tests unchanged)
+  - `4df629f`: the 429 tunable constants are one `{mg, eg}` vector (`core/include/eval_params.hpp`, 30 groups); `eval_params [set|reset]` and `eval_coeffs` (ARCHITECTURE §10.2). The evaluation stays exact and symmetric by construction (every constant still goes through the same `EvalTrace` terms); `tests/test_eval_params.py` checks the linear model against the evaluator on 50 positions (< 8 cp), mirrored coefficients, and that each group moves `total` by count·Δ. Bench unchanged.
+  - `8fb1671`, `97ad0ab`: `tools/tune.py` (ARCHITECTURE §10.3–10.4): `coeffs` (425,355 positions in 73 s), `fit` (K by golden section, full-batch Adam, exact gradient, 10 % hold-out, `--l2`), `apply` → `core/src/eval_params_default.inc`, now the only source of the default values. `tests/test_tune.py` 10 tests (gradient vs finite differences, K recovery, recovery of known parameters, defaults file consistent with the engine); mutations of gradient, Adam step, golden section and hold-out each fail a test.
+  - 2026-11-23 fits on this laptop (one core): no L2, 2,000 epochs, 850 s: MSE 0.09281 → 0.08797 (hold-out 0.09270 → 0.08795), but rare parameters went extreme (+624 mg for a king square seen in 409 positions, queen 1025 → 1420). `--l2 1e-8`, 1,000 epochs: 0.08873 / hold-out 0.08861, every change ≤ 59 cp, scale 0.995 → the SPRT candidate `d391f02` on branch `m10-texel` (bench 419,360). `--l2 1e-7`: hold-out 0.08983, changes ≤ 17 cp.
 - [ ] SPRT: tuned vs hand-set parameters
-- [ ] **Decision required from the user before any NNUE work:** (a) stay pure HCE (explanations describe exactly the evaluation that plays), or (b) hybrid — NNUE chooses moves, HCE explains them, accepting that the explanation no longer describes the playing evaluation. The choice and its consequences for `ARCHITECTURE.md` §3/§7 are recorded here
-- [ ] If (b): NNUE architecture, trainer and net licence in `ARCHITECTURE.md`; incremental accumulator; net embedded in the binary; SIMD paths for x86-64-v3 with the bench signature fixed per net
+  - Queued as job `texel-gainer` of campaign `2026-11-23` (gainer [0, 5], `d391f02` vs `03ac4cf`; binaries on `sprt-engines`). If it passes: update the six tests that pin old values or depend on them (see the commit message of `d391f02`), re-check the coaching fixtures, merge
+- [x] **NNUE decision (user, 2026-11-20): (a) pure HCE.** Explanations describe exactly the evaluation that plays; about 2950 CCRL Blitz is judged enough for amateurs, masters and grandmasters. No NNUE or hybrid work is planned; recorded as invariant 4 in `ARCHITECTURE.md` §3.4
 
-**DoD:** tuned HCE passes SPRT against the hand-set one; the NNUE decision is recorded; if (b), NNUE passes SPRT and the coaching tests still pass on the HCE explanations.
+**DoD:** tuned HCE passes SPRT against the hand-set one; exact `EvalTrace` decomposition and mirror symmetry unchanged; coaching tests green.
 
 ---
 
@@ -256,5 +301,29 @@ Every task below lands only with an SPRT pass (M7 protocol) recorded next to it,
 - [ ] Re-check each preset (`tal_attacker`, `petrosian_iron`, `capablanca_clarity`, `kasparov_dynamic`, `club_1400`): measured rating recorded; `club_1400` within ±100 of 1400
 - [ ] Style persistence after calibration: Tal vs Petrosian statistical test still passes with the fitted constants
 - [ ] Human-likeness check (optional): move-matching rate against a public human-games dataset at the matching rating band, compared with a plain node-limited engine
+- [ ] Human opening book per rating band: built by a `tools/` script from the Lichess open database (CC0, database.lichess.org), moves with their frequencies per band (e.g. 800–1200, 1200–1600, …), a compact file shipped with the SDK (tens of MB, not a database); the bot plays from the book of its `TargetElo` band, then hands over to search. Calibration gauntlets are played with the book on
 
 **DoD:** a calibration table (target vs measured rating with error bars) in this file and in `README.md`; every level within ±100 Elo; all M5 bot tests green.
+
+---
+
+## Milestone 12 — Syzygy endgame tablebases
+
+Exact results for positions with up to 7 pieces: the engine stops misplaying simple endgames and the coach can state "theoretical draw / win" as a fact.
+
+- [ ] Probing with Fathom (MIT; pinned by commit like `chess-library`, notice in `THIRD_PARTY_NOTICES.md`): WDL in search (cutoffs with TB scores), DTZ at the root (move choice that keeps the win under the 50-move rule)
+- [ ] UCI options `SyzygyPath` and `SyzygyProbeLimit`; `info tbhits`; files are never shipped, the user downloads them (`docs/GUIDE.md`: 3–5 pieces about 1 GB, 6 pieces about 150 GB, 7 pieces about 17 TB; https://tablebase.lichess.ovh/tables/standard/)
+- [ ] Coaching: `analyze_move` and the coach report a tablebase result (win/draw/loss and distance) when the position is in the tables; the `EvalTrace` explanation stays for positions outside them; Russian texts
+- [ ] Tests on the 3–4–5 set (CI downloads and caches only the few files the tests need): known KPK/KRK/KQKR results, a position where only DTZ keeps the win, no change without `SyzygyPath` (bench unchanged)
+- [ ] SPRT with 3–4–5 tables vs without (non-regression at least)
+- [x] SDK: PGN import/export (`regence_sdk/pgn.py`): read a game into positions and moves for the coach, write a coached game back as PGN with the explanations as comments; round-trip test on the M7 match PGNs
+  - Engine command `replay` (ARCHITECTURE §6.2): SAN or UCI per move, SAN matched against the SAN of every legal move (no SAN parser sees the input), UCI/SAN/FEN per ply and the outcome; `position` and `replay` share one start-position validator. SDK: `EngineClient.replay`, `regence_sdk/pgn.py` (`parse_pgn`, `write_pgn`, `replay_game`, `coach_game` with NAGs $6/$2/$4 and the Russian summary as a comment). `tests/test_pgn.py`: 36 tests incl. a round trip of 4 fastchess games from the M7 SPRT (`tests/data/fastchess_games.pgn`, comments per move, ≤ 80-character lines) and their replay to `PlyCount`; Scholar's mate coached at depth 6 flags 3...Nf6 as a blunder. Mutation checks: 4 engine and 8 SDK mutations each fail at least one test. New fuzz seed `fuzz/corpus/uci/replay.txt`
+
+**DoD:** tablebase probing behind `SyzygyPath` with tests; bench unchanged when the option is empty; coaching states tablebase results in Russian; SPRT recorded.
+
+---
+
+## Not planned (decisions)
+
+- **NNUE or any opaque evaluator** — pure HCE (user, 2026-11-20; `ARCHITECTURE.md` §3.4, M10).
+- **A home-grown chess game database (ChessBase-style)** — user, 2026-11-20. Storing and searching games is solved by ordinary databases (SQLite/PostgreSQL with a position index), the value of commercial databases is their data, and open data exists (Lichess, CC0). What we need from such databases is covered elsewhere: Syzygy tables and PGN import/export in the SDK (M12), a human opening book (M11); storing users' games belongs to the application built on the SDK.

@@ -54,7 +54,9 @@ U64 attackers_to(const Board& b, Square sq, U64 occ) {
 
 }  // namespace
 
-Searcher::Searcher() : Searcher(std::make_shared<TranspositionTable>()) { helper_ = false; }
+Searcher::Searcher(std::size_t hash_mb) : Searcher(std::make_shared<TranspositionTable>(hash_mb)) {
+    helper_ = false;
+}
 
 Searcher::Searcher(std::shared_ptr<TranspositionTable> tt) : tt_(std::move(tt)), helper_(true) {
     for (int d = 1; d <= MAX_DEPTH; ++d)
@@ -75,6 +77,7 @@ void Searcher::ensure_helpers(int count) {
     while (static_cast<int>(helpers_.size()) < count) {
         auto h = std::unique_ptr<Searcher>(new Searcher(tt_));
         h->set_personality(personality_);
+        h->set_features(features_);
         helpers_.push_back(std::move(h));
     }
 }
@@ -360,14 +363,17 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     TTEntry e;
     const bool hit = tt_->probe(key, e);
     const Move tt_move = hit ? Move(e.move) : Move(Move::NO_MOVE);
-    if (hit && !pv_node && e.depth >= depth) {
+    // A singular verification search re-enters this node without its TT move: no TT cutoff, pruning or store.
+    const Move excluded = excluded_[ply];
+    const bool verifying = excluded.move() != Move::NO_MOVE;
+    if (hit && !pv_node && !verifying && e.depth >= depth) {
         const int s = score_from_tt(e.score, ply);
         if (e.bound == BOUND_EXACT || (e.bound == BOUND_LOWER && s >= beta) || (e.bound == BOUND_UPPER && s <= alpha))
             return s;
     }
 
     // Internal iterative reduction: without a TT move this node is searched one ply shallower.
-    if (depth >= 4 && tt_move.move() == Move::NO_MOVE) --depth;
+    if (features_.iir && depth >= 4 && tt_move.move() == Move::NO_MOVE) --depth;
 
     const int stm = board_.sideToMove() == Color::WHITE ? 0 : 1;
     const int raw_eval = in_check ? -INF_SCORE : evaluate();
@@ -384,13 +390,15 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
             improving = true;
     }
 
-    if (!pv_node && !in_check) {
+    if (!pv_node && !in_check && !verifying) {
         // Reverse futility pruning.
-        if (depth <= 6 && std::abs(beta) < MATE_BOUND && static_eval - 80 * (depth - (improving ? 1 : 0)) >= beta)
+        if (features_.rfp && depth <= 6 && std::abs(beta) < MATE_BOUND &&
+            static_eval - 80 * (depth - (improving ? 1 : 0)) >= beta)
             return static_eval;
 
         // Null-move pruning.
-        if (null_allowed && depth >= 3 && static_eval >= beta && board_.hasNonPawnMaterial(board_.sideToMove())) {
+        if (features_.nmp && null_allowed && depth >= 3 && static_eval >= beta &&
+            board_.hasNonPawnMaterial(board_.sideToMove())) {
             const int r = 3 + depth / 6;
             stack_move_[ply] = -1;
             board_.makeNullMove();
@@ -408,6 +416,29 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
     int scores[constants::MAX_MOVES];
     score_moves(moves, scores, tt_move, ply);
 
+    // Singular extension: the TT move is extended when every other move fails low against a margin
+    // below its TT score in a reduced search; multi-cut and a negative extension otherwise.
+    int tt_ext = 0;
+    if (features_.se && !verifying && depth >= SE_MIN_DEPTH && hit && tt_move.move() != Move::NO_MOVE &&
+        e.depth >= depth - 3 &&
+        (e.bound == BOUND_LOWER || e.bound == BOUND_EXACT)) {
+        const int tt_score = score_from_tt(e.score, ply);
+        if (std::abs(tt_score) < MATE_BOUND) {
+            const int singular_beta = tt_score - 2 * depth;
+            excluded_[ply] = tt_move;
+            const int s = negamax(singular_beta - 1, singular_beta, (depth - 1) / 2, ply, false);
+            excluded_[ply] = Move(Move::NO_MOVE);
+            if (can_stop_ && stop_.load(std::memory_order_relaxed)) return 0;
+            if (s < singular_beta) {
+                tt_ext = !pv_node && s < singular_beta - 20 && double_ext_[ply] < SE_MAX_DOUBLE ? 2 : 1;
+            } else if (!pv_node && singular_beta >= beta) {
+                return singular_beta;
+            } else if (tt_score >= beta) {
+                tt_ext = -1;
+            }
+        }
+    }
+
     const int orig_alpha = alpha;
     int best = -INF_SCORE;
     Move best_move(Move::NO_MOVE);
@@ -419,19 +450,23 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
 
     for (int i = 0; i < static_cast<int>(moves.size()); ++i) {
         const Move m = pick_next(moves, scores, i);
+        if (m == excluded) continue;
         const bool capture = board_.isCapture(m);
         const bool quiet = !capture && m.typeOf() != Move::PROMOTION;
 
         if (searched > 0 && best > -MATE_BOUND) {
             if (!pv_node && !in_check && quiet) {
                 // Late move pruning of quiet moves near the leaves.
-                if (depth <= 3 && searched >= (improving ? 4 + 2 * depth * depth : 2 + depth * depth)) continue;
+                if (features_.lmp && depth <= 3 &&
+                    searched >= (improving ? 4 + 2 * depth * depth : 2 + depth * depth))
+                    continue;
                 // Futility pruning: a quiet move that does not give check cannot lift the static eval to alpha.
-                if (depth <= 6 && static_eval + 120 + 100 * depth <= alpha && board_.givesCheck(m) == CheckType::NO_CHECK)
+                if (features_.futility && depth <= 6 && static_eval + 120 + 100 * depth <= alpha &&
+                    board_.givesCheck(m) == CheckType::NO_CHECK)
                     continue;
             }
             // SEE pruning: losing captures, and quiet moves that put a piece en prise.
-            if (depth <= 8) {
+            if (features_.see_pruning && depth <= 8) {
                 if (quiet && see(board_, m) < -30 * depth * depth) continue;
                 if (capture && scores[i] < 0 && see(board_, m) < -100 * depth) continue;
             }
@@ -441,13 +476,15 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
         stack_move_[ply] = piece_to(m);
         board_.makeMove(m);
         const bool gives_check = board_.inCheck();
-        const int new_depth = depth - 1;
+        const int ext = m == tt_move ? tt_ext : 0;
+        const int new_depth = depth - 1 + ext;
+        double_ext_[ply + 1] = double_ext_[ply] + (ext == 2 ? 1 : 0);
         int score;
         if (searched == 0) {
             score = -negamax(-beta, -alpha, new_depth, ply + 1, true);
         } else {
             int r = 0;
-            if (depth >= 3 && searched >= 3 && quiet && !in_check && !gives_check) {
+            if (features_.lmr && depth >= 3 && searched >= 3 && quiet && !in_check && !gives_check) {
                 r = lmr_[std::min(depth, MAX_DEPTH)][std::min(searched, 63)];
                 if (pv_node) --r;
                 if (m == killers_[ply][0] || m == killers_[ply][1]) --r;
@@ -491,12 +528,14 @@ int Searcher::negamax(int alpha, int beta, int depth, int ply, bool null_allowed
         if (capture && capture_count < 32) captures[capture_count++] = m;
     }
 
+    if (verifying) return best;
     const Bound bound = best >= beta ? BOUND_LOWER : (alpha > orig_alpha ? BOUND_EXACT : BOUND_UPPER);
     tt_->store(key, depth, score_to_tt(best, ply), bound, best_move.move());
     // Correction history learns from quiet results that bound the static eval on the informative side.
     const bool quiet_best = best_move.move() == Move::NO_MOVE ||
                             (!board_.isCapture(best_move) && best_move.typeOf() != Move::PROMOTION);
-    if (!in_check && quiet_best && !is_mate_score(best) && !(bound == BOUND_LOWER && best <= static_eval) &&
+    if (features_.correction && !in_check && quiet_best && !is_mate_score(best) &&
+        !(bound == BOUND_LOWER && best <= static_eval) &&
         !(bound == BOUND_UPPER && best >= static_eval))
         update_correction(stm, raw_eval, best, depth);
     return best;
@@ -513,6 +552,7 @@ void Searcher::search_root(int depth, int alpha, int beta, const std::vector<Mov
         if (std::find(excluded.begin(), excluded.end(), m) != excluded.end()) continue;
 
         stack_move_[0] = piece_to(m);
+        double_ext_[1] = 0;
         eval_stack_[0] = -INF_SCORE;  // the root has no static eval: its children compare with ply 4 or count as improving
         board_.makeMove(m);
         ++nodes_;
@@ -669,6 +709,12 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     const int multipv = std::clamp(limits.multipv, 1, static_cast<int>(root_moves_.size()));
     const int max_depth = limits.depth > 0 ? std::min(limits.depth, MAX_DEPTH) : MAX_DEPTH;
 
+    // Clock management state (ARCHITECTURE.md §4, Time): how many iterations in a row kept the best move,
+    // and the previous iteration's score.
+    Move prev_best(Move::NO_MOVE);
+    int stability = 0;
+    int prev_score = 0;
+
     for (int depth = 1; depth <= max_depth; ++depth) {
         std::vector<RootLine> lines;
         std::vector<Move> excluded;
@@ -679,7 +725,7 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
             // Aspiration windows (ARCHITECTURE.md §4) on line 1 from depth 5,
             // unless the previous score is a mate score.
             int alpha = -INF_SCORE, beta = INF_SCORE, delta = ASPIRATION_DELTA, fails = 0;
-            const bool aspirate = pvi == 0 && depth >= ASPIRATION_MIN_DEPTH && !result.lines.empty() &&
+            const bool aspirate = features_.aspiration && pvi == 0 && depth >= ASPIRATION_MIN_DEPTH && !result.lines.empty() &&
                                   !is_mate_score(result.lines.front().score);
             if (aspirate) {
                 alpha = std::max(-INF_SCORE, result.lines.front().score - delta);
@@ -745,7 +791,23 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
         if (on_info) on_info(result);
 
         if (limits.infinite || pondering_.load(std::memory_order_acquire)) continue;
-        if (soft_ms_ > 0 && elapsed_ms() >= soft_ms_ * 6 / 10) break;
+        if (soft_ms_ > 0) {
+            // A forced move needs no thought.
+            if (root_moves_.size() == 1) break;
+            const Move best_now = result.lines.front().move;
+            const int score_now = result.lines.front().score;
+            stability = best_now == prev_best ? std::min(stability + 1, TM_MAX_STABILITY) : 0;
+            // Scale (in percent): 150 for a new best move down to 85 after 5 stable iterations,
+            // times 100 + drop·2/3 for a score that fell since the last iteration (clamped to [90, 160]).
+            std::int64_t scale = 150 - 13 * stability;
+            if (depth > 1 && !is_mate_score(score_now) && !is_mate_score(prev_score)) {
+                const int drop = std::clamp(100 + (prev_score - score_now) * 2 / 3, 90, 160);
+                scale = scale * drop / 100;
+            }
+            prev_best = best_now;
+            prev_score = score_now;
+            if (elapsed_ms() * 100 >= soft_ms_ * 6 / 10 * scale) break;
+        }
         if (node_limit_ > 0 && nodes_ >= node_limit_) break;
         // A forced mate found with a full-width search cannot improve further.
         if (limits.depth == 0 && is_mate_score(result.lines.front().score) && depth >= 2 * mate_in_moves(std::abs(result.lines.front().score)) + 2)

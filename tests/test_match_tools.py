@@ -16,7 +16,7 @@ import psutil
 import pytest
 
 from tools.build import expected_bench
-from tools.match import engine_args, fastchess_llr, fastchess_verdict
+from tools.match import engine_options, fastchess_llr, fastchess_verdict
 from tools.pgn import Game, PairingError, pair_points, parse_pgn
 from tools.sprt import (
     AnchorResult,
@@ -494,9 +494,18 @@ def test_plain_children_would_be_orphaned() -> None:
     assert _orphan_survives(tied=False, wait_s=2.0)
 
 
-def test_engine_args_set_threads_only_above_one(tmp_path: Path) -> None:
-    exe = tmp_path / "engine"
-    assert engine_args(exe, "dev") == ["-engine", f"cmd={exe}", "name=dev"]
-    assert engine_args(exe, "dev", 4) == ["-engine", f"cmd={exe}", "name=dev", "option.Threads=4"]
-    with pytest.raises(ValueError, match="threads"):
-        engine_args(exe, "dev", 0)
+# --------------------------------------------------------------------------- engine options of a match side
+
+
+def test_engine_options_become_fastchess_option_arguments() -> None:
+    assert engine_options([r"SyzygyPath=E:\syzygy", "Move Overhead=30"]) == [
+        r"option.SyzygyPath=E:\syzygy",
+        "option.Move Overhead=30",
+    ]
+    assert engine_options([]) == []
+
+
+@pytest.mark.parametrize("bad", ["SyzygyPath", r"=E:\syzygy", " =1"])
+def test_engine_options_need_name_and_value(bad: str) -> None:
+    with pytest.raises(ValueError, match="NAME=VALUE"):
+        engine_options([bad])
