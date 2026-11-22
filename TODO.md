@@ -288,6 +288,7 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
   - 2026-11-23 fits on this laptop (one core): no L2, 2,000 epochs, 850 s: MSE 0.09281 → 0.08797 (hold-out 0.09270 → 0.08795), but rare parameters went extreme (+624 mg for a king square seen in 409 positions, queen 1025 → 1420). `--l2 1e-8`, 1,000 epochs: 0.08873 / hold-out 0.08861, every change ≤ 59 cp, scale 0.995 → the SPRT candidate `d391f02` on branch `m10-texel` (bench 419,360). `--l2 1e-7`: hold-out 0.08983, changes ≤ 17 cp.
 - [ ] SPRT: tuned vs hand-set parameters
   - Queued as job `texel-gainer` of campaign `2026-11-23` (gainer [0, 5], `d391f02` vs `03ac4cf`; binaries on `sprt-engines`). If it passes: update the six tests that pin old values or depend on them (see the commit message of `d391f02`), re-check the coaching fixtures, merge
+  - Coaching with the candidate (`d391f02`), 2026-11-23: 30 of 32 coaching tests pass. `test_blunder_hanging_queen` still finds the lost queen, but the forced line changed and the text says «вы отдаёте ферзя и коня за слона — примерно на 9 пешек меньше» instead of «теряете ферзя»; in `test_positional_mistake_pawn_structure` the main cause becomes mobility instead of pawn structure. If the SPRT passes, both fixtures need new positions or wider expectations ("by motif")
 - [x] **NNUE decision (user, 2026-11-20): (a) pure HCE.** Explanations describe exactly the evaluation that plays; about 2950 CCRL Blitz is judged enough for amateurs, masters and grandmasters. No NNUE or hybrid work is planned; recorded as invariant 4 in `ARCHITECTURE.md` §3.4
 
 **DoD:** tuned HCE passes SPRT against the hand-set one; exact `EvalTrace` decomposition and mirror symmetry unchanged; coaching tests green.
@@ -297,6 +298,7 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
 ## Milestone 11 — Bot calibration against real strength
 
 - [ ] Calibration gauntlets: each `TargetElo` level (e.g. 800, 1200, 1600, 2000, 2400) played against anchors of known rating (M7 anchors, plus Regence at fixed node limits mapped to the anchor scale)
+  - 2026-11-23: infrastructure: campaigns accept gauntlet jobs (ARCHITECTURE §9.6: engine + options vs anchors, resumable chunks, rating fitted over all pairs, results on `sprt-results`); end-to-end run of a `BotMode=true, TargetElo=2000` bot against two anchors in a scratch clone. Open: anchors below 2000 for the low levels (see TODOME), then the calibration campaign itself
 - [ ] Fit the parameters of the temperature and blunder-cap formulas (ARCHITECTURE §5.3) so the measured rating matches the target within ±100 Elo at every level; update the spec with the fitted constants
 - [ ] Re-check each preset (`tal_attacker`, `petrosian_iron`, `capablanca_clarity`, `kasparov_dynamic`, `club_1400`): measured rating recorded; `club_1400` within ±100 of 1400
 - [ ] Style persistence after calibration: Tal vs Petrosian statistical test still passes with the fitted constants

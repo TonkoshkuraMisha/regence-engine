@@ -345,7 +345,8 @@ Every known deviation from this spec has been closed; the list records where eac
     numbers are skipped. Variations `( … )` are skipped (nested ones too). A malformed game raises `PgnError`
     with its line number.
   - `write_pgn(game) → str`: tags in their order (the `Result` tag always equals the game result), a blank line,
-    movetext with move numbers (`12...` when Black moves first or after a comment), lines of at most 80 characters,
+    movetext with move numbers (`12...` when Black moves first or after a comment; a number is never separated
+    from its move by a line break), lines of at most 80 characters,
     a blank line after the game. A `}` inside a comment is written as `)`. `parse_pgn(write_pgn(g)) == g` for
     every game without variations.
   - `replay_game(client, game) → ReplayResult`: positions of the game from its `FEN` tag (or the start
@@ -354,6 +355,21 @@ Every known deviation from this spec has been closed; the list records where eac
     (of one side when `side` is given), with the history of the game as `position … moves`. The returned game
     keeps the original comments and appends the Russian summary as one more comment; inaccuracy, mistake and
     blunder add the NAGs `$6`, `$2` and `$4`.
+  - `game_report(coached) → GameReport` (`regence_sdk/report.py`): per side that was coached, the number of
+    moves, the count of every classification, the average centipawn loss (mean `delta_cp`, ACPL), the average
+    expected-score loss ΔW, and the **accuracy**: the mean over the moves of
+    `clamp(103.1668·e^(−0.04354·ΔW) − 3.1669, 0, 100)` (ΔW in percentage points; a best move scores 100, a move
+    losing 30 points about 24). `key_moments`: the three moves with the largest ΔW (ties: earlier first), with
+    their move number (`12.` / `12...`), SAN, classification and summary. `summary_ru`: one Russian sentence per
+    side, e.g. «Белые: точность 87 %, 1 грубая ошибка, 2 неточности.» (mistakes and inaccuracies are named only
+    when present; «без ошибок» otherwise). `report_tags(report)` gives the PGN tags `WhiteAccuracy`/`BlackAccuracy`
+    (one decimal) and `WhiteACPL`/`BlackACPL` (integers) for the sides that were coached.
+- Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--engine PATH]`
+  (`regence_sdk/cli.py`, also `python -m regence_sdk.cli`): every game of the file is coached (`coach_game`), its
+  report's tags are added (replacing tags of the same name), and the report's Russian summary becomes the comment
+  before the first move (followed by the original one, if any). The result is written as UTF-8 PGN to `-o` or
+  stdout; progress goes to stderr. Exit codes: 0 done, 1 the PGN is invalid (the `PgnError` with its line), 2 no
+  engine was found.
 
 ## 8. Verification matrix
 
@@ -378,6 +394,8 @@ Every known deviation from this spec has been closed; the list records where eac
 | Evaluation parameters: groups and defaults, linear model of `eval_coeffs` within 8 cp on 50 positions, mirrored coefficients, each group moves `total` by count·Δ, caches cleared on change, bad values rejected | `test_eval_params.py` |
 | Tuner: sigmoid, tapered linear model, analytic gradient vs finite differences, K fit, recovery of known parameters, engine coefficients within 8 cp, defaults file round trip and consistency with the engine | `test_tune.py` |
 | Search feature switches: every pruning prunes at a fixed depth, SE only from depth 8, no null move without pieces, tactics under every switch set, bench independent of the option, state cleared on change | `test_search_features.py` |
+| Game report: accuracy formula, counts, ACPL, key moments and their move numbers, Russian summaries, PGN tags, report of a coached game | `test_report.py` |
+| `regence-coach`: every game coached, report tags and summary comment, one side to stdout, exit codes | `test_cli.py` |
 | `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.
@@ -467,11 +485,30 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
 - **Verdict**: after every chunk, `tools/sprt.py` computes the pentanomial LLR over all pairs of the job with the
   bounds of §9.3. The job ends at H0/H1, or at `max_games` (default 80,000) with the verdict `inconclusive`.
   Checking only at chunk ends makes the test slightly more conservative than a game-by-game SPRT.
+- **Gauntlet jobs** (`"kind": "gauntlet"`; SPRT jobs have `"kind": "sprt"`, the default): `engine` (a commit of
+  `engines`), its UCI `options` (e.g. `BotMode=true`, `TargetElo=1600` for bot calibration), `anchors` (names from
+  §9.5; empty = all) and `pairs` per anchor (default 200). It plays the gauntlet of §9.4 (`10+0.1`, `noob_3moves`,
+  the engine named `regence`) in chunks of `max(1, chunk_rounds / anchors)` rounds, each round one colour-reversed
+  pair against every anchor, until every anchor has `pairs` complete pairs; the rating is fitted after every chunk
+  over all pairs (`tools.sprt.fit_rating`). Anchor binaries come from the engines branch as `anchor-<name>.exe`
+  when the campaign pins them in `anchors` (`{"stash-17": {"win32_sha256": …}}`), otherwise they are built from
+  their pinned sources with the host C compiler (§9.5).
 - **Results**: committed and pushed to the branch `sprt-results` after every chunk: `<campaign>/status.json`, and at
   the end of a job `<job>.json` plus `<job>.pgn.gz`. A failed push is a warning; everything stays in
   `.cache/campaigns/<campaign>/`.
 - **Tablebases** for `{syzygy}`: the 290 Syzygy files of 3–5 pieces from Lichess, pinned by size and SHA-256 in
   `tools/syzygy_345.json`, unless `--syzygy DIR` is given.
+- **Reading results**: `uv run python -m tools.campaign results` fetches the results branch and prints one line per
+  job of every published `status.json` (verdict or state, games, LLR and Elo with its 95 % interval; rating and
+  pairs per anchor for gauntlets).
+- **Preparing a campaign** (on the development machine): `uv run python -m tools.campaign prepare DRAFT.json
+  [--push]`. The draft is a campaign file whose jobs name commits by any git ref (branch, tag, short SHA) and
+  has no `engines`; an engine's expected bench comes from the `Bench:` line of its commit message or from the
+  draft's `benches` map (ref → bench). Every ref is resolved to its full SHA, built with `tools.build`
+  (`REGENCE_PORTABLE=ON`, bench checked), its binary's SHA-256 recorded, and `tools/campaigns/<name>.json`
+  written (`engines_branch` defaults to `sprt-engines`, `results_branch` to `sprt-results`). Binaries the engines
+  branch does not hold yet are committed to it in a temporary worktree; `--push` also pushes that branch. The
+  campaign file itself is committed by the developer like any other change.
 - The runner is tied to fastchess like `tools.match` (kill-on-close job / parent-death signal) and keeps Windows
   awake (`SetThreadExecutionState`) while it runs.
 
@@ -482,7 +519,8 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
 `uv run python -m tools.dataset build [--pgn GLOB ...] [--out FILE] [--per-game N] [--skip-plies K] [--seed S]`
 turns finished games into labelled positions for a Texel-style tuner.
 
-- **Sources**: PGN files (default: every `games.pgn` of `.cache/matches/` and `.cache/campaigns/`), read with
+- **Sources**: PGN files, plain or `.gz` (default: every `games.pgn` of `.cache/matches/` and `.cache/campaigns/`;
+  the `<job>.pgn.gz` files of the results branch can be passed with `--pgn`), read with
   `regence_sdk.pgn` and replayed with `replay quiet` (§6.2). Games without a result (`*`) and games with a move the
   engine rejects are counted and skipped.
 - **Candidates**: the positions after ply `K + 1` onwards (default `K` = 8; SPRT games already start from book

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -225,6 +226,7 @@ def test_round_trip_on_fastchess_games() -> None:
     assert parse_pgn(written) == games
     assert max(len(line) for line in written.splitlines()) <= 80
     assert sum(len(line) > 70 for line in written.splitlines()) > 20  # lines are filled, not one move per line
+    assert not any(re.search(r"\d+\.+$", line) for line in written.splitlines())  # a number stays with its move
 
 
 async def test_fastchess_games_replay_to_their_ply_count(engine: EngineClient) -> None:

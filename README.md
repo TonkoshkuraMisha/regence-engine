@@ -72,6 +72,17 @@ Qe4+ — грубая ошибка: на 9,6 пешки слабее, чем Qe6
 
 The verdict (`MoveExplanation`) contains the classification (best / excellent / good / inaccuracy / mistake / blunder), the expected-score loss, a tactical/positional motif, per-domain `term_deltas`, Russian root causes and both lines in SAN.
 
+### Coach a whole game
+
+```powershell
+uv run regence-coach game.pgn -o game_coached.pgn --depth 10
+```
+
+Every move gets the coach's Russian verdict as a PGN comment and a NAG for inaccuracies (`?!`), mistakes (`?`) and
+blunders (`??`); the game gets `WhiteAccuracy`/`BlackAccuracy` and ACPL tags and a summary such as
+«Белые: точность 93 %, без ошибок. Чёрные: точность 68 %, 1 грубая ошибка.» The same is available in Python:
+`parse_pgn`, `coach_game`, `game_report`, `write_pgn` (`regence_sdk/pgn.py`, `regence_sdk/report.py`).
+
 ## Quick start: stylized bot
 
 ```python
@@ -141,6 +152,8 @@ The engine speaks UCI on stdin/stdout, plus single-line JSON extensions (`<keywo
 | `set_personality json {...}` | `personality {...}`: partial, validated, atomic hot-swap |
 | `perft N`, `divide N` | node counts |
 | `see <uci>`, `allocs`, `bench [depth N]`, `d` | diagnostics |
+| `replay [quiet] (startpos\|fen F) moves ...` | `replay {...}`: a game in SAN or UCI as UCI/SAN/FEN per ply and its outcome (PGN import) |
+| `eval_params [set i mg eg \| reset]`, `eval_coeffs` | tunable evaluation parameters and their coefficients in the current position (Texel tuning) |
 
 Details and schemas: ARCHITECTURE.md §6.
 

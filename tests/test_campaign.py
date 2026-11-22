@@ -5,8 +5,10 @@ No fastchess and no engine: these tests pin what a campaign plays and how interr
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -16,22 +18,31 @@ from tools.build import BuiltEngine
 from tools.campaign import (
     CAMPAIGNS,
     Campaign,
+    GauntletJob,
     Job,
     campaign_files,
     campaign_finished,
+    commit_engines,
     fastchess_args,
+    gauntlet_anchors,
+    gauntlet_chunk_rounds,
+    gauntlet_fastchess_args,
+    gauntlet_status,
     job_concurrency,
     job_status,
     load_campaign,
     needs_syzygy,
     next_chunk_index,
+    prepare_campaign,
     resolve_options,
+    results_table,
     syzygy_pins,
     syzygy_url,
     tally,
     threads_of,
 )
 from tools.match import OPENING_SEED
+from tools.pins import ANCHORS
 from tools.sprt import Pentanomial
 
 SHA_A = "a" * 40
@@ -203,3 +214,197 @@ def test_every_campaign_runs_in_name_order_and_finished_ones_are_skipped(tmp_pat
         (root / "c" / job).mkdir(parents=True)
         (root / "c" / job / "done").write_text("{}", encoding="utf-8")
     assert campaign_finished(c, root)
+
+
+# --------------------------------------------------------------------------------------------- gauntlet jobs
+
+
+def _gauntlet(**kw: object) -> GauntletJob:
+    fields: dict[str, object] = {"kind": "gauntlet", "id": "g", "title": "t", "engine": SHA_A} | kw
+    return GauntletJob.model_validate(fields)
+
+
+def _anchor_game(anchor: str, fen: int, regence_white: bool, result: str, rnd: int) -> str:
+    white, black = ("regence", anchor) if regence_white else (anchor, "regence")
+    return (
+        f'[White "{white}"]\n[Black "{black}"]\n[Result "{result}"]\n[Round "{rnd}"]\n'
+        f'[FEN "8/8/8/8/8/8/8/{fen}K6k w - - 0 1"]\n\n1. Kb1 {result}\n\n'
+    )
+
+
+def _anchor_pair(anchor: str, fen: int, rnd: int, regence_points: float) -> str:
+    first = {2.0: "1-0", 1.0: "1/2-1/2", 0.0: "0-1"}[regence_points]
+    second = {2.0: "0-1", 1.0: "1/2-1/2", 0.0: "1-0"}[regence_points]
+    return _anchor_game(anchor, fen, True, first, rnd) + _anchor_game(anchor, fen, False, second, rnd)
+
+
+def test_campaign_files_mix_sprt_and_gauntlet_jobs(tmp_path: Path) -> None:
+    good = {"name": "x", "engines_branch": "e", "results_branch": "r", "engines": {SHA_A: {"bench": 1}}}
+    sprt = {"id": "s", "title": "t", "base": SHA_A, "dev": SHA_A, "bounds": "nonreg"}  # kind defaults to sprt
+    gauntlet = {"kind": "gauntlet", "id": "g", "title": "t", "engine": SHA_A, "options": ["BotMode=true"]}
+    path = tmp_path / "x.json"
+    path.write_text(json.dumps(good | {"jobs": [sprt, gauntlet]}), encoding="utf-8")
+    c = load_campaign(path)
+    assert isinstance(c.jobs[0], Job)
+    assert isinstance(c.jobs[1], GauntletJob)
+    assert c.jobs[1].pairs == 200
+    assert c.jobs[1].anchors == ()
+
+    path.write_text(json.dumps(good | {"jobs": [gauntlet | {"anchors": ["stash-99"]}]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="stash-99"):
+        load_campaign(path)
+    path.write_text(json.dumps(good | {"jobs": [gauntlet | {"engine": SHA_B}]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="not listed"):
+        load_campaign(path)
+    path.write_text(json.dumps(good | {"jobs": [gauntlet | {"kind": "match"}]}), encoding="utf-8")
+    with pytest.raises(ValidationError):
+        load_campaign(path)
+
+
+def test_gauntlet_anchors_and_chunk_rounds() -> None:
+    every = [a.name for a in ANCHORS]
+    assert [a.name for a in gauntlet_anchors(_gauntlet())] == every
+    assert [a.name for a in gauntlet_anchors(_gauntlet(anchors=["stash-21", "stash-17"]))] == ["stash-17", "stash-21"]
+    assert gauntlet_chunk_rounds(200, 5, remaining=200) == 40
+    assert gauntlet_chunk_rounds(200, 5, remaining=7) == 7
+    assert gauntlet_chunk_rounds(3, 5, remaining=50) == 1
+    assert job_concurrency(_gauntlet(options=["Threads=4", "BotMode=true"]), 11) == 2
+
+
+def test_gauntlet_status_fits_the_rating_over_every_chunk(tmp_path: Path) -> None:
+    job = _gauntlet(anchors=["stash-17", "stash-21"], pairs=40)
+    assert gauntlet_status(job, tmp_path, "pending").state == "pending"
+    # 25 pairs against each anchor in two chunks: 1.5/2 against the weaker one, 0.5/2 against the stronger one.
+    first = "".join(_anchor_pair("stash-17", i, i, 2.0 if i % 2 else 1.0) for i in range(15))
+    first += "".join(_anchor_pair("stash-21", i, i, 0.0 if i % 2 else 1.0) for i in range(15))
+    _chunk(tmp_path, 0, first + _anchor_game("stash-17", 99, True, "1-0", 16))  # interrupted pair
+    second = "".join(_anchor_pair("stash-17", 20 + i, i, 2.0 if i % 2 else 1.0) for i in range(10))
+    second += "".join(_anchor_pair("stash-21", 20 + i, i, 0.0 if i % 2 else 1.0) for i in range(10))
+    _chunk(tmp_path, 1, second)
+    s = gauntlet_status(job, tmp_path, "running")
+    assert s.state == "running"
+    assert s.min_pairs == 25
+    assert s.unpaired_games == 1
+    assert s.anchors["stash-17"].pentanomial == (0, 0, 13, 0, 12)
+    assert s.anchors["stash-21"].pentanomial == (12, 0, 13, 0, 0)
+    assert s.rating is not None
+    assert 2296 < s.rating < 2713  # between the two anchors
+    assert s.rating_95 is not None
+    assert s.rating_95[0] < s.rating < s.rating_95[1]
+    done = gauntlet_status(_gauntlet(anchors=["stash-17", "stash-21"], pairs=25), tmp_path, "running")
+    assert done.state == "done"
+
+
+def test_gauntlet_fastchess_args(tmp_path: Path) -> None:
+    engine = BuiltEngine("e", SHA_A, tmp_path / "regence.exe", 1)
+    anchors = [(a, tmp_path / f"{a.name}.exe") for a in ANCHORS[:2]]
+    job = _gauntlet(options=["BotMode=true", "TargetElo=1600"])
+    args = gauntlet_fastchess_args(job, engine, anchors, tmp_path / "c", 3, 2, tmp_path / "book.epd", 40)
+    joined = " ".join(args)
+    assert f"cmd={engine.path} name=regence option.BotMode=true option.TargetElo=1600 -engine" in joined
+    assert args.count("-engine") == 3
+    assert args[args.index("-tournament") + 1] == "gauntlet"
+    assert args[args.index("-rounds") + 1] == "40"
+    assert args[args.index("-srand") + 1] == str(OPENING_SEED + 3)
+    assert "tc=10+0.1" in joined
+    assert "-sprt" not in args
+
+
+# --------------------------------------------------------------------------------------------- preparing a campaign
+
+
+def test_prepare_resolves_refs_builds_once_and_pins_binaries(tmp_path: Path) -> None:
+    shas = {"master": SHA_A, "feature": SHA_B, "abc123": SHA_B}
+    built: list[tuple[str, int | None]] = []
+
+    def build(sha: str, bench: int | None) -> BuiltEngine:
+        built.append((sha, bench))
+        path = tmp_path / f"regence-{sha[:12]}.exe"
+        path.write_bytes(sha.encode())
+        return BuiltEngine(ref=sha[:12], sha=sha, path=path, bench=bench or 777)
+
+    draft = {
+        "name": "2030-01-01",
+        "benches": {"feature": 555},
+        "jobs": [
+            {"id": "s", "title": "t", "base": "master", "dev": "feature", "bounds": "gainer"},
+            {"kind": "gauntlet", "id": "g", "title": "t", "engine": "abc123", "options": ["BotMode=true"]},
+        ],
+    }
+    c, binaries = prepare_campaign(draft, resolve=shas.__getitem__, build=build)
+    assert sorted(built) == sorted([(SHA_A, None), (SHA_B, 555)])  # abc123 is the same commit as feature
+    assert c.engines_branch == "sprt-engines"
+    assert c.results_branch == "sprt-results"
+    sprt, gauntlet = c.jobs
+    assert isinstance(sprt, Job)
+    assert (sprt.base, sprt.dev) == (SHA_A, SHA_B)
+    assert isinstance(gauntlet, GauntletJob)
+    assert gauntlet.engine == SHA_B
+    assert c.engines[SHA_B].bench == 555
+    assert c.engines[SHA_A].bench == 777
+    assert c.engines[SHA_A].win32_sha256 == hashlib.sha256(SHA_A.encode()).hexdigest()
+    assert binaries == {SHA_A: tmp_path / f"regence-{SHA_A[:12]}.exe", SHA_B: tmp_path / f"regence-{SHA_B[:12]}.exe"}
+    with pytest.raises(ValueError, match="engines"):
+        prepare_campaign(draft | {"engines": {}}, resolve=shas.__getitem__, build=build)
+
+
+def test_commit_engines_adds_only_missing_binaries(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True).stdout
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.invalid")
+    git("config", "user.name", "t")
+    (repo / "x.txt").write_text("x", encoding="utf-8")
+    git("add", "x.txt")
+    git("commit", "-q", "-m", "main")
+    main = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    git("checkout", "-q", "--orphan", "sprt-engines")
+    git("rm", "-rfq", ".")
+    (repo / "README.md").write_text("engines", encoding="utf-8")
+    git("add", "README.md")
+    git("commit", "-q", "-m", "engines")
+    git("checkout", "-q", main)
+    a, b = tmp_path / "regence-aaaaaaaaaaaa.exe", tmp_path / "regence-bbbbbbbbbbbb.exe"
+    a.write_bytes(b"a")
+    b.write_bytes(b"b")
+    added = commit_engines({SHA_A: a}, "sprt-engines", repo, "c1", tmp_path / "wt")
+    assert added == ["regence-aaaaaaaaaaaa.exe"]
+    assert commit_engines({SHA_A: a, SHA_B: b}, "sprt-engines", repo, "c2", tmp_path / "wt") == [
+        "regence-bbbbbbbbbbbb.exe"
+    ]
+    assert commit_engines({SHA_A: a, SHA_B: b}, "sprt-engines", repo, "c3", tmp_path / "wt") == []
+    files = git("ls-tree", "--name-only", "sprt-engines").split()
+    assert files == ["README.md", "regence-aaaaaaaaaaaa.exe", "regence-bbbbbbbbbbbb.exe"]
+    assert git("log", "--format=%s", "sprt-engines").splitlines() == [
+        "sprt-engines: binaries for campaign c2",
+        "sprt-engines: binaries for campaign c1",
+        "engines",
+    ]
+    assert git("status", "--porcelain") == ""  # the main worktree is untouched
+
+
+def test_results_table_from_published_status_files() -> None:
+    sprt = {"id": "a", "title": "t", "state": "done", "verdict": "H1", "games": 860, "elo": 39.4,
+            "elo_95": [24.0, 54.9], "llr": 3.03, "llr_bounds": [-2.94, 2.94], "bounds_elo": [0, 5]}  # fmt: skip
+    running = sprt | {"id": "b", "state": "running", "verdict": None, "games": 400, "elo": None, "llr": 0.4}
+    gauntlet = {"id": "g", "kind": "gauntlet", "title": "t", "state": "running", "games": 120, "min_pairs": 12,
+                "rating": 2410.5, "rating_95": [2350.0, 2471.0], "anchors": {}}  # fmt: skip
+    docs = {"2026-11-22": {"campaign": "2026-11-22", "updated": "2026-11-23 08:00:00 +0200", "running": "b",
+                           "jobs": [sprt, running, gauntlet]}}  # fmt: skip
+    lines = results_table(docs)
+    assert lines[0] == "== 2026-11-22 (updated 2026-11-23 08:00:00 +0200, running b)"
+    assert "a" in lines[1]
+    assert "H1" in lines[1]
+    assert "+39.4" in lines[1]
+    assert "[+24.0, +54.9]" in lines[1]
+    assert "b" in lines[2]
+    assert "running" in lines[2]
+    assert "LLR +0.40" in lines[2]
+    assert "g" in lines[3]
+    assert "rating 2410" in lines[3]
+    assert "12 pairs/anchor" in lines[3]
+    assert results_table({}) == ["no campaign results published yet"]

@@ -150,11 +150,12 @@ pyproject.toml            uv project, ruff/mypy/pytest config
 core/include/             eval_trace.hpp eval_params.hpp evaluator.hpp personality.hpp tt.hpp search.hpp uci_ext.hpp
                           json.hpp diagnostics.hpp
 core/src/                 evaluator.cpp eval_params_default.inc (generated) search.cpp uci_ext.cpp main.cpp json.cpp diagnostics.cpp
-regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py pgn.py personalities/*.json
+regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py pgn.py report.py cli.py
+                          personalities/*.json
 tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval_trace.py test_search.py
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
                           test_match_tools.py test_uci_compliance.py test_docs.py test_campaign.py
-                          test_pgn.py test_dataset.py test_eval_params.py test_tune.py test_search_features.py
+                          test_pgn.py test_dataset.py test_eval_params.py test_tune.py test_search_features.py test_report.py test_cli.py
                           (+ data/fastchess_games.pgn)
 tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py campaign.py
                           dataset.py tune.py (M10 tuning positions, Texel tuner)
