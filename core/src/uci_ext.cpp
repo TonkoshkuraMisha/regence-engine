@@ -203,6 +203,22 @@ bool position_legal(const Board& b) {
     return (b.pieces(PieceType::PAWN).getBits() & back_ranks) == 0;
 }
 
+// An en passant square must be one the opponent's last double pawn push could have left: on the mover's sixth rank,
+// empty, with an enemy pawn in front of it and an empty square behind it. chess-library keeps other squares and then
+// generates a capture that removes whatever stands in front (an assertion in makeMove, found by fuzzing).
+bool en_passant_consistent(const Board& b) {
+    const Square ep = b.enpassantSq();
+    if (ep == Square::NO_SQ) return true;
+    const Color mover = b.sideToMove();
+    const int up = mover == Color::WHITE ? 8 : -8;  // towards the opponent
+    const Rank sixth = mover == Color::WHITE ? Rank::RANK_6 : Rank::RANK_3;
+    if (ep.rank() != sixth) return false;
+    const Square pushed(ep.index() - up);  // where the opponent's pawn stands now
+    const Square origin(ep.index() + up);  // where it came from
+    return b.at(ep) == Piece::NONE && b.at(origin) == Piece::NONE &&
+           b.at(pushed) == Piece(PieceType::PAWN, ~mover);
+}
+
 // True when the castling field uses only the letters of standard FEN, X-FEN and Shredder-FEN.
 bool castling_field_charset(const std::string& fen) {
     const auto fields = split(fen);
@@ -651,6 +667,10 @@ bool UciEngine::read_start_position(const std::vector<std::string>& t, const cha
     }
     if (!castling_rights_consistent(b, chess960_)) {
         emit_error(command, "invalid FEN: a castling right has no king or rook in place: " + fen);
+        return false;
+    }
+    if (!en_passant_consistent(b)) {
+        emit_error(command, "invalid FEN: the en passant square does not follow a double pawn push: " + fen);
         return false;
     }
     return true;

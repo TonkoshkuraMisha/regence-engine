@@ -41,6 +41,7 @@ CAMPAIGNS = REPO_ROOT / "tools" / "campaigns"
 SYZYGY_345_PINS = REPO_ROOT / "tools" / "syzygy_345.json"
 SYZYGY_URL = "https://tablebase.lichess.ovh/tables/standard"
 SYZYGY_PLACEHOLDER = "{syzygy}"
+ON_WINDOWS = sys.platform == "win32"  # a plain bool: mypy on Linux must still check the Windows-only path
 CHUNK_ROUNDS = 200  # 400 games: at most this much play is lost or repeated when a run is interrupted
 DOWNLOAD_ATTEMPTS = 3
 
@@ -233,7 +234,7 @@ def _git(cwd: Path, *args: str) -> str:
 def _engines_from_branch(c: Campaign) -> None:
     """Copies the prebuilt binaries of the campaign from the engines branch (one fetch, SHA-256 checked)."""
     missing = [s for s, e in c.engines.items() if e.win32_sha256 and not _engine_path(s).exists()]
-    if sys.platform != "win32" or not missing:
+    if not ON_WINDOWS or not missing:
         return
     ref = f"refs/remotes/origin/{c.engines_branch}"
     _git(REPO_ROOT, "fetch", "-q", "origin", f"+refs/heads/{c.engines_branch}:{ref}")

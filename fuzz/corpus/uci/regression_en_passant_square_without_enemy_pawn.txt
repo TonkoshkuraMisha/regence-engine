@@ -1,0 +1,3 @@
+replay fen 4k3/8/8/3PP3/8/8/8/4K3 w - d6 0 2 moves exd6e.p.
+position fen 4k3/8/8/3PP3/8/8/8/4K3 w - d6 0 2 moves e5d6
+go depth 2
