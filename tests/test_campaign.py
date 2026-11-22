@@ -17,6 +17,8 @@ from tools.campaign import (
     CAMPAIGNS,
     Campaign,
     Job,
+    campaign_files,
+    campaign_finished,
     fastchess_args,
     job_concurrency,
     job_status,
@@ -173,3 +175,31 @@ def test_fastchess_args_play_one_chunk_with_its_own_seed(tmp_path: Path) -> None
     assert "-sprt" not in args  # the verdict is taken over every chunk, not inside one
     assert "name=dev option.Threads=4 -engine" in joined
     assert "tc=8+0.08" in joined
+
+
+def test_every_campaign_runs_in_name_order_and_finished_ones_are_skipped(tmp_path: Path) -> None:
+    for name in ["2026-12-01", "2026-11-22", "2026-11-30"]:
+        (tmp_path / f"{name}.json").write_text("{}", encoding="utf-8")
+    assert [p.stem for p in campaign_files(None, tmp_path)] == ["2026-11-22", "2026-11-30", "2026-12-01"]
+    assert campaign_files("2026-11-30", tmp_path) == [tmp_path / "2026-11-30.json"]
+    with pytest.raises(FileNotFoundError):
+        campaign_files(None, tmp_path / "empty")
+
+    c = Campaign.model_validate(
+        {
+            "name": "c",
+            "engines_branch": "e",
+            "results_branch": "r",
+            "engines": {SHA_A: {"bench": 1}},
+            "jobs": [
+                _job(id="a", base=SHA_A, dev=SHA_A).model_dump(),
+                _job(id="b", base=SHA_A, dev=SHA_A).model_dump(),
+            ],
+        }
+    )
+    root = tmp_path / "results"
+    assert not campaign_finished(c, root)
+    for job in ("a", "b"):
+        (root / "c" / job).mkdir(parents=True)
+        (root / "c" / job / "done").write_text("{}", encoding="utf-8")
+    assert campaign_finished(c, root)

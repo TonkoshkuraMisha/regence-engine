@@ -310,7 +310,7 @@ uv run python -m tools.gui_games --engine build\bin\regence_engine.exe --games 1
 записан в файле кампании, а `bench` каждого бинарника проверяется перед игрой. Если бинарника нет, нужен
 компилятор: движок соберётся из исходников, как в `tools.build`.
 
-Одна строка для PowerShell: клонирует репозиторий или обновляет клон и запускает последнюю кампанию.
+Одна строка для PowerShell: клонирует репозиторий или обновляет клон и играет все кампании из `tools/campaigns/` по порядку имён: законченные задачи пропускаются, прерванные продолжаются. Новая кампания просто добавляется файлом и сыграется после старых.
 
 ```powershell
 if (Test-Path regence-engine) { git -C regence-engine pull -q } else { git clone -q https://github.com/TonkoshkuraMisha/regence-engine.git }; cd regence-engine; uv run python -m tools.campaign run

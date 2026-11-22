@@ -111,11 +111,18 @@ def load_campaign(path: Path) -> Campaign:
     return c
 
 
-def latest_campaign() -> Path:
-    files = sorted(CAMPAIGNS.glob("*.json"))
+def campaign_files(name: str | None = None, directory: Path = CAMPAIGNS) -> list[Path]:
+    """The named campaign, or every campaign in name order (older campaigns finish first)."""
+    if name:
+        return [directory / f"{name}.json"]
+    files = sorted(directory.glob("*.json"))
     if not files:
-        raise FileNotFoundError(f"no campaign in {CAMPAIGNS}")
-    return files[-1]
+        raise FileNotFoundError(f"no campaign in {directory}")
+    return files
+
+
+def campaign_finished(c: Campaign, root: Path) -> bool:
+    return all((root / c.name / j.id / "done").exists() for j in c.jobs)
 
 
 def threads_of(options: Sequence[str]) -> int:
@@ -414,6 +421,9 @@ def _games_gz(job_dir: Path) -> bytes:
 
 def run(c: Campaign, cores: int, syzygy: Path | None, push: bool) -> int:
     _keep_awake()
+    if campaign_finished(c, CACHE / "campaigns"):
+        print(f"campaign {c.name}: every job is done")
+        return 0
     root = CACHE / "campaigns" / c.name
     publisher = Publisher(c, push)
     statuses = {j.id: job_status(j, root / j.id, "pending") for j in c.jobs}
@@ -475,20 +485,25 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run", help="play every unfinished job of the campaign (resumes)")
-    r.add_argument("--campaign", help="campaign file name in tools/campaigns (default: the latest)")
+    r.add_argument("--campaign", help="one campaign of tools/campaigns (default: every campaign, in name order)")
     r.add_argument("--concurrency", type=int, default=default_concurrency(), help="cores for games")
     r.add_argument("--syzygy", type=Path, help="existing Syzygy directory (default: download 3-5 pieces)")
     r.add_argument("--no-push", action="store_true", help="keep the results local")
     s = sub.add_parser("status", help="show the local progress of the campaign")
     s.add_argument("--campaign")
     args = parser.parse_args(argv)
-    path = CAMPAIGNS / f"{args.campaign}.json" if args.campaign else latest_campaign()
-    campaign = load_campaign(path)
+    campaigns = [load_campaign(path) for path in campaign_files(args.campaign)]
     if args.command == "status":
-        print_status(campaign)
+        for campaign in campaigns:
+            print(f"== {campaign.name}")
+            print_status(campaign)
         return 0
     try:
-        return run(campaign, args.concurrency, args.syzygy, not args.no_push)
+        for campaign in campaigns:
+            code = run(campaign, args.concurrency, args.syzygy, not args.no_push)
+            if code != 0:
+                return code
+        return 0
     except BenchGuardError as e:
         print(f"bench guard: {e}", file=sys.stderr)
         return 2
