@@ -297,6 +297,7 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
 ## Milestone 11 — Bot calibration against real strength
 
 - [ ] Calibration gauntlets: each `TargetElo` level (e.g. 800, 1200, 1600, 2000, 2400) played against anchors of known rating (M7 anchors, plus Regence at fixed node limits mapped to the anchor scale)
+  - 2026-11-23: infrastructure: campaigns accept gauntlet jobs (ARCHITECTURE §9.6: engine + options vs anchors, resumable chunks, rating fitted over all pairs, results on `sprt-results`); end-to-end run of a `BotMode=true, TargetElo=2000` bot against two anchors in a scratch clone. Open: anchors below 2000 for the low levels (see TODOME), then the calibration campaign itself
 - [ ] Fit the parameters of the temperature and blunder-cap formulas (ARCHITECTURE §5.3) so the measured rating matches the target within ±100 Elo at every level; update the spec with the fitted constants
 - [ ] Re-check each preset (`tal_attacker`, `petrosian_iron`, `capablanca_clarity`, `kasparov_dynamic`, `club_1400`): measured rating recorded; `club_1400` within ±100 of 1400
 - [ ] Style persistence after calibration: Tal vs Petrosian statistical test still passes with the fitted constants

@@ -461,6 +461,14 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
 - **Verdict**: after every chunk, `tools/sprt.py` computes the pentanomial LLR over all pairs of the job with the
   bounds of §9.3. The job ends at H0/H1, or at `max_games` (default 80,000) with the verdict `inconclusive`.
   Checking only at chunk ends makes the test slightly more conservative than a game-by-game SPRT.
+- **Gauntlet jobs** (`"kind": "gauntlet"`; SPRT jobs have `"kind": "sprt"`, the default): `engine` (a commit of
+  `engines`), its UCI `options` (e.g. `BotMode=true`, `TargetElo=1600` for bot calibration), `anchors` (names from
+  §9.5; empty = all) and `pairs` per anchor (default 200). It plays the gauntlet of §9.4 (`10+0.1`, `noob_3moves`,
+  the engine named `regence`) in chunks of `max(1, chunk_rounds / anchors)` rounds, each round one colour-reversed
+  pair against every anchor, until every anchor has `pairs` complete pairs; the rating is fitted after every chunk
+  over all pairs (`tools.sprt.fit_rating`). Anchor binaries come from the engines branch as `anchor-<name>.exe`
+  when the campaign pins them in `anchors` (`{"stash-17": {"win32_sha256": …}}`), otherwise they are built from
+  their pinned sources with the host C compiler (§9.5).
 - **Results**: committed and pushed to the branch `sprt-results` after every chunk: `<campaign>/status.json`, and at
   the end of a job `<job>.json` plus `<job>.pgn.gz`. A failed push is a warning; everything stays in
   `.cache/campaigns/<campaign>/`.

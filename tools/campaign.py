@@ -1,4 +1,4 @@
-"""Unattended SPRT campaign: a list of SPRTs played in resumable chunks, results pushed to git (ARCHITECTURE §9.6).
+"""Unattended match campaign: SPRTs and gauntlets played in resumable chunks, results pushed to git (ARCHITECTURE §9.6).
 
 uv run python -m tools.campaign run [--campaign NAME] [--concurrency N] [--syzygy DIR] [--no-push]
 uv run python -m tools.campaign status [--campaign NAME]
@@ -24,18 +24,27 @@ import time
 import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
 
 from tools.build import BenchGuardError, BuiltEngine, build_ref, run_bench
-from tools.fetch import CACHE, EXE, REPO_ROOT, ensure_book, ensure_fastchess, sha256_of
-from tools.match import ADJUDICATION, ALPHA, BETA, BOUNDS, OPENING_SEED, TIME_CONTROLS, default_concurrency
+from tools.fetch import CACHE, EXE, REPO_ROOT, ensure_anchor, ensure_book, ensure_fastchess, sha256_of
+from tools.match import (
+    ADJUDICATION,
+    ALPHA,
+    BETA,
+    BOUNDS,
+    GAUNTLET_TC,
+    OPENING_SEED,
+    TIME_CONTROLS,
+    default_concurrency,
+)
 from tools.match import engine_options as fastchess_options
 from tools.pgn import pair_points, parse_pgn
-from tools.pins import SPRT_BOOK
+from tools.pins import ANCHORS, GAUNTLET_BOOK, SPRT_BOOK, Anchor
 from tools.proc import spawn_tied
-from tools.sprt import Pentanomial, Verdict, elo_interval, llr, sprt_bounds, verdict
+from tools.sprt import AnchorResult, Pentanomial, Verdict, elo_interval, fit_rating, llr, sprt_bounds, verdict
 
 CAMPAIGNS = REPO_ROOT / "tools" / "campaigns"
 SYZYGY_345_PINS = REPO_ROOT / "tools" / "syzygy_345.json"
@@ -59,7 +68,14 @@ class EngineSpec(_Frozen):
     win32_sha256: str | None = Field(default=None, pattern=_SHA256)  # prebuilt binary on the engines branch
 
 
+class AnchorBinary(_Frozen):
+    win32_sha256: str = Field(pattern=_SHA256)  # `anchor-<name>.exe` on the engines branch
+
+
 class Job(_Frozen):
+    """An SPRT between two commits."""
+
+    kind: Literal["sprt"] = "sprt"
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     title: str
     base: str = Field(pattern=_SHA)
@@ -71,12 +87,37 @@ class Job(_Frozen):
     max_games: int = Field(default=80_000, gt=0)
 
 
+class GauntletJob(_Frozen):
+    """One commit with its options against the rating anchors (ARCHITECTURE §9.4)."""
+
+    kind: Literal["gauntlet"]
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    title: str
+    engine: str = Field(pattern=_SHA)
+    options: tuple[str, ...] = ()
+    anchors: tuple[str, ...] = ()  # names of tools.pins.ANCHORS; empty = all
+    pairs: int = Field(default=200, gt=0)  # complete pairs per anchor
+
+
+def _job_kind(v: Any) -> str:
+    if isinstance(v, dict):
+        return str(v.get("kind", "sprt"))
+    return str(getattr(v, "kind", "sprt"))
+
+
+AnyJob = Annotated[
+    Annotated[Job, Tag("sprt")] | Annotated[GauntletJob, Tag("gauntlet")],
+    Discriminator(_job_kind),
+]
+
+
 class Campaign(_Frozen):
     name: str = Field(pattern=r"^[A-Za-z0-9._-]+$")
     engines_branch: str
     results_branch: str
     engines: dict[str, EngineSpec]
-    jobs: tuple[Job, ...]
+    anchors: dict[str, AnchorBinary] = {}
+    jobs: tuple[AnyJob, ...]
     chunk_rounds: int = Field(default=CHUNK_ROUNDS, gt=0)
 
 
@@ -96,6 +137,29 @@ class JobStatus(_Frozen):
     bounds_elo: tuple[float, float]
 
 
+class AnchorTally(_Frozen):
+    rating: float
+    pentanomial: tuple[int, ...]
+    score: float | None
+
+
+class GauntletStatus(_Frozen):
+    id: str
+    title: str
+    kind: Literal["gauntlet"] = "gauntlet"
+    state: Literal["pending", "running", "done"]
+    games: int = 0
+    unpaired_games: int = 0
+    chunks: int = 0
+    min_pairs: int = 0
+    anchors: dict[str, AnchorTally]
+    rating: float | None = None
+    rating_95: tuple[float, float] | None = None
+    sigma_stat: float | None = None
+    sigma_anchor: float | None = None
+    flagged: tuple[str, ...] = ()
+
+
 # --------------------------------------------------------------------------------------------- campaign file
 
 
@@ -104,11 +168,22 @@ def load_campaign(path: Path) -> Campaign:
     ids = [j.id for j in c.jobs]
     if len(set(ids)) != len(ids):
         raise ValueError(f"{path}: duplicate job ids")
+    known = {a.name for a in ANCHORS}
+    for name in c.anchors:
+        if name not in known:
+            raise ValueError(f"{path}: unknown anchor {name!r} in 'anchors'")
     for j in c.jobs:
-        for sha in (j.base, j.dev):
+        shas = (j.base, j.dev) if isinstance(j, Job) else (j.engine,)
+        for sha in shas:
             if sha not in c.engines:
                 raise ValueError(f"{path}: job {j.id} uses engine {sha[:12]} that is not listed in 'engines'")
-        fastchess_options([*j.dev_options, *j.base_options])  # raises on a malformed NAME=VALUE
+        if isinstance(j, Job):
+            fastchess_options([*j.dev_options, *j.base_options])  # raises on a malformed NAME=VALUE
+        else:
+            fastchess_options(j.options)
+            for name in j.anchors:
+                if name not in known:
+                    raise ValueError(f"{path}: job {j.id} uses unknown anchor {name!r}")
     return c
 
 
@@ -135,9 +210,10 @@ def threads_of(options: Sequence[str]) -> int:
     return 1
 
 
-def job_concurrency(job: Job, cores: int) -> int:
+def job_concurrency(job: Job | GauntletJob, cores: int) -> int:
     """Games at once: an engine with N threads occupies N cores while it thinks (no pondering)."""
-    return max(1, cores // max(threads_of(job.dev_options), threads_of(job.base_options)))
+    options = [job.dev_options, job.base_options] if isinstance(job, Job) else [job.options]
+    return max(1, cores // max(threads_of(o) for o in options))
 
 
 def needs_syzygy(job: Job) -> bool:
@@ -221,6 +297,60 @@ def job_status(job: Job, job_dir: Path, state: Literal["pending", "running", "do
     )
 
 
+def gauntlet_anchors(job: GauntletJob) -> list[Anchor]:
+    """The job's anchors in the order of tools.pins.ANCHORS."""
+    return [a for a in ANCHORS if not job.anchors or a.name in job.anchors]
+
+
+def gauntlet_chunk_rounds(chunk_rounds: int, n_anchors: int, *, remaining: int) -> int:
+    """Rounds of the next chunk: about `chunk_rounds` pairs in all, never more than the anchors still need."""
+    return max(1, min(chunk_rounds // max(1, n_anchors), remaining))
+
+
+def gauntlet_status(job: GauntletJob, job_dir: Path, state: Literal["pending", "running", "done"]) -> GauntletStatus:
+    """Pairs against every anchor over all chunks and the rating fitted to them."""
+    anchors = gauntlet_anchors(job)
+    totals = {a.name: Pentanomial((0, 0, 0, 0, 0)) for a in anchors}
+    unpaired = 0
+    games = 0
+    for chunk in chunk_dirs(job_dir):
+        pgn = chunk / "games.pgn"
+        if not pgn.exists():
+            continue
+        played = parse_pgn(pgn.read_text(encoding="utf-8"))
+        for a in anchors:
+            mine = [g for g in played if a.name in (g.white, g.black)]
+            games += len(mine)
+            paired = pair_points(mine, "regence")
+            totals[a.name] = totals[a.name] + Pentanomial.from_pair_points(paired.points)
+            unpaired += paired.unpaired
+    min_pairs = min(t.pairs for t in totals.values())
+    results = [AnchorResult(a.name, a.rating, a.uncertainty, totals[a.name]) for a in anchors]
+    fit = fit_rating(results) if any(t.pairs for t in totals.values()) else None
+    return GauntletStatus(
+        id=job.id,
+        title=job.title,
+        state="done" if min_pairs >= job.pairs else state,
+        games=games,
+        unpaired_games=unpaired,
+        chunks=len(chunk_dirs(job_dir)),
+        min_pairs=min_pairs,
+        anchors={
+            a.name: AnchorTally(
+                rating=a.rating,
+                pentanomial=totals[a.name].counts,
+                score=totals[a.name].mean if totals[a.name].pairs else None,
+            )
+            for a in anchors
+        },
+        rating=None if fit is None else fit.rating,
+        rating_95=None if fit is None else (fit.lower, fit.upper),
+        sigma_stat=None if fit is None else fit.sigma_stat,
+        sigma_anchor=None if fit is None else fit.sigma_anchor,
+        flagged=() if fit is None else fit.flagged,
+    )
+
+
 # --------------------------------------------------------------------------------------------- engines, tables
 
 
@@ -249,6 +379,28 @@ def _engines_from_branch(c: Campaign) -> None:
         got = hashlib.sha256(blob.stdout).hexdigest()
         if got != c.engines[sha].win32_sha256:
             raise RuntimeError(f"{dest.name}: SHA-256 {got} differs from the campaign pin")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(blob.stdout)
+
+
+def _anchors_from_branch(c: Campaign) -> None:
+    """Copies the pinned anchor binaries from the engines branch to where tools.fetch.ensure_anchor finds them."""
+    missing = [n for n, a in c.anchors.items() if not (CACHE / "engines" / f"{n}{EXE}").exists()]
+    if not ON_WINDOWS or not missing:
+        return
+    ref = f"refs/remotes/origin/{c.engines_branch}"
+    _git(REPO_ROOT, "fetch", "-q", "origin", f"+refs/heads/{c.engines_branch}:{ref}")
+    for name in missing:
+        blob = subprocess.run(
+            ["git", "cat-file", "blob", f"{ref}:anchor-{name}.exe"], cwd=REPO_ROOT, capture_output=True, check=False
+        )
+        if blob.returncode != 0:
+            print(f"anchor-{name}.exe is not on {c.engines_branch}; it will be built", file=sys.stderr)
+            continue
+        got = hashlib.sha256(blob.stdout).hexdigest()
+        if got != c.anchors[name].win32_sha256:
+            raise RuntimeError(f"anchor-{name}.exe: SHA-256 {got} differs from the campaign pin")
+        dest = CACHE / "engines" / f"{name}{EXE}"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(blob.stdout)
 
@@ -338,6 +490,28 @@ def fastchess_args(
     ]  # fmt: skip
 
 
+def gauntlet_fastchess_args(
+    job: GauntletJob, engine: BuiltEngine, anchors: list[tuple[Anchor, Path]], chunk: Path, index: int,
+    concurrency: int, book: Path, rounds: int,
+) -> list[str]:  # fmt: skip
+    args = ["-engine", f"cmd={engine.path}", "name=regence", *fastchess_options(job.options)]
+    for anchor, path in anchors:
+        args += ["-engine", f"cmd={path}", f"name={anchor.name}"]  # one search thread by default
+    return [
+        *args,
+        "-tournament", "gauntlet", "-seeds", "1",
+        "-each", f"tc={GAUNTLET_TC.tc}", f"option.Hash={GAUNTLET_TC.hash_mb}", "proto=uci",
+        "-openings", f"file={book}", "format=epd", "order=random",
+        "-srand", str(OPENING_SEED + index),
+        "-rounds", str(rounds), "-repeat",
+        "-concurrency", str(concurrency),
+        *ADJUDICATION,
+        "-recover",
+        "-config", f"outname={chunk / 'config.json'}",
+        "-pgnout", f"file={chunk / 'games.pgn'}", "notation=san",
+    ]  # fmt: skip
+
+
 def play_chunk(args: list[str], chunk: Path) -> int:
     chunk.mkdir(parents=True, exist_ok=True)
     cmd = [str(ensure_fastchess()), *args]
@@ -399,7 +573,10 @@ def _has_config(tree: Path) -> bool:
     return proc.returncode == 0
 
 
-def _status_file(c: Campaign, statuses: dict[str, JobStatus], current: str | None, cores: int) -> bytes:
+Status = JobStatus | GauntletStatus
+
+
+def _status_file(c: Campaign, statuses: dict[str, Status], current: str | None, cores: int) -> bytes:
     doc = {
         "campaign": c.name,
         "updated": time.strftime("%Y-%m-%d %H:%M:%S %z"),
@@ -420,56 +597,127 @@ def _games_gz(job_dir: Path) -> bytes:
     return gzip.compress(text.encode("utf-8"), mtime=0)
 
 
-def run(c: Campaign, cores: int, syzygy: Path | None, push: bool) -> int:
-    _keep_awake()
-    if campaign_finished(c, CACHE / "campaigns"):
-        print(f"campaign {c.name}: every job is done")
-        return 0
-    root = CACHE / "campaigns" / c.name
-    publisher = Publisher(c, push)
-    statuses = {j.id: job_status(j, root / j.id, "pending") for j in c.jobs}
-    publisher.publish({"status.json": _status_file(c, statuses, None, cores)}, f"{c.name}: start")
-    book = ensure_book(SPRT_BOOK)
-    _engines_from_branch(c)
-    for job in c.jobs:
-        job_dir = root / job.id
-        if (job_dir / "done").exists():
-            continue
-        if needs_syzygy(job) and syzygy is None:
-            syzygy = ensure_syzygy_345()
-        dev, base = ensure_engine(job.dev, c.engines[job.dev]), ensure_engine(job.base, c.engines[job.base])
-        options = (resolve_options(job.dev_options, syzygy), resolve_options(job.base_options, syzygy))
-        concurrency = job_concurrency(job, cores)
+def any_status(job: Job | GauntletJob, job_dir: Path, state: Literal["pending", "running", "done"]) -> Status:
+    return job_status(job, job_dir, state) if isinstance(job, Job) else gauntlet_status(job, job_dir, state)
+
+
+class _Runner:
+    """Plays the jobs of one campaign; every chunk ends with a published status."""
+
+    def __init__(self, c: Campaign, cores: int, syzygy: Path | None, push: bool) -> None:
+        self.c = c
+        self.cores = cores
+        self.syzygy = syzygy
+        self.root = CACHE / "campaigns" / c.name
+        self.publisher = Publisher(c, push)
+        self.statuses: dict[str, Status] = {j.id: any_status(j, self.root / j.id, "pending") for j in c.jobs}
+
+    def publish(self, message: str, current: str | None, extra: dict[str, bytes] | None = None) -> None:
+        files = {"status.json": _status_file(self.c, self.statuses, current, self.cores)} | (extra or {})
+        self.publisher.publish(files, message)
+
+    def chunk(self, job_id: str, args_for: Any) -> int:
+        """Plays the next chunk of a job; `args_for(chunk, index)` gives the fastchess arguments."""
+        job_dir = self.root / job_id
+        index = next_chunk_index(job_dir)
+        chunk = job_dir / f"chunk-{index:04d}"
+        code = play_chunk(args_for(chunk, index), chunk)
+        if code != 0:
+            print(f"fastchess exited with {code}; see {chunk / 'fastchess.log'}", file=sys.stderr)
+        return code
+
+    def sprt(self, job: Job) -> int:
+        job_dir = self.root / job.id
+        if needs_syzygy(job) and self.syzygy is None:
+            self.syzygy = ensure_syzygy_345()
+        dev, base = ensure_engine(job.dev, self.c.engines[job.dev]), ensure_engine(job.base, self.c.engines[job.base])
+        options = (resolve_options(job.dev_options, self.syzygy), resolve_options(job.base_options, self.syzygy))
+        concurrency = job_concurrency(job, self.cores)
+        book = ensure_book(SPRT_BOOK)
         status = job_status(job, job_dir, "running")
         while status.state != "done":
-            statuses[job.id] = status
-            publisher.publish({"status.json": _status_file(c, statuses, job.id, cores)}, f"{c.name}: {job.id} running")
-            index = next_chunk_index(job_dir)
-            chunk = job_dir / f"chunk-{index:04d}"
-            print(f"[{time.strftime('%H:%M')}] {job.id}: chunk {index}, {status.games} games, LLR {status.llr:+.2f}")
-            code = play_chunk(
-                fastchess_args(job, dev, base, options, chunk, index, concurrency, book, c.chunk_rounds), chunk
+            self.statuses[job.id] = status
+            self.publish(f"{self.c.name}: {job.id} running", job.id)
+            print(f"[{time.strftime('%H:%M')}] {job.id}: {status.games} games, LLR {status.llr:+.2f}")
+            code = self.chunk(
+                job.id,
+                lambda chunk, index: fastchess_args(
+                    job, dev, base, options, chunk, index, concurrency, book, self.c.chunk_rounds
+                ),
             )
             if code != 0:
-                print(f"fastchess exited with {code}; see {chunk / 'fastchess.log'}", file=sys.stderr)
                 return code
             status = job_status(job, job_dir, "running")
-        statuses[job.id] = status
+        self.statuses[job.id] = status
         summary = status.model_dump(mode="json") | {
             "base": job.base,
             "dev": job.dev,
             "tc": TIME_CONTROLS[job.tc].tc,
             "options": {"dev": list(job.dev_options), "base": list(job.base_options)},
-            "bench": {"dev": c.engines[job.dev].bench, "base": c.engines[job.base].bench},
+            "bench": {"dev": self.c.engines[job.dev].bench, "base": self.c.engines[job.base].bench},
         }
-        files = {
-            "status.json": _status_file(c, statuses, None, cores),
-            f"{job.id}.json": (json.dumps(summary, indent=2) + "\n").encode("utf-8"),
-            f"{job.id}.pgn.gz": _games_gz(job_dir),
+        self.finish(job.id, summary, str(status.verdict))
+        return 0
+
+    def gauntlet(self, job: GauntletJob) -> int:
+        job_dir = self.root / job.id
+        engine = ensure_engine(job.engine, self.c.engines[job.engine])
+        anchors = [(a, ensure_anchor(a)) for a in gauntlet_anchors(job)]
+        concurrency = job_concurrency(job, self.cores)
+        book = ensure_book(GAUNTLET_BOOK)
+        status = gauntlet_status(job, job_dir, "running")
+        while status.state != "done":
+            self.statuses[job.id] = status
+            self.publish(f"{self.c.name}: {job.id} running", job.id)
+            rating = "" if status.rating is None else f", rating {status.rating:.0f}"
+            print(f"[{time.strftime('%H:%M')}] {job.id}: {status.min_pairs}/{job.pairs} pairs per anchor{rating}")
+            rounds = gauntlet_chunk_rounds(self.c.chunk_rounds, len(anchors), remaining=job.pairs - status.min_pairs)
+            code = self.chunk(
+                job.id,
+                lambda chunk, index, rounds=rounds: gauntlet_fastchess_args(
+                    job, engine, anchors, chunk, index, concurrency, book, rounds
+                ),
+            )
+            if code != 0:
+                return code
+            status = gauntlet_status(job, job_dir, "running")
+        self.statuses[job.id] = status
+        summary = status.model_dump(mode="json") | {
+            "engine": job.engine,
+            "options": list(job.options),
+            "tc": GAUNTLET_TC.tc,
+            "bench": self.c.engines[job.engine].bench,
         }
-        publisher.publish(files, f"{c.name}: {job.id} {status.verdict}")
+        rating = "no rating" if status.rating is None else f"rating {status.rating:.0f}"
+        self.finish(job.id, summary, rating)
+        return 0
+
+    def finish(self, job_id: str, summary: dict[str, Any], verdict_text: str) -> None:
+        job_dir = self.root / job_id
+        extra = {
+            f"{job_id}.json": (json.dumps(summary, indent=2) + "\n").encode("utf-8"),
+            f"{job_id}.pgn.gz": _games_gz(job_dir),
+        }
+        self.publish(f"{self.c.name}: {job_id} {verdict_text}", None, extra)
         (job_dir / "done").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(summary, indent=2))
+
+
+def run(c: Campaign, cores: int, syzygy: Path | None, push: bool) -> int:
+    _keep_awake()
+    if campaign_finished(c, CACHE / "campaigns"):
+        print(f"campaign {c.name}: every job is done")
+        return 0
+    runner = _Runner(c, cores, syzygy, push)
+    runner.publish(f"{c.name}: start", None)
+    _engines_from_branch(c)
+    _anchors_from_branch(c)
+    for job in c.jobs:
+        if (runner.root / job.id / "done").exists():
+            continue
+        code = runner.sprt(job) if isinstance(job, Job) else runner.gauntlet(job)
+        if code != 0:
+            return code
     print(f"campaign {c.name} finished")
     return 0
 
@@ -477,9 +725,13 @@ def run(c: Campaign, cores: int, syzygy: Path | None, push: bool) -> int:
 def print_status(c: Campaign) -> None:
     root = CACHE / "campaigns" / c.name
     for j in c.jobs:
-        s = job_status(j, root / j.id, "pending")
-        elo = "" if s.elo is None else f"  Elo {s.elo:+.1f}"
-        print(f"{j.id:20} {s.state:8} {s.verdict or '':12} games {s.games:6}  LLR {s.llr:+.2f}{elo}")
+        s = any_status(j, root / j.id, "pending")
+        if isinstance(s, JobStatus):
+            elo = "" if s.elo is None else f"  Elo {s.elo:+.1f}"
+            print(f"{j.id:20} {s.state:8} {s.verdict or '':12} games {s.games:6}  LLR {s.llr:+.2f}{elo}")
+        else:
+            rating = "" if s.rating is None else f"  rating {s.rating:.0f}"
+            print(f"{j.id:20} {s.state:8} {'gauntlet':12} games {s.games:6}  pairs/anchor {s.min_pairs}{rating}")
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -335,6 +335,10 @@ if (Test-Path regence-engine) { git -C regence-engine pull -q } else { git clone
   3–5 фигур (290 файлов, около 1 ГБ, SHA-256 в `tools/syzygy_345.json`) скачиваются с Lichess в
   `.cache/syzygy-345`.
 - `uv run python -m tools.campaign status`: локальный ход кампании.
+- Кроме SPRT, кампания умеет гаунтлеты (`"kind": "gauntlet"`): один коммит со своими опциями играет против
+  якорей Stash с известным рейтингом, пока против каждого не наберётся `pairs` пар (по умолчанию 200). Так меряют
+  абсолютный рейтинг master или бота (`"options": ["BotMode=true", "TargetElo=1600"]`). Якоря берутся из ветки
+  `sprt-engines` (`anchor-<имя>.exe`, если они закреплены в кампании) или собираются из исходников компилятором C.
 - Пока кампания идёт, Windows не уходит в сон.
 
 ### 6.2 Набор позиций для подбора оценки (`tools.dataset`)
