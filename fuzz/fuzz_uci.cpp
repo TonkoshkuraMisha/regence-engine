@@ -66,8 +66,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     static NullBuffer null_buffer;
     std::streambuf* const saved = std::cout.rdbuf(&null_buffer);
     {
-        regence::UciEngine engine;
-        engine.handle("setoption name Hash value 1");
+        regence::UciEngine engine(1);  // 1 MB from the start: a 16 MB table per input dominated the run time
         std::istringstream script(std::string(reinterpret_cast<const char*>(data), size));
         for (std::string line; std::getline(script, line);) {
             const std::string run = tame(line);

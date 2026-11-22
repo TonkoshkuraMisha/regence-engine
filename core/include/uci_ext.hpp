@@ -44,7 +44,8 @@ inline constexpr long long MAX_MOVE_OVERHEAD_MS = 5000;
 
 class UciEngine {
    public:
-    UciEngine();
+    // `hash_mb`: the transposition table size before any `setoption name Hash` (the fuzz target uses 1 MB).
+    explicit UciEngine(std::size_t hash_mb = DEFAULT_HASH_MB);
     ~UciEngine();
 
     // Reads commands until EOF or `quit`.

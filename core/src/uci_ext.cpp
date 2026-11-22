@@ -334,8 +334,8 @@ double complexity_score(int legal_moves, int captures, int checks, bool in_check
 // ---------------------------------------------------------------------------
 // UciEngine
 // ---------------------------------------------------------------------------
-UciEngine::UciEngine() : board_(constants::STARTPOS), rng_(std::random_device{}()) {
-    searcher_.set_hash(hash_mb_);
+UciEngine::UciEngine(std::size_t hash_mb)
+    : board_(constants::STARTPOS), searcher_(hash_mb), hash_mb_(hash_mb), rng_(std::random_device{}()) {
     searcher_.set_personality(personality_);
     reseed();
 }

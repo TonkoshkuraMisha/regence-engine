@@ -53,7 +53,7 @@ U64 attackers_to(const Board& b, Square sq, U64 occ) {
 
 }  // namespace
 
-Searcher::Searcher() {
+Searcher::Searcher(std::size_t hash_mb) : tt_(hash_mb) {
     for (int d = 1; d <= MAX_DEPTH; ++d)
         for (int m = 1; m < 64; ++m)
             lmr_[d][m] = static_cast<int>(0.75 + std::log(static_cast<double>(d)) * std::log(static_cast<double>(m)) / 2.25);

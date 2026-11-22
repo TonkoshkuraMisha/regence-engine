@@ -72,7 +72,8 @@ class Searcher {
     static constexpr int SE_MIN_DEPTH = 8;        // singular extensions (ARCHITECTURE.md §4)
     static constexpr int SE_MAX_DOUBLE = 6;       // double extensions allowed along one line
 
-    Searcher();
+    // `hash_mb`: initial transposition-table size (set_hash changes it later).
+    explicit Searcher(std::size_t hash_mb = 16);
 
     void set_hash(std::size_t mb) { tt_.resize(mb); }
     void clear();
