@@ -352,6 +352,8 @@ if (Test-Path regence-engine) { git -C regence-engine pull -q } else { git clone
   3–5 фигур (290 файлов, около 1 ГБ, SHA-256 в `tools/syzygy_345.json`) скачиваются с Lichess в
   `.cache/syzygy-345`.
 - `uv run python -m tools.campaign status`: локальный ход кампании.
+- `uv run python -m tools.campaign results`: на любом клоне забирает ветку `sprt-results` и печатает сводку по всем
+  кампаниям: вердикты, Elo с интервалом, LLR, рейтинги гаунтлетов.
 - **Как подготовить новую кампанию** (на машине разработчика). Пишется черновик: файл кампании, где задачи
   ссылаются на ветки или коммиты, а раздела `engines` нет:
 

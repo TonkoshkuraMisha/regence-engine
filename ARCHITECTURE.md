@@ -492,6 +492,9 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
   `.cache/campaigns/<campaign>/`.
 - **Tablebases** for `{syzygy}`: the 290 Syzygy files of 3–5 pieces from Lichess, pinned by size and SHA-256 in
   `tools/syzygy_345.json`, unless `--syzygy DIR` is given.
+- **Reading results**: `uv run python -m tools.campaign results` fetches the results branch and prints one line per
+  job of every published `status.json` (verdict or state, games, LLR and Elo with its 95 % interval; rating and
+  pairs per anchor for gauntlets).
 - **Preparing a campaign** (on the development machine): `uv run python -m tools.campaign prepare DRAFT.json
   [--push]`. The draft is a campaign file whose jobs name commits by any git ref (branch, tag, short SHA) and
   has no `engines`; an engine's expected bench comes from the `Bench:` line of its commit message or from the

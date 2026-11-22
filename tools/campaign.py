@@ -3,6 +3,7 @@
 uv run python -m tools.campaign run [--campaign NAME] [--concurrency N] [--syzygy DIR] [--no-push]
 uv run python -m tools.campaign status [--campaign NAME]
 uv run python -m tools.campaign prepare DRAFT.json [--push]   (on the development machine)
+uv run python -m tools.campaign results   (what the campaigns pushed to the results branch)
 
 A campaign survives anything that stops it (reboot, sleep, a closed console): run the same command again and it
 continues where it stopped. Every job plays chunks of `CHUNK_ROUNDS` colour-reversed pairs; each chunk is a separate
@@ -817,6 +818,46 @@ def _prepare(draft_path: Path, push: bool) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------------------------- published results
+
+
+def results_table(docs: dict[str, dict[str, Any]]) -> list[str]:
+    """One header per campaign and one line per job, from the published status.json files."""
+    if not docs:
+        return ["no campaign results published yet"]
+    out: list[str] = []
+    for name in sorted(docs):
+        doc = docs[name]
+        running = f", running {doc['running']}" if doc.get("running") else ""
+        out.append(f"== {name} (updated {doc.get('updated', '?')}{running})")
+        for job in doc.get("jobs", []):
+            state = job.get("verdict") or job.get("state", "?")
+            if job.get("kind") == "gauntlet":
+                rating = "" if job.get("rating") is None else f"  rating {job['rating']:.0f}"
+                interval = "" if job.get("rating_95") is None else " [{:.0f}, {:.0f}]".format(*job["rating_95"])
+                out.append(f"  {job['id']:20} {state:12} games {job.get('games', 0):6}  "
+                           f"{job.get('min_pairs', 0)} pairs/anchor{rating}{interval}")  # fmt: skip
+            else:
+                elo = "" if job.get("elo") is None else f"  Elo {job['elo']:+.1f}"
+                interval = "" if job.get("elo_95") is None else " [{:+.1f}, {:+.1f}]".format(*job["elo_95"])
+                out.append(f"  {job['id']:20} {state:12} games {job.get('games', 0):6}  "
+                           f"LLR {job.get('llr', 0.0):+.2f}{elo}{interval}")  # fmt: skip
+    return out
+
+
+def fetch_results(branch: str = "sprt-results") -> dict[str, dict[str, Any]]:
+    """The status.json of every campaign on the results branch (empty when nothing was pushed yet)."""
+    if not _git(REPO_ROOT, "ls-remote", "--heads", "origin", branch).strip():
+        return {}
+    ref = f"refs/remotes/origin/{branch}"
+    _git(REPO_ROOT, "fetch", "-q", "origin", f"+refs/heads/{branch}:{ref}")
+    docs: dict[str, dict[str, Any]] = {}
+    for path in _git(REPO_ROOT, "ls-tree", "-r", "--name-only", ref).split():
+        if path.endswith("/status.json"):
+            docs[path.split("/")[0]] = json.loads(_git(REPO_ROOT, "show", f"{ref}:{path}"))
+    return docs
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -827,10 +868,14 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-push", action="store_true", help="keep the results local")
     s = sub.add_parser("status", help="show the local progress of the campaign")
     s.add_argument("--campaign")
+    sub.add_parser("results", help="fetch the results branch and summarise every published campaign")
     pr = sub.add_parser("prepare", help="build the engines of a draft and write the campaign file")
     pr.add_argument("draft", type=Path)
     pr.add_argument("--push", action="store_true", help="also push the engines branch")
     args = parser.parse_args(argv)
+    if args.command == "results":
+        print("\n".join(results_table(fetch_results())))
+        return 0
     if args.command == "prepare":
         try:
             return _prepare(args.draft, args.push)

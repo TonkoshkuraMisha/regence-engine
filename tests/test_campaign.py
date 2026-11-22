@@ -35,6 +35,7 @@ from tools.campaign import (
     next_chunk_index,
     prepare_campaign,
     resolve_options,
+    results_table,
     syzygy_pins,
     syzygy_url,
     tally,
@@ -384,3 +385,26 @@ def test_commit_engines_adds_only_missing_binaries(tmp_path: Path) -> None:
         "engines",
     ]
     assert git("status", "--porcelain") == ""  # the main worktree is untouched
+
+
+def test_results_table_from_published_status_files() -> None:
+    sprt = {"id": "a", "title": "t", "state": "done", "verdict": "H1", "games": 860, "elo": 39.4,
+            "elo_95": [24.0, 54.9], "llr": 3.03, "llr_bounds": [-2.94, 2.94], "bounds_elo": [0, 5]}  # fmt: skip
+    running = sprt | {"id": "b", "state": "running", "verdict": None, "games": 400, "elo": None, "llr": 0.4}
+    gauntlet = {"id": "g", "kind": "gauntlet", "title": "t", "state": "running", "games": 120, "min_pairs": 12,
+                "rating": 2410.5, "rating_95": [2350.0, 2471.0], "anchors": {}}  # fmt: skip
+    docs = {"2026-11-22": {"campaign": "2026-11-22", "updated": "2026-11-23 08:00:00 +0200", "running": "b",
+                           "jobs": [sprt, running, gauntlet]}}  # fmt: skip
+    lines = results_table(docs)
+    assert lines[0] == "== 2026-11-22 (updated 2026-11-23 08:00:00 +0200, running b)"
+    assert "a" in lines[1]
+    assert "H1" in lines[1]
+    assert "+39.4" in lines[1]
+    assert "[+24.0, +54.9]" in lines[1]
+    assert "b" in lines[2]
+    assert "running" in lines[2]
+    assert "LLR +0.40" in lines[2]
+    assert "g" in lines[3]
+    assert "rating 2410" in lines[3]
+    assert "12 pairs/anchor" in lines[3]
+    assert results_table({}) == ["no campaign results published yet"]
