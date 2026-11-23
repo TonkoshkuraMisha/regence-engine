@@ -164,7 +164,7 @@ get probability 0 (humans do not hang a queen in a quiet position). For the rest
 
 $$P(i) = \frac{\exp\big((E_i - E_1)/T\big)}{\sum_j \exp\big((E_j - E_1)/T\big)}$$
 
-When $T \le 0.5$ the best move is played deterministically. The RNG is seedable (`BotSeed`, or the SDK's `seed`) for reproducible tests.
+When $T \le 0.5$ the best move is played deterministically. The RNG is seedable (`BotSeed`, or the SDK's `seed`) for reproducible tests; the engine and the SDK draw with the same portable sampler (§5.5), so the same seed and the same candidates give the same move on every platform.
 
 ### 5.4 Human time model (SDK)
 
@@ -174,7 +174,16 @@ Symbols map to `TimeModel`: $t_{base}$ = `base_seconds`, $k_C$ = `complexity_fac
 
 ### 5.5 Sampling procedure (SDK, reproducible)
 
-`BotSelector(profile, seed)` owns one `random.Random(seed)`. For each decision it draws, in this order: (1) `u = rng.random()`, then picks the first candidate whose cumulative probability exceeds `u` (candidates in engine order, best first; floating-point leftovers fall to the last candidate with P > 0); (2) the time noise `rng.lognormvariate(0, σ)`. With the same seed and the same analyses, a game is replayed exactly.
+**Portable sampler (engine and SDK, one algorithm).** No standard-library distribution is used: `std::discrete_distribution` and `std::uniform_real_distribution` are implementation-defined and differ between libstdc++, libc++ and MSVC.
+
+- Stream: **SplitMix64** (public domain; Steele, Lea, Flood 2014), state = seed as an unsigned 64-bit integer; each step adds `0x9E3779B97F4A7C15` to the state and returns `z ^ (z >> 31)` after `z = (z ^ (z >> 30)) · 0xBF58476D1CE4E5B9`, `z = (z ^ (z >> 27)) · 0x94D049BB133111EB` (mod 2⁶⁴). Known answer: seed 0 gives `0xE220A8397B1DCDAF`, `0x6E789E6AA1B965F4`, `0x06C45D188009454F`.
+- Uniform draw: `u = (x >> 11) · 2⁻⁵³` ∈ [0, 1).
+- Weights: a book move weighs its count; a search candidate weighs `exp((E_i − E_1)/T)`, or 0 when masked by the cap (§5.3); with `T ≤ 0.5` the first best candidate weighs 1 and all others 0. Candidates in engine order (best first), book moves in `book` order (§6.2).
+- Choice: `total` = the weights summed left to right in double precision; the result is the first index *i* with `w_i > 0` and `u · total < w_0 + … + w_i` (same left-to-right sums); floating-point leftovers fall to the last index with a positive weight.
+- One draw per decision, also when there is a single candidate or `T ≤ 0.5`: the engine draws once per bot `go` (book or search), the SDK once per `decide`/`decide_book`, so a bot game consumes the same stream on both sides. Seed 0 in the engine (`BotSeed`) and `seed=None` in the SDK mean a non-reproducible seed from the operating system.
+- Exactness: `exp` and `pow` come from the platform's C library; a last-bit difference could change a choice only when `u · total` falls within about 10⁻¹⁶ of a boundary. The parity test (`test_bot_personalities.py`) compares weights and choices of the engine (`bot_sample`, §6.2) and the SDK on 1,000 random cases.
+
+`BotSelector(profile, seed)` owns this stream for the move choice and a separate `random.Random(seed)` for the time noise `rng.lognormvariate(0, σ)` (§5.4). With the same seed and the same analyses, a game is replayed exactly.
 
 The bot searches with its own personality (`set_personality`, engine-side bot mode off) at `profile.depth` (or `profile.movetime_ms`) with MultiPV `profile.multipv`, so the candidate scores already reflect its style. The SDK then applies §5.2–5.4 with T₀ = `base_temperature` and C = the engine's `complexity.score`.
 
@@ -292,6 +301,7 @@ book of §5.6; an empty value or `<empty>` unloads it; a file that cannot be rea
 | `replay [quiet] (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after,"check":b[,"quiet":b]},...],"outcome":o}`: replays a game without touching the current position (below) |
 | `book [elo <n>]` | `book {"loaded":b,"band":lo,"total":t,"moves":[{"move":uci,"san":s,"count":c},...]}`: the book moves of the current position for the band of *n* (default `TargetElo`), most frequent first (ties: move code order); `band` is the lower bound of that band, `null` with no book loaded (then `moves` is empty) |
 | `allocs` | `allocs {"count":n}`: global `operator new` calls since process start (diagnostic) |
+| `bot_sample seed <s> draws <n> (weights <w>... \| elo <e> temperature <t0> complexity <c> scores <E>...)` | `bot_sample {"weights":[w,...],"draws":[{"u":u,"choice":i},...]}`: the bot sampler of §5.5 on given input, for parity tests (diagnostic). *s* 0..2⁶⁴−1 is used as is (0 is a valid seed here), *n* 1..1000, at most 256 weights or scores; with `scores` the weights come from §5.3 exactly as in a bot `go`. Weights and `u` are printed with 17 significant digits (exact round trip). Does not touch the bot's own stream |
 | `bench [depth <d>]` | `bench {"depth":d,"positions":8,"nodes":n,"time_ms":t,"nps":r,"per_position":[n1,...,n8]}` |
 
 `bench` searches 8 fixed positions (startpos, Kiwipete, the perft suite positions 3–6, a Greek-gift middlegame and a rook endgame) to depth *d* (default 10, range 1..20) with the neutral personality, MultiPV 1 and a cleared hash and history before **each** position, always on a 16 MB table (the user's Hash size is restored afterwards). Node counts therefore depend only on the code and *d*, not on earlier commands or the `Hash` size, and `nodes` is the engine's **signature**: any change to search or evaluation that alters it must be explained. The engine's personality is restored afterwards. `nps` = nodes × 1000 / max(1, time_ms). A `bench` interrupted by `stop` or `quit` answers `error {"command":"bench",...}` and never reports partial node counts as a signature (piped scripts should end at EOF, which lets it finish).

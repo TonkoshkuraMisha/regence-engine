@@ -1,6 +1,7 @@
 #include "uci_ext.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cctype>
 #include <charconv>
@@ -403,7 +404,7 @@ double complexity_score(int legal_moves, int captures, int checks, bool in_check
 // UciEngine
 // ---------------------------------------------------------------------------
 UciEngine::UciEngine(std::size_t hash_mb)
-    : board_(constants::STARTPOS), searcher_(hash_mb), hash_mb_(hash_mb), rng_(std::random_device{}()) {
+    : board_(constants::STARTPOS), searcher_(hash_mb), hash_mb_(hash_mb) {
     searcher_.set_personality(personality_);
     reseed();
 }
@@ -415,11 +416,13 @@ UciEngine::~UciEngine() {
 }
 
 void UciEngine::reseed() {
-    if (personality_.seed != 0)
+    if (personality_.seed != 0) {
         rng_.seed(personality_.seed);
-    else
-        rng_.seed(std::random_device{}() ^ static_cast<std::uint64_t>(
-                                               std::chrono::steady_clock::now().time_since_epoch().count()));
+    } else {
+        std::random_device rd;
+        const std::uint64_t entropy = (static_cast<std::uint64_t>(rd()) << 32U) ^ rd();
+        rng_.seed(entropy ^ static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
+    }
 }
 
 std::string UciEngine::move_str(const Move& m) const { return uci::moveToUci(m, chess960_); }
@@ -531,6 +534,8 @@ bool UciEngine::handle(const std::string& line) {
         cmd_bench(t);
     } else if (cmd == "book") {
         cmd_book(t);
+    } else if (cmd == "bot_sample") {
+        cmd_bot_sample(t);
     } else if (cmd == "allocs") {
         emit("allocs {\"count\":" + std::to_string(allocation_count()) + "}");
     } else if (cmd == "d") {
@@ -919,22 +924,17 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
             return;
         }
         std::size_t chosen = 0;
-        if (bot && res.lines.size() > 1) {
+        if (bot) {
+            // One draw per bot move, also with a single candidate, so the stream matches the SDK's (§5.5).
             double complexity = 0.0;
             (void)complexity_json(root, res, complexity);
             const double temp = effective_temperature(personality_.base_temperature, personality_.target_elo, complexity);
             const double cap = blunder_cap(personality_.target_elo, complexity);
-            const int best = normalized_cp(res.lines[0].score);
-            std::vector<double> weights;
-            for (const auto& l : res.lines) {
-                const int s = normalized_cp(l.score);
-                if (best - s > cap || temp <= 0.5)
-                    weights.push_back(&l == &res.lines[0] ? 1.0 : 0.0);
-                else
-                    weights.push_back(std::exp((s - best) / temp));
-            }
-            std::discrete_distribution<std::size_t> dist(weights.begin(), weights.end());
-            chosen = dist(rng_);
+            std::vector<int> scores;
+            scores.reserve(res.lines.size());
+            for (const auto& l : res.lines) scores.push_back(normalized_cp(l.score));
+            const std::vector<double> weights = boltzmann_weights(scores, temp, cap);
+            chosen = sample_index(weights, rng_.uniform());
             double sum = 0;
             for (double w : weights) sum += w;
             emit("info string bot personality " + personality_.name + " temperature " + fmt_double(temp) +
@@ -960,8 +960,7 @@ bool UciEngine::play_book_move() {
         weights.push_back(static_cast<double>(m.count));
         total += m.count;
     }
-    std::discrete_distribution<std::size_t> dist(weights.begin(), weights.end());
-    const BookMove& chosen = moves[dist(rng_)];
+    const BookMove& chosen = moves[sample_index(weights, rng_.uniform())];
     emit("info string book move " + move_str(chosen.move) + " count " + std::to_string(chosen.count) + " of " +
          std::to_string(total) + " band " + std::to_string(book_.bounds()[static_cast<std::size_t>(band)]));
     emit("bestmove " + move_str(chosen.move));
@@ -995,6 +994,87 @@ void UciEngine::cmd_book(const std::vector<std::string>& t) {
     }
     emit("book {\"loaded\":true,\"band\":" + std::to_string(book_.bounds()[static_cast<std::size_t>(band)]) +
          ",\"total\":" + std::to_string(total) + ",\"moves\":[" + list + "]}");
+}
+
+namespace {
+
+template <typename T>
+bool parse_number(const std::string& s, T& out) {
+    const char* end = s.data() + s.size();
+    const auto [ptr, ec] = std::from_chars(s.data(), end, out);
+    return ec == std::errc() && ptr == end;
+}
+
+std::string fmt_exact(double v) {
+    std::array<char, 32> buf{};
+    const int n = std::snprintf(buf.data(), buf.size(), "%.17g", v);
+    return {buf.data(), static_cast<std::size_t>(n)};
+}
+
+}  // namespace
+
+void UciEngine::cmd_bot_sample(const std::vector<std::string>& t) {
+    // bot_sample seed <s> draws <n> (weights <w>... | elo <e> temperature <t0> complexity <c> scores <E>...)
+    static constexpr const char* usage =
+        "usage: bot_sample seed <0..2^64-1> draws <1..1000> (weights <w>... | elo <e> temperature <t0> complexity "
+        "<0..1> scores <E>...)";
+    static constexpr std::size_t MAX_ITEMS = 256;
+    static constexpr long long MAX_DRAWS = 1000;
+    std::uint64_t seed = 0;
+    long long draws = 0;
+    if (t.size() < 6 || lower(t[1]) != "seed" || !parse_number(t[2], seed) || lower(t[3]) != "draws" ||
+        !parse_int(t[4], draws) || draws < 1 || draws > MAX_DRAWS) {
+        emit_error("bot_sample", usage);
+        return;
+    }
+    std::vector<double> weights;
+    std::size_t i = 5;
+    if (lower(t[i]) == "weights") {
+        for (++i; i < t.size(); ++i) {
+            double w = 0.0;
+            if (!parse_number(t[i], w) || !std::isfinite(w) || w < 0.0) {
+                emit_error("bot_sample", "weights must be finite and >= 0");
+                return;
+            }
+            weights.push_back(w);
+        }
+    } else {
+        long long elo = 0;
+        long long t0 = 0;
+        double complexity = 0.0;
+        if (t.size() < 13 || lower(t[5]) != "elo" || !parse_int(t[6], elo) || elo < 400 || elo > 3200 ||
+            lower(t[7]) != "temperature" || !parse_int(t[8], t0) || t0 < 0 || t0 > 1000 || lower(t[9]) != "complexity" ||
+            !parse_number(t[10], complexity) || !(complexity >= 0.0 && complexity <= 1.0) || lower(t[11]) != "scores") {
+            emit_error("bot_sample", usage);
+            return;
+        }
+        std::vector<int> scores;
+        for (i = 12; i < t.size(); ++i) {
+            long long v = 0;
+            if (!parse_int(t[i], v) || v < -2000 || v > 2000) {
+                emit_error("bot_sample", "scores must be integers in [-2000, 2000]");
+                return;
+            }
+            scores.push_back(static_cast<int>(v));
+        }
+        weights = boltzmann_weights(scores, effective_temperature(static_cast<int>(t0), static_cast<int>(elo), complexity),
+                                    blunder_cap(static_cast<int>(elo), complexity));
+    }
+    if (weights.empty() || weights.size() > MAX_ITEMS ||
+        std::none_of(weights.begin(), weights.end(), [](double w) { return w > 0.0; })) {
+        emit_error("bot_sample", "1..256 weights or scores are required, at least one weight positive");
+        return;
+    }
+    BotRng rng(seed);
+    std::string w_json;
+    for (const double w : weights) w_json += (w_json.empty() ? "" : ",") + fmt_exact(w);
+    std::string d_json;
+    for (long long k = 0; k < draws; ++k) {
+        const double u = rng.uniform();
+        d_json += std::string(d_json.empty() ? "" : ",") + "{\"u\":" + fmt_exact(u) +
+                  ",\"choice\":" + std::to_string(sample_index(weights, u)) + "}";
+    }
+    emit("bot_sample {\"weights\":[" + w_json + "],\"draws\":[" + d_json + "]}");
 }
 
 std::string UciEngine::line_json(const Board& root, const RootLine& line, bool with_traces) const {

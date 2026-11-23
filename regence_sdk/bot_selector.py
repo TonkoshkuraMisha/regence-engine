@@ -45,6 +45,58 @@ def blunder_cap(target_elo: int, complexity: float) -> float:
     return (100.0 + 0.35 * max(0.0, 2800.0 - target_elo)) * (0.5 + complexity)
 
 
+# --------------------------------------------------------------------------- portable sampler (§5.5)
+_MASK64 = (1 << 64) - 1
+
+
+class SplitMix64:
+    """The bot's random stream, bit-identical to the engine's ``BotRng`` (``core/include/bot_sampler.hpp``)."""
+
+    def __init__(self, seed: int) -> None:
+        self._state = seed & _MASK64
+
+    def next(self) -> int:
+        self._state = (self._state + 0x9E3779B97F4A7C15) & _MASK64
+        z = self._state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _MASK64
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _MASK64
+        return z ^ (z >> 31)
+
+    def uniform(self) -> float:
+        """``(x >> 11) * 2**-53``: a double in [0, 1)."""
+        return (self.next() >> 11) * 2.0**-53
+
+
+def boltzmann_weights(scores: Sequence[int], temperature: float, cap: float) -> list[float]:
+    """Unnormalised §5.3 weights in candidate order: ``exp((E_i - E_1) / T)``, 0 beyond the cap; one-hot on the
+    first best candidate when ``T <= 0.5``. The same arithmetic as the engine, so the choice matches it."""
+    if not scores:
+        raise ValueError("at least one candidate is required")
+    best = max(scores)
+    best_index = scores.index(best)
+    if temperature <= DETERMINISTIC_TEMPERATURE:
+        return [1.0 if i == best_index else 0.0 for i in range(len(scores))]
+    return [0.0 if best - s > cap else math.exp((s - best) / temperature) for s in scores]
+
+
+def sample_index(weights: Sequence[float], u: float) -> int:
+    """Inverse CDF over unnormalised weights (§5.5): the first index with a positive weight whose left-to-right
+    cumulative sum exceeds ``u * total``; leftovers fall to the last positive weight."""
+    positive = [i for i, w in enumerate(weights) if w > 0]
+    if not positive:
+        raise ValueError("at least one weight must be positive")
+    total = 0.0
+    for w in weights:  # plain left-to-right sum, as the engine does (not math.fsum)
+        total += w
+    target = u * total
+    cumulative = 0.0
+    for i, w in enumerate(weights):
+        cumulative += w
+        if w > 0 and target < cumulative:
+            return i
+    return positive[-1]
+
+
 def boltzmann_probabilities(scores: Sequence[int], temperature: float, cap: float) -> list[float]:
     """Softmax over normalised candidate scores, with candidates losing more than ``cap`` masked out.
 
@@ -57,11 +109,7 @@ def boltzmann_probabilities(scores: Sequence[int], temperature: float, cap: floa
         raise ValueError(f"temperature must be >= 0, got {temperature}")
     if cap < 0 or math.isnan(cap):
         raise ValueError(f"blunder cap must be >= 0, got {cap}")
-    best = max(scores)
-    best_index = scores.index(best)
-    if temperature <= DETERMINISTIC_TEMPERATURE:
-        return [1.0 if i == best_index else 0.0 for i in range(len(scores))]
-    weights = [math.exp((s - best) / temperature) if best - s <= cap else 0.0 for s in scores]
+    weights = boltzmann_weights(scores, temperature, cap)
     total = math.fsum(weights)
     return [w / total for w in weights]
 
@@ -129,9 +177,11 @@ class BotSelector:
     """Chooses moves for one personality with a reproducible random stream (ARCHITECTURE.md §5.5)."""
 
     def __init__(self, profile: BotProfile, seed: int | None = None) -> None:
+        """``seed=None``: a non-reproducible seed from the operating system (the engine's ``BotSeed`` 0)."""
         self.profile = profile
         self.seed = seed
-        self._rng = random.Random(seed)
+        self._move_rng = SplitMix64(random.SystemRandom().getrandbits(64) if seed is None else seed)
+        self._rng = random.Random(seed)  # think-time noise only (§5.4)
 
     def decide(self, analysis: Analysis, *, remaining_s: float | None = None, increment_s: float = 0.0) -> BotDecision:
         """Samples one move from a MultiPV analysis searched with this bot's personality."""
@@ -141,10 +191,9 @@ class BotSelector:
         complexity = analysis.complexity.score
         temperature = effective_temperature(p.base_temperature, p.target_elo, complexity)
         cap = blunder_cap(p.target_elo, complexity)
-        probs = boltzmann_probabilities([c.normalized_cp for c in analysis.candidates], temperature, cap)
-
-        u = self._rng.random()
-        chosen = self._pick(probs, u)
+        scores = [c.normalized_cp for c in analysis.candidates]
+        probs = boltzmann_probabilities(scores, temperature, cap)
+        chosen = sample_index(boltzmann_weights(scores, temperature, cap), self._move_rng.uniform())
         seconds = think_time(
             p.time_model,
             complexity=complexity,
@@ -179,7 +228,7 @@ class BotSelector:
         if not book.moves:
             raise ValueError("the position is not in the book")
         probs = [m.count / book.total for m in book.moves]
-        chosen = self._pick(probs, self._rng.random())
+        chosen = sample_index([float(m.count) for m in book.moves], self._move_rng.uniform())
         seconds = book_think_time(
             self.profile.time_model, rng=self._rng, remaining_s=remaining_s, increment_s=increment_s
         )
@@ -200,16 +249,6 @@ class BotSelector:
             analysis=None,
             source="book",
         )
-
-    @staticmethod
-    def _pick(probs: Sequence[float], u: float) -> int:
-        cumulative = 0.0
-        last_possible = max(i for i, pr in enumerate(probs) if pr > 0)
-        for i, pr in enumerate(probs):
-            cumulative += pr
-            if pr > 0 and u < cumulative:
-                return i
-        return last_possible
 
     async def choose_move(
         self,

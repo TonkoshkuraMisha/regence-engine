@@ -150,6 +150,7 @@ Additional rules:
 CMakeLists.txt            C++20 build (FetchContent chess-library, static MinGW, bin/ output)
 pyproject.toml            uv project, ruff/mypy/pytest config
 core/include/             eval_trace.hpp eval_params.hpp evaluator.hpp personality.hpp tt.hpp search.hpp uci_ext.hpp book.hpp
+                          bot_sampler.hpp
                           json.hpp diagnostics.hpp
 core/src/                 evaluator.cpp eval_params_default.inc (generated) search.cpp uci_ext.cpp main.cpp json.cpp diagnostics.cpp
                           book.cpp

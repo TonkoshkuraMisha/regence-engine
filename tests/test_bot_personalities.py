@@ -6,18 +6,22 @@ import math
 import random
 from collections import Counter
 from itertools import pairwise
+from typing import Any
 
 import pytest
 
-from regence_sdk import EngineClient
+from regence_sdk import EngineClient, EngineCommandError
 from regence_sdk.bot_selector import (
     BotSelector,
+    SplitMix64,
     available_profiles,
     blunder_cap,
     boltzmann_probabilities,
+    boltzmann_weights,
     effective_temperature,
     elo_temperature_factor,
     load_profile,
+    sample_index,
     think_time,
 )
 from regence_sdk.schemas import TERM_NAMES, BotProfile, Side, TimeModel
@@ -350,3 +354,154 @@ async def test_tal_is_more_aggressive_than_petrosian(engine: EngineClient) -> No
     less = sum(t < p for t, p in zip(tal, petrosian, strict=True))
     assert mean_tal > mean_petrosian, (mean_tal, mean_petrosian)
     assert more > less, (more, less)  # not carried by a single position
+
+
+# --------------------------------------------------------------------------- portable sampler, engine = SDK (§5.5)
+def test_splitmix64_known_answers() -> None:
+    rng = SplitMix64(0)
+    assert [rng.next() for _ in range(3)] == [0xE220A8397B1DCDAF, 0x6E789E6AA1B965F4, 0x06C45D188009454F]
+    u = SplitMix64(0).uniform()
+    assert u == (0xE220A8397B1DCDAF >> 11) / 2**53
+    assert all(0.0 <= SplitMix64(s).uniform() < 1.0 for s in (1, 2**63, 2**64 - 1))
+
+
+def test_sample_index_rules() -> None:
+    weights = [1.0, 0.0, 3.0]
+    assert sample_index(weights, 0.0) == 0
+    assert sample_index(weights, 0.2499) == 0
+    assert sample_index(weights, 0.25) == 2  # a zero weight is never chosen
+    assert sample_index(weights, 0.9999999999999999) == 2
+    assert sample_index([0.0, 2.0, 0.0], 0.0) == 1
+    with pytest.raises(ValueError, match="positive"):
+        sample_index([0.0, 0.0], 0.5)
+
+
+def test_boltzmann_weights_follow_the_probabilities() -> None:
+    scores = [120, 100, 40, -300]
+    w = boltzmann_weights(scores, 50.0, 200.0)
+    assert w[0] == 1.0
+    assert w[3] == 0.0  # masked by the cap
+    assert [x / math.fsum(w) for x in w] == pytest.approx(boltzmann_probabilities(scores, 50.0, 200.0))
+    assert boltzmann_weights(scores, 0.5, 1000.0) == [1.0, 0.0, 0.0, 0.0]
+
+
+def test_selector_draws_once_per_decision_from_the_seeded_stream() -> None:
+    """The move choice uses the §5.5 stream only, one draw per decision, whatever the number of candidates."""
+    probe = SplitMix64(77)
+    expected_u = [probe.uniform() for _ in range(3)]
+    selector = BotSelector(load_profile("club_1400"), seed=77)
+    assert [selector._move_rng.uniform() for _ in range(3)] == expected_u
+
+
+async def _bot_sample(engine: EngineClient, command: str) -> dict[str, Any]:
+    async with engine._lock:
+        return await engine._json_command(command, "bot_sample", 10.0)
+
+
+async def test_engine_and_sdk_samplers_agree(engine: EngineClient) -> None:
+    """1,000 random cases: the engine's bot sampler (`bot_sample`) and the SDK give identical weights and moves."""
+    rng = random.Random(20261123)
+    for case in range(1000):
+        n = rng.randint(1, 8)
+        scores = sorted((rng.randint(-2000, 2000) for _ in range(n)), reverse=True)
+        if case % 10 == 0 and n > 1:
+            scores[1] = scores[0]  # ties for the best score
+        elo, t0, c = rng.randint(400, 3200), rng.randint(0, 300), rng.randint(0, 1000) / 1000
+        seed, draws = rng.getrandbits(64), rng.randint(1, 5)
+        reply = await _bot_sample(
+            engine,
+            f"bot_sample seed {seed} draws {draws} elo {elo} temperature {t0} complexity {c!r} scores "
+            + " ".join(map(str, scores)),
+        )
+        weights = boltzmann_weights(scores, effective_temperature(t0, elo, c), blunder_cap(elo, c))
+        assert reply["weights"] == weights, (case, scores, elo, t0, c)
+        stream = SplitMix64(seed)
+        expected = []
+        for _ in range(draws):
+            u = stream.uniform()
+            expected.append({"u": u, "choice": sample_index(weights, u)})
+        assert reply["draws"] == expected, (case, seed)
+
+
+async def test_engine_and_sdk_book_samplers_agree(engine: EngineClient) -> None:
+    rng = random.Random(7)
+    for _ in range(200):
+        counts = [rng.choice([0, 1, 5, 17, 1000, 123456]) for _ in range(rng.randint(1, 12))]
+        counts[rng.randrange(len(counts))] = rng.randint(1, 50)
+        seed = rng.getrandbits(64)
+        reply = await _bot_sample(engine, f"bot_sample seed {seed} draws 4 weights " + " ".join(map(str, counts)))
+        stream = SplitMix64(seed)
+        assert [d["choice"] for d in reply["draws"]] == [
+            sample_index([float(x) for x in counts], stream.uniform()) for _ in range(4)
+        ]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bot_sample",
+        "bot_sample seed 1 draws 1",
+        "bot_sample seed x draws 1 weights 1",
+        "bot_sample seed 1 draws 0 weights 1",
+        "bot_sample seed 1 draws 1001 weights 1",
+        "bot_sample seed 1 draws 1 weights 0 0",
+        "bot_sample seed 1 draws 1 weights -1 2",
+        "bot_sample seed 1 draws 1 elo 1500 temperature 50 complexity 2 scores 10",
+        "bot_sample seed 1 draws 1 elo 1500 temperature 50 complexity 0.5",
+        "bot_sample seed 1 draws 1 weights " + " ".join(["1"] * 257),
+    ],
+)
+async def test_bot_sample_rejects_bad_input(engine: EngineClient, command: str) -> None:
+    with pytest.raises(EngineCommandError) as exc:
+        await _bot_sample(engine, command)
+    assert exc.value.command == "bot_sample"
+    await engine.is_ready()
+
+
+async def test_engine_bot_choice_follows_the_sampler(engine: EngineClient) -> None:
+    """A bot `go` reports a choice consistent with one draw of its seeded stream per move."""
+    await engine.set_options({"BotMode": True, "TargetElo": 1200, "Temperature": 150, "BotMultiPV": 4})
+    runs: list[list[str]] = []
+    for _ in range(2):
+        await engine.new_game()  # the same searches (cold TT) ...
+        await engine.set_option("BotSeed", 99)  # ... and the stream restarted
+        results = [await engine.go(MIDDLEGAME, depth=5) for _ in range(6)]
+        runs.append([n for r in results for n in r.notes if n.startswith("bot personality")])
+    assert len(runs[0]) == 6  # one draw per move, reported
+    assert runs[0] == runs[1]
+    # Predict every choice of the last run from its candidates and the §5.5 stream of seed 99.
+    stream = SplitMix64(99)
+    for result, note in zip(results, runs[1], strict=True):
+        fields = note.split()
+        temperature, complexity = (
+            float(fields[fields.index("temperature") + 1]),
+            float(fields[fields.index("complexity") + 1]),
+        )
+        last = {i.multipv: i for i in result.info if i.depth == 5 and i.multipv is not None}
+        lines = [last[k] for k in sorted(last)]
+        assert all(i.mate is None and i.score_cp is not None for i in lines)
+        scores = [max(-1900, min(1900, i.score_cp or 0)) for i in lines]
+        weights = boltzmann_weights(scores, temperature, blunder_cap(1200, complexity))
+        predicted = lines[sample_index(weights, stream.uniform())].pv[0]
+        assert fields[fields.index("chosen") + 1] == predicted == result.move
+
+
+async def test_engine_bot_draws_also_for_a_single_candidate(engine: EngineClient) -> None:
+    """§5.5: one draw per bot move even when only one move is legal, so the stream stays in step with the SDK."""
+    only_move = "k7/8/8/8/8/8/1r6/K7 w - - 0 1"  # Kxb2 is the only legal move
+    await engine.set_options({"BotMode": True, "TargetElo": 1200, "Temperature": 150, "BotMultiPV": 4})
+    await engine.new_game()
+    await engine.set_option("BotSeed", 99)
+    assert (await engine.go(only_move, depth=3)).move == "a1b2"
+    result = await engine.go(MIDDLEGAME, depth=5)
+    note = next(n for n in result.notes if n.startswith("bot personality"))
+    fields = note.split()
+    temperature = float(fields[fields.index("temperature") + 1])
+    complexity = float(fields[fields.index("complexity") + 1])
+    last = {i.multipv: i for i in result.info if i.depth == 5 and i.multipv is not None}
+    lines = [last[k] for k in sorted(last)]
+    scores = [max(-1900, min(1900, i.score_cp or 0)) for i in lines]
+    stream = SplitMix64(99)
+    stream.uniform()  # spent on the single-move position
+    weights = boltzmann_weights(scores, temperature, blunder_cap(1200, complexity))
+    assert result.move == lines[sample_index(weights, stream.uniform())].pv[0]

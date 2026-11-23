@@ -24,6 +24,8 @@
 #include <istream>
 #include <mutex>
 #include <random>
+
+#include "bot_sampler.hpp"
 #include <string>
 #include <thread>
 #include <vector>
@@ -75,6 +77,7 @@ class UciEngine {
     void cmd_see(const std::vector<std::string>& tokens);
     void cmd_bench(const std::vector<std::string>& tokens);
     void cmd_book(const std::vector<std::string>& tokens);
+    void cmd_bot_sample(const std::vector<std::string>& tokens);
     // Bot mode: answers `go` from the human book when the position is in it; true when it did.
     bool play_book_move();
 
@@ -107,7 +110,7 @@ class UciEngine {
     std::atomic<bool> infinite_running_{false};
     std::atomic<bool> ponder_running_{false};  // `go ponder` is running and has not seen ponderhit
     std::mutex out_mutex_;
-    std::mt19937_64 rng_;
+    BotRng rng_;  // the bot's stream (§5.5): one draw per bot move
 };
 
 // Shared helpers (exposed for reuse/testing).

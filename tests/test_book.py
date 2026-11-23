@@ -19,6 +19,7 @@ import zstandard
 from raw_engine import RawEngine
 from regence_sdk import BotProfile, BotSelector, EngineClient, EngineCommandError
 from regence_sdk import engine_client as engine_client_module
+from regence_sdk.bot_selector import SplitMix64
 from tools.book import (
     DEFAULT_BANDS,
     MAGIC,
@@ -476,10 +477,11 @@ async def test_bot_selector_plays_from_the_book(engine_path: Path, tmp_path: Pat
         assert decision.probability == (0.75 if decision.move == "e2e4" else 0.25)
         assert (decision.temperature, decision.blunder_cap, decision.complexity) == (0.0, 0.0, 0.0)
 
-        # The random stream: u, then the time noise (complexity 0, opening factor 0.5).
+        # The move from the §5.5 stream (weights = counts), the time noise from its own stream (complexity 0,
+        # opening factor 0.5).
+        u = SplitMix64(5).uniform()
+        assert decision.move == ("e2e4" if u * 40 < 30 else "d2d4")
         rng = random.Random(5)
-        u = rng.random()
-        assert decision.move == ("e2e4" if u < 0.75 else "d2d4")
         p = selector.profile.time_model
         t = p.base_seconds * 0.6 * 0.5 * rng.lognormvariate(0.0, p.variance)
         assert decision.think_time_s == pytest.approx(max(p.min_seconds, min(t, 300.0 / 20)))
