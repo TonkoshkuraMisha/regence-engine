@@ -14,7 +14,7 @@ from importlib import resources
 from importlib.resources.abc import Traversable
 
 from .engine_client import EngineClient
-from .schemas import Analysis, BotDecision, BotProfile, CandidateProbability, TimeModel
+from .schemas import Analysis, BookResult, BotDecision, BotProfile, CandidateProbability, TimeModel
 
 TEMPERATURE_COMPLEXITY_ALPHA = 1.0
 DETERMINISTIC_TEMPERATURE = 0.5  # at or below this the best move is played deterministically
@@ -84,6 +84,15 @@ def think_time(
         return model.min_seconds
     f_phase = OPENING_TIME_FACTOR if fullmove < 10 and phase >= 20 else 1.0
     t = model.base_seconds * (0.6 + model.complexity_factor * complexity) * f_phase * noise
+    upper = math.inf if remaining_s is None else remaining_s / 20.0 + 0.8 * increment_s
+    return max(model.min_seconds, min(t, upper))
+
+
+def book_think_time(
+    model: TimeModel, *, rng: random.Random, remaining_s: float | None = None, increment_s: float = 0.0
+) -> float:
+    """Thinking time of a book move (ARCHITECTURE.md §7): §5.4 with complexity 0 and the opening factor."""
+    t = model.base_seconds * 0.6 * OPENING_TIME_FACTOR * rng.lognormvariate(0.0, model.variance)
     upper = math.inf if remaining_s is None else remaining_s / 20.0 + 0.8 * increment_s
     return max(model.min_seconds, min(t, upper))
 
@@ -163,6 +172,35 @@ class BotSelector:
             analysis=analysis,
         )
 
+    def decide_book(
+        self, book: BookResult, *, remaining_s: float | None = None, increment_s: float = 0.0
+    ) -> BotDecision:
+        """Draws a book move in proportion to how often players of this band chose it."""
+        if not book.moves:
+            raise ValueError("the position is not in the book")
+        probs = [m.count / book.total for m in book.moves]
+        chosen = self._pick(probs, self._rng.random())
+        seconds = book_think_time(
+            self.profile.time_model, rng=self._rng, remaining_s=remaining_s, increment_s=increment_s
+        )
+        move = book.moves[chosen]
+        return BotDecision(
+            profile=self.profile.name,
+            move=move.move,
+            san=move.san,
+            probability=probs[chosen],
+            temperature=0.0,
+            complexity=0.0,
+            blunder_cap=0.0,
+            think_time_s=seconds,
+            candidates=[
+                CandidateProbability(move=m.move, san=m.san, normalized_cp=0, probability=pr)
+                for m, pr in zip(book.moves, probs, strict=True)
+            ],
+            analysis=None,
+            source="book",
+        )
+
     @staticmethod
     def _pick(probs: Sequence[float], u: float) -> int:
         cumulative = 0.0
@@ -182,11 +220,17 @@ class BotSelector:
         remaining_s: float | None = None,
         increment_s: float = 0.0,
     ) -> BotDecision:
-        """Applies the personality, runs the MultiPV search and samples a move.
+        """Plays a human book move when the profile uses the book and the position is in it; otherwise applies
+        the personality, runs the MultiPV search and samples a move.
 
         The engine keeps this personality afterwards (call ``client.reset_profile()`` to undo).
         """
         p = self.profile
+        moves = list(moves) if moves is not None else None
+        if p.book:
+            book = await client.book(fen, moves, elo=p.target_elo)
+            if book.moves:
+                return self.decide_book(book, remaining_s=remaining_s, increment_s=increment_s)
         await client.apply_profile(p)
         depth = None if p.movetime_ms is not None else p.depth
         analysis = await client.analyse(fen, moves, depth=depth, movetime=p.movetime_ms, multipv=p.multipv)

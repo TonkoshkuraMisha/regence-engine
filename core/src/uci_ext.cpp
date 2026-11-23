@@ -545,6 +545,8 @@ bool UciEngine::handle(const std::string& line) {
         cmd_eval_coeffs();
     } else if (cmd == "bench") {
         cmd_bench(t);
+    } else if (cmd == "book") {
+        cmd_book(t);
     } else if (cmd == "allocs") {
         emit("allocs {\"count\":" + std::to_string(allocation_count()) + "}");
     } else if (cmd == "d") {
@@ -579,6 +581,7 @@ void UciEngine::cmd_uci() {
     emit("option name Temperature type spin default 0 min 0 max 1000");
     emit("option name BotMultiPV type spin default 6 min 1 max 32");
     emit("option name BotSeed type spin default 0 min 0 max 2147483647");
+    emit("option name BookFile type string default <empty>");
     emit("option name Ponder type check default false");
     emit("option name Move Overhead type spin default " + std::to_string(DEFAULT_MOVE_OVERHEAD_MS) + " min 0 max " +
          std::to_string(MAX_MOVE_OVERHEAD_MS));
@@ -637,6 +640,20 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
     if (key == "syzygypath") {
         const int pieces = tb::init(value);
         emit("info string Syzygy tablebases: largest " + std::to_string(pieces) + " pieces");
+        return;
+    }
+    if (key == "bookfile") {
+        if (value.empty() || value == "<empty>") {
+            book_.clear();
+            return;
+        }
+        std::string err;
+        if (!book_.load(value, err)) {
+            emit_error("setoption", "BookFile: " + err);
+            return;
+        }
+        emit("info string BookFile " + std::to_string(book_.entries()) + " entries, " +
+             std::to_string(book_.bounds().size()) + " bands");
         return;
     }
 
@@ -896,6 +913,7 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
     lim.tb_root = true;
     if (lim.multipv == 1) lim.multipv = multipv_;
     const bool bot = personality_.bot_mode;
+    if (bot && !lim.infinite && !lim.ponder && lim.searchmoves.empty() && play_book_move()) return;
     if (bot) lim.multipv = std::max(lim.multipv, personality_.bot_multipv);
 
     const Board root = board_;
@@ -958,6 +976,55 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
         if (line.pv.size() > 1) out += " ponder " + move_str(line.pv[1]);
         emit(out);
     });
+}
+
+bool UciEngine::play_book_move() {
+    if (!book_.loaded()) return false;
+    wait_search();  // the previous search has printed its bestmove before this one
+    const int band = book_.band_of(personality_.target_elo);
+    const std::vector<BookMove> moves = book_.moves(board_, band);
+    if (moves.empty()) return false;
+    std::vector<double> weights;
+    std::uint64_t total = 0;
+    for (const BookMove& m : moves) {
+        weights.push_back(static_cast<double>(m.count));
+        total += m.count;
+    }
+    std::discrete_distribution<std::size_t> dist(weights.begin(), weights.end());
+    const BookMove& chosen = moves[dist(rng_)];
+    emit("info string book move " + move_str(chosen.move) + " count " + std::to_string(chosen.count) + " of " +
+         std::to_string(total) + " band " + std::to_string(book_.bounds()[static_cast<std::size_t>(band)]));
+    emit("bestmove " + move_str(chosen.move));
+    return true;
+}
+
+void UciEngine::cmd_book(const std::vector<std::string>& t) {
+    // book [elo N]: the book moves of the current position for the band of N (default TargetElo).
+    int elo = personality_.target_elo;
+    for (std::size_t i = 1; i < t.size(); ++i) {
+        long long v = 0;
+        if (lower(t[i]) != "elo" || i + 1 >= t.size() || !parse_int(t[i + 1], v)) {
+            emit_error("book", "usage: book [elo <n>]");
+            return;
+        }
+        elo = static_cast<int>(std::clamp<long long>(v, -1'000'000, 1'000'000));
+        ++i;
+    }
+    if (!book_.loaded()) {
+        emit("book {\"loaded\":false,\"band\":null,\"total\":0,\"moves\":[]}");
+        return;
+    }
+    const int band = book_.band_of(elo);
+    std::uint64_t total = 0;
+    std::string list;
+    for (const BookMove& m : book_.moves(board_, band)) {
+        if (!list.empty()) list += ',';
+        list += "{\"move\":" + json_string(move_str(m.move)) + ",\"san\":" + json_string(uci::moveToSan(board_, m.move)) +
+                ",\"count\":" + std::to_string(m.count) + "}";
+        total += m.count;
+    }
+    emit("book {\"loaded\":true,\"band\":" + std::to_string(book_.bounds()[static_cast<std::size_t>(band)]) +
+         ",\"total\":" + std::to_string(total) + ",\"moves\":[" + list + "]}");
 }
 
 std::string UciEngine::line_json(const Board& root, const RootLine& line, bool with_traces) const {

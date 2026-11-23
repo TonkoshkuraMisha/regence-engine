@@ -23,6 +23,7 @@ from .schemas import (
     AnalyzeMoveResult,
     BenchResult,
     BestMove,
+    BookResult,
     BotProfile,
     EngineExplain,
     EvalCoeffs,
@@ -35,6 +36,8 @@ from .schemas import (
 )
 
 ENGINE_PATH_ENV = "REGENCE_ENGINE_PATH"
+# The human opening book shipped with the SDK (ARCHITECTURE §5.6), loaded by default when present.
+BUNDLED_BOOK = Path(__file__).parent / "books" / "human.rgbook"
 
 # Process creation flags: no console window for the engine on Windows (an `if` statement, not a
 # conditional expression, so that type checkers on other platforms accept the Windows-only constant).
@@ -136,8 +139,13 @@ class EngineClient:
         hash_mb: int = 32,
         startup_timeout: float = 15.0,
         command_timeout: float = 300.0,
+        book: bool | str | os.PathLike[str] = True,
     ) -> None:
+        """``book``: True loads the bundled human opening book when it exists, False none, a path that file."""
         self.path = find_engine_binary(path)
+        self.book_path: Path | None = (
+            Path(book) if not isinstance(book, bool) else (BUNDLED_BOOK if book and BUNDLED_BOOK.is_file() else None)
+        )
         self.hash_mb = hash_mb
         self.startup_timeout = startup_timeout
         self.command_timeout = command_timeout
@@ -171,6 +179,12 @@ class EngineClient:
                     default = rest.split(" default ", 1)[1].split(" ")[0] if " default " in rest else ""
                     self.options[name] = default
         await self.set_option("Hash", self.hash_mb)
+        if self.book_path is not None:
+            try:
+                await self.load_book(self.book_path)
+            except EngineError:
+                await self.quit()
+                raise
         await self.is_ready()
         return self
 
@@ -532,6 +546,21 @@ class EngineClient:
         async with self._lock:
             data = await self._json_command(command, "replay")
         return ReplayResult.model_validate(data)
+
+    async def load_book(self, path: str | os.PathLike[str] | None) -> None:
+        """Loads a human opening book file (``BookFile``); None unloads it. A bad file raises
+        :class:`EngineCommandError` and leaves no book loaded."""
+        await self.set_option("BookFile", "<empty>" if path is None else os.fspath(path))
+
+    async def book(
+        self, fen: str | None = None, moves: Iterable[str] | None = None, *, elo: int | None = None
+    ) -> BookResult:
+        """Book moves of the position for the band of ``elo`` (default: the engine's ``TargetElo``)."""
+        async with self._lock:
+            await self._position_locked(fen, moves)
+            command = "book" if elo is None else f"book elo {elo}"
+            data = await self._json_command(command, "book", self.startup_timeout)
+        return BookResult.model_validate(data)
 
     async def see(self, move: str, fen: str | None = None, moves: Iterable[str] | None = None) -> int:
         """Static exchange evaluation of ``move`` in centipawns (mover's gain)."""

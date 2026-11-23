@@ -1,0 +1,14 @@
+setoption name BookFile value fuzz/corpus/book/valid_start.rgbook
+book
+book elo 900
+book elo 2300
+book elo x
+book foo 3
+setoption name BotMode value true
+setoption name BotSeed value 3
+position startpos
+go depth 2
+setoption name BookFile value missing.rgbook
+book
+setoption name BookFile value <empty>
+book

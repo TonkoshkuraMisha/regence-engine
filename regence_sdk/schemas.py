@@ -320,6 +320,21 @@ class ReplayResult(_Model):
     outcome: GameOutcome | None
 
 
+class BookMove(_Model):
+    move: str
+    san: str
+    count: int = Field(ge=1)
+
+
+class BookResult(_Model):
+    """``book``: the human book moves of the current position for one rating band (ARCHITECTURE §5.6, §6.2)."""
+
+    loaded: bool
+    band: int | None = Field(description="Lower bound of the band; None without a book")
+    total: int = Field(ge=0)
+    moves: list[BookMove]
+
+
 class MoveClassification(StrEnum):
     BEST = "best"
     EXCELLENT = "excellent"
@@ -403,6 +418,7 @@ class BotProfile(_Model):
     depth: int = Field(default=8, ge=1, le=64)
     movetime_ms: int | None = Field(default=None, ge=1)
     time_model: TimeModel = Field(default_factory=TimeModel)
+    book: bool = Field(default=True, description="Open from the human book of target_elo when one is loaded")
 
     @field_validator("weights")
     @classmethod
@@ -445,4 +461,5 @@ class BotDecision(_Model):
     blunder_cap: float
     think_time_s: float
     candidates: list[CandidateProbability]
-    analysis: Analysis
+    analysis: Analysis | None = Field(description="The search behind a searched move; None for a book move")
+    source: Literal["search", "book"] = "search"

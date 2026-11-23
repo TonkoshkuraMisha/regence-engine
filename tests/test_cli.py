@@ -70,3 +70,17 @@ def test_invalid_pgn_and_missing_engine(engine_path: Path, tmp_path: Path) -> No
     good.write_text(SHORT, encoding="utf-8")
     proc = _run(str(good), engine_path=tmp_path / "missing-engine.exe")
     assert proc.returncode == 2
+
+
+def test_english_comments(engine_path: Path, tmp_path: Path) -> None:
+    src = tmp_path / "in.pgn"
+    src.write_text(SCHOLAR, encoding="utf-8")
+    proc = _run(str(src), "--depth", "4", "--multipv", "2", "--lang", "en", engine_path=engine_path)
+    assert proc.returncode == 0, proc.stderr
+    (game,) = parse_pgn(proc.stdout)
+    assert game.comment is not None
+    assert game.comment.startswith("White: accuracy")
+    assert "Nf6 is a blunder" in game.moves[5].comments[-1]
+    assert not any("а" <= ch <= "я" for m in game.moves for c in m.comments for ch in c.lower())
+    bad = _run(str(src), "--lang", "de", engine_path=engine_path)
+    assert bad.returncode != 0

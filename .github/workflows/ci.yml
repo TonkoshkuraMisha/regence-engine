@@ -85,9 +85,10 @@ jobs:
         shell: msys2 {0}
         run: |
           cmake -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DREGENCE_FUZZ=ON
-          cmake --build build-fuzz --target fuzz_json fuzz_uci
+          cmake --build build-fuzz --target fuzz_json fuzz_uci fuzz_book
           ./build-fuzz/bin/fuzz_json.exe -runs=2000000 -seed=1 fuzz/corpus/json
           ./build-fuzz/bin/fuzz_uci.exe -runs=30000 -seed=1 fuzz/corpus/uci
+          ./build-fuzz/bin/fuzz_book.exe -runs=500000 -seed=1 fuzz/corpus/book
 
       - name: Build wheel and sdist
         shell: pwsh
@@ -251,18 +252,20 @@ jobs:
           clang++ --version | head -1
           cmake -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ \
                 -DREGENCE_FUZZ=ON -DREGENCE_LIBFUZZER=ON -DREGENCE_SANITIZE=address,undefined
-          cmake --build build-fuzz --target fuzz_json fuzz_uci
+          cmake --build build-fuzz --target fuzz_json fuzz_uci fuzz_book
 
       - name: Fuzz the JSON reader (2 min) and the command handler (4 min)
         env:
           ASAN_OPTIONS: detect_leaks=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: |
-          mkdir -p work/json work/uci artifacts
+          mkdir -p work/json work/uci work/book artifacts
           ./build-fuzz/bin/fuzz_json -max_total_time=120 -timeout=10 -artifact_prefix=artifacts/ \
             work/json fuzz/corpus/json
           ./build-fuzz/bin/fuzz_uci -max_total_time=240 -timeout=10 -rss_limit_mb=4096 \
             -artifact_prefix=artifacts/ work/uci fuzz/corpus/uci
+          ./build-fuzz/bin/fuzz_book -max_total_time=60 -timeout=10 -artifact_prefix=artifacts/ \
+            work/book fuzz/corpus/book
 
       - uses: actions/upload-artifact@v7
         if: failure()
