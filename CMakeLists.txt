@@ -58,6 +58,11 @@ target_link_libraries(regence_core PUBLIC Threads::Threads)
 add_executable(regence_engine core/src/main.cpp)
 target_link_libraries(regence_engine PRIVATE regence_core)
 
+# C++ self-tests of the core as a library (tests/cpp/, run by tests/test_cpp_selftest.py): no framework, exit code 0
+# and a final "selftest ok <n> checks" line on success.
+add_executable(regence_selftest tests/cpp/evaluator_instances.cpp)
+target_link_libraries(regence_selftest PRIVATE regence_core)
+
 set(REGENCE_MSVC "$<CXX_COMPILER_ID:MSVC>")
 set(REGENCE_GCC_CLANG "$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>")
 set(REGENCE_RELEASE "$<CONFIG:Release>")
@@ -103,6 +108,7 @@ endif()
 # dependencies and starts cleanly from Python subprocesses.
 if(MINGW OR (WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))
     target_link_options(regence_engine PRIVATE -static)
+    target_link_options(regence_selftest PRIVATE -static)
 elseif(REGENCE_PORTABLE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     # Distributed Linux builds: embed the C++ runtime so only glibc is needed at run time
     # (fully static glibc is discouraged: NSS/locale problems). See CLAUDE.md §3.

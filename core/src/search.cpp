@@ -127,7 +127,7 @@ void Searcher::update_capture(Move m, int bonus) {
     gravity(capture_hist_[piece_to(m)][captured], bonus);
 }
 
-int Searcher::evaluate() { return Evaluator::evaluate(board_, personality_, root_color_, pawn_cache_); }
+int Searcher::evaluate() { return evaluator_.evaluate(board_, personality_, root_color_, pawn_cache_); }
 
 int Searcher::draw_score() const {
     // Contempt: the engine dislikes draws by `contempt` centipawns.

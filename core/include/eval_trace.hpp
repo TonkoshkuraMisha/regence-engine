@@ -66,6 +66,7 @@ struct Score {
 
     constexpr Score() = default;
     constexpr Score(int m, int e) : mg(m), eg(e) {}
+    constexpr bool operator==(const Score&) const = default;
 
     constexpr Score& operator+=(const Score& o) {
         mg += o.mg;

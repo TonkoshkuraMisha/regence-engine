@@ -1097,8 +1097,8 @@ std::string UciEngine::line_json(const Board& root, const RootLine& line, bool w
     if (with_traces) {
         Board after = root;
         after.makeMove(line.move);
-        s += ",\"static_trace\":" + Evaluator::trace(after).to_json(after.getFen());
-        s += ",\"leaf_trace\":" + Evaluator::trace(b).to_json(b.getFen());
+        s += ",\"static_trace\":" + searcher_.evaluator().trace(after).to_json(after.getFen());
+        s += ",\"leaf_trace\":" + searcher_.evaluator().trace(b).to_json(b.getFen());
     }
     s += '}';
     return s;
@@ -1112,7 +1112,7 @@ std::string UciEngine::complexity_json(const Board& root, const SearchResult& re
         if (root.isCapture(m)) ++captures;
         if (root.givesCheck(m) != CheckType::NO_CHECK) ++checks;
     }
-    const EvalTrace tr = Evaluator::trace(root);
+    const EvalTrace tr = searcher_.evaluator().trace(root);
     const int hanging = tr.features[F_HANGING][0] + tr.features[F_HANGING][1];
     const int attack_units = std::max(tr.features[F_KING_ATTACK_UNITS][0], tr.features[F_KING_ATTACK_UNITS][1]);
     const bool has_gap = res.lines.size() >= 2;
@@ -1148,7 +1148,7 @@ void UciEngine::cmd_analyse(const std::vector<std::string>& t) {
                         "\",\"personality\":" + json_string(personality_.name) + ",\"depth\":" + std::to_string(res.depth) +
                         ",\"seldepth\":" + std::to_string(res.seldepth) + ",\"nodes\":" + std::to_string(res.nodes) +
                         ",\"time_ms\":" + std::to_string(res.time_ms) + ",\"complexity\":" + cx +
-                        ",\"root_trace\":" + Evaluator::trace(root).to_json(root.getFen()) + ",\"candidates\":[";
+                        ",\"root_trace\":" + searcher_.evaluator().trace(root).to_json(root.getFen()) + ",\"candidates\":[";
         for (std::size_t i = 0; i < res.lines.size(); ++i) {
             if (i) s += ',';
             s += line_json(root, res.lines[i], traces);
@@ -1211,7 +1211,7 @@ void UciEngine::cmd_explain(const std::vector<std::string>& t) {
             "explain {\"fen\":" + json_string(root.getFen()) + ",\"side_to_move\":\"" +
             (root.sideToMove() == Color::WHITE ? "white" : "black") + "\",\"depth\":" + std::to_string(best_res.depth) +
             ",\"legal_moves\":" + std::to_string(legal_count) + ",\"is_best\":" + (best.move == user ? "true" : "false") +
-            ",\"delta_cp\":" + std::to_string(delta) + ",\"root_trace\":" + Evaluator::trace(root).to_json(root.getFen()) +
+            ",\"delta_cp\":" + std::to_string(delta) + ",\"root_trace\":" + searcher_.evaluator().trace(root).to_json(root.getFen()) +
             ",\"best\":" + line_json(root, best, true) + ",\"user\":" + line_json(root, user_line, true) + "}";
         emit(s);
     });
@@ -1315,8 +1315,8 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
         const Board played_leaf = is_best ? best_leaf : quiet_leaf(root, played_line.pv);
         searcher_.set_personality(saved);
 
-        const EvalTrace best_tr = Evaluator::trace(best_leaf);
-        const EvalTrace played_tr = Evaluator::trace(played_leaf);
+        const EvalTrace best_tr = searcher_.evaluator().trace(best_leaf);
+        const EvalTrace played_tr = searcher_.evaluator().trace(played_leaf);
         const bool white = root.sideToMove() == Color::WHITE;
         const int sigma = white ? 1 : -1;
         std::string delta = std::string("{\"perspective\":\"") + (white ? "white" : "black") +
@@ -1342,7 +1342,7 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
             if (i) s += ',';
             s += line_json(root, res.lines[i], false);
         }
-        s += "],\"complexity\":" + cx + ",\"root_trace\":" + Evaluator::trace(root).to_json(root.getFen()) +
+        s += "],\"complexity\":" + cx + ",\"root_trace\":" + searcher_.evaluator().trace(root).to_json(root.getFen()) +
              ",\"best_leaf_trace\":" + best_tr.to_json(best_leaf.getFen()) +
              ",\"played_leaf_trace\":" + played_tr.to_json(played_leaf.getFen()) + ",\"delta_trace\":" + delta + "}";
         emit(s);
@@ -1514,9 +1514,9 @@ void UciEngine::cmd_eval_json(const std::vector<std::string>& t) {
     }
     EvalTrace tr;
     if (weighted)
-        Evaluator::evaluate(board_, personality_, board_.sideToMove(), &tr);
+        (void)searcher_.evaluator().evaluate(board_, personality_, board_.sideToMove(), &tr);
     else
-        tr = Evaluator::trace(board_);
+        tr = searcher_.evaluator().trace(board_);
     emit(keyword + " " + tr.to_json(board_.getFen()));
 }
 
@@ -1568,12 +1568,13 @@ void UciEngine::cmd_eval_params(const std::vector<std::string>& t) {
     // eval_params | eval_params set <index> <mg> <eg> | eval_params reset (ARCHITECTURE.md §10.2)
     static constexpr const char* usage = "usage: eval_params [set <index> <mg> <eg> | reset]";
     if (t.size() == 1) {
-        emit(eval_params_json(Evaluator::params()));
+        emit(eval_params_json(searcher_.evaluator().params()));
         return;
     }
     const std::string sub = lower(t[1]);
+    EvalParams next = searcher_.evaluator().params();
     if (sub == "reset" && t.size() == 2) {
-        Evaluator::set_params(Evaluator::default_params());
+        next = Evaluator::default_params();
     } else if (sub == "set" && t.size() == 5) {
         long long index = 0, mg = 0, eg = 0;
         if (!parse_int(t[2], index) || !parse_int(t[3], mg) || !parse_int(t[4], eg)) {
@@ -1588,20 +1589,18 @@ void UciEngine::cmd_eval_params(const std::vector<std::string>& t) {
             emit_error("eval_params", "values must be within +-" + std::to_string(PARAM_LIMIT));
             return;
         }
-        EvalParams next = Evaluator::params();
         next.v[static_cast<std::size_t>(index)] = {static_cast<int>(mg), static_cast<int>(eg)};
-        Evaluator::set_params(next);
     } else {
         emit_error("eval_params", usage);
         return;
     }
-    searcher_.params_changed();  // no cached score of the old parameters may survive
-    emit(eval_params_json(Evaluator::params()));
+    searcher_.set_eval_params(next);  // no cached score of the old parameters may survive
+    emit(eval_params_json(searcher_.evaluator().params()));
 }
 
 void UciEngine::cmd_eval_coeffs() {
     EvalCoeffs co;
-    const int total = Evaluator::coefficients(board_, co);
+    const int total = searcher_.evaluator().coefficients(board_, co);
     std::string s = "eval_coeffs {\"phase\":" + std::to_string(Evaluator::phase(board_)) +
                     ",\"total\":" + std::to_string(total) + ",\"fixed\":{\"mg\":" + std::to_string(co.fixed.mg) +
                     ",\"eg\":" + std::to_string(co.fixed.eg) + "},\"coeffs\":[";

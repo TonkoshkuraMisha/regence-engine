@@ -95,8 +95,12 @@ class Searcher {
     void clear();
     void set_features(const SearchFeatures& f) { features_ = f; }
     [[nodiscard]] const SearchFeatures& features() const { return features_; }
-    // The evaluation parameters changed: forget every cached score (TT, histories, pawn cache).
-    void params_changed() {
+    // This searcher's evaluation (and its tunable parameters, ARCHITECTURE.md §10.2).
+    [[nodiscard]] const Evaluator& evaluator() const { return evaluator_; }
+    // New evaluation parameters; every cached score of the old ones is forgotten (TT, histories, pawn cache).
+    // Called only while no search runs.
+    void set_eval_params(const EvalParams& p) {
+        evaluator_.set_params(p);
         clear();
         pawn_cache_.clear();
     }
@@ -142,7 +146,8 @@ class Searcher {
     chess::Board board_;
     TranspositionTable tt_;
     SearchFeatures features_;
-    PawnCache pawn_cache_;  // pure function of the pawn sets and the parameters: cleared by params_changed()
+    Evaluator evaluator_;
+    PawnCache pawn_cache_;  // pure function of the pawn sets and the parameters: cleared by set_eval_params()
     Personality personality_;
     chess::Color root_color_ = chess::Color::WHITE;
     chess::Color tt_color_ = chess::Color::WHITE;

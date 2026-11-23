@@ -44,22 +44,25 @@ class PawnCache {
     std::vector<Entry> entries_;
 };
 
+// The evaluation with its own tunable parameters (ARCHITECTURE.md §10.2): every engine (searcher) owns one, so
+// several engines with different parameters can live in one process.
 class Evaluator {
    public:
+    explicit Evaluator(const EvalParams& params = default_params()) : params_(params) {}
+
     // Evaluates `board` from the side-to-move's perspective (centipawns).
     // `engine` is the colour the personality plays: aggression/caution are
     // applied asymmetrically relative to it. When `out` is non-null the full
     // breakdown is written into it.
-    static int evaluate(const chess::Board& board, const Personality& pers, chess::Color engine,
-                        EvalTrace* out = nullptr);
+    int evaluate(const chess::Board& board, const Personality& pers, chess::Color engine,
+                 EvalTrace* out = nullptr) const;
 
     // The same value as `evaluate` without a trace, reading and filling `pawns` for the pawn-structure term
-    // (the search path).
-    static int evaluate(const chess::Board& board, const Personality& pers, chess::Color engine,
-                        PawnCache& pawns);
+    // (the search path). A pawn cache must not outlive a change of the parameters (Searcher::set_eval_params).
+    int evaluate(const chess::Board& board, const Personality& pers, chess::Color engine, PawnCache& pawns) const;
 
     // Objective (neutral personality) breakdown of a position.
-    static EvalTrace trace(const chess::Board& board);
+    [[nodiscard]] EvalTrace trace(const chess::Board& board) const;
 
     // Centipawn piece values used by SEE / MVV-LVA (king = very large).
     static int see_value(chess::PieceType pt);
@@ -67,17 +70,19 @@ class Evaluator {
     // Game phase in [0, MAX_PHASE]; MAX_PHASE == full middlegame material.
     static int phase(const chess::Board& board);
 
-    // Tunable parameters (ARCHITECTURE.md §10.2). set_params is called only while no search runs.
-    static const EvalParams& params();
+    // Tunable parameters of this instance. set_params is called only while it is not evaluating.
+    [[nodiscard]] const EvalParams& params() const { return params_; }
+    void set_params(const EvalParams& p) { params_ = p; }
     static const EvalParams& default_params();
-    static void set_params(const EvalParams& p);
 
     // Neutral White-POV evaluation of `board` (EvalTrace::total) with the coefficient of every parameter.
-    static int coefficients(const chess::Board& board, EvalCoeffs& out);
+    int coefficients(const chess::Board& board, EvalCoeffs& out) const;
 
    private:
-    static int evaluate_impl(const chess::Board& board, const Personality& pers, chess::Color engine,
-                             EvalTrace* out, PawnCache* pawns, EvalCoeffs* co);
+    int evaluate_impl(const chess::Board& board, const Personality& pers, chess::Color engine, EvalTrace* out,
+                      PawnCache* pawns, EvalCoeffs* co) const;
+
+    EvalParams params_;
 };
 
 }  // namespace regence

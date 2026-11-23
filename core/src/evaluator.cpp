@@ -43,8 +43,6 @@ constexpr EvalParams make_default_params() {
 }
 
 constexpr EvalParams DEFAULT_PARAMS = make_default_params();
-// The active parameters. Changed only while no search runs (`eval_params` is handled when the engine is idle).
-EvalParams g_params = DEFAULT_PARAMS;
 
 constexpr U64 FILE_A_BB = 0x0101010101010101ULL;
 constexpr U64 FILE_H_BB = FILE_A_BB << 7;
@@ -126,18 +124,16 @@ int Evaluator::phase(const Board& board) {
     return std::min(ph, MAX_PHASE);
 }
 
-EvalTrace Evaluator::trace(const Board& board) {
+EvalTrace Evaluator::trace(const Board& board) const {
     EvalTrace t;
     static const Personality neutral{};
     evaluate(board, neutral, board.sideToMove(), &t);
     return t;
 }
 
-const EvalParams& Evaluator::params() { return g_params; }
 const EvalParams& Evaluator::default_params() { return DEFAULT_PARAMS; }
-void Evaluator::set_params(const EvalParams& p) { g_params = p; }
 
-int Evaluator::coefficients(const Board& board, EvalCoeffs& out) {
+int Evaluator::coefficients(const Board& board, EvalCoeffs& out) const {
     out = EvalCoeffs{};
     static const Personality neutral{};
     EvalTrace t;
@@ -145,21 +141,21 @@ int Evaluator::coefficients(const Board& board, EvalCoeffs& out) {
     return t.total;
 }
 
-int Evaluator::evaluate(const Board& board, const Personality& pers, Color engine, EvalTrace* out) {
+int Evaluator::evaluate(const Board& board, const Personality& pers, Color engine, EvalTrace* out) const {
     return evaluate_impl(board, pers, engine, out, nullptr, nullptr);
 }
 
-int Evaluator::evaluate(const Board& board, const Personality& pers, Color engine, PawnCache& pawns) {
+int Evaluator::evaluate(const Board& board, const Personality& pers, Color engine, PawnCache& pawns) const {
     return evaluate_impl(board, pers, engine, nullptr, &pawns, nullptr);
 }
 
 int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color engine, EvalTrace* out,
-                             PawnCache* pawns, EvalCoeffs* co) {
+                             PawnCache* pawns, EvalCoeffs* co) const {
     EvalTrace local;
     EvalTrace& tr = out ? *out : local;
     auto& T = tr.terms;
     auto& F = tr.features;
-    const auto& V = g_params.v;
+    const auto& V = params_.v;
     // Adds parameter `idx` n times to term `t` of colour `c`, and records the coefficient when asked.
     const auto add = [&](int t, int c, int idx, int n) {
         T[t][c] += V[static_cast<std::size_t>(idx)] * n;

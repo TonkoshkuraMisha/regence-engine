@@ -649,7 +649,7 @@ turns finished games into labelled positions for a Texel-style tuner.
 ### 10.2 Evaluation parameters (`eval_params`, `eval_coeffs`)
 
 Every constant the tuner may change is one `Score` {mg, eg} in a flat vector `EvalParams::v`
-(`core/include/eval_params.hpp`), read by the evaluator through one process-wide active copy. The defaults are the
+(`core/include/eval_params.hpp`). Each `Evaluator` instance holds its own copy and each `Searcher` owns one evaluator, so engines with different parameters can live in one process and search concurrently (checked by the C++ self-test `regence_selftest`, `tests/test_cpp_selftest.py`); `eval_params set`/`reset` changes the engine's copy and clears its TT, histories and pawn cache. The defaults are the
 hand-set values, so `bench` and every `EvalTrace` stay identical. Groups, in index order:
 
 | Group | Size | Coefficient (count for White minus count for Black) |
