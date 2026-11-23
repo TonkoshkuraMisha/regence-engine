@@ -3,7 +3,7 @@
 An explainable chess engine for **coaching** and **human-like bots**:
 
 - a **C++20 core**: hand-crafted tapered evaluation whose score decomposes *exactly* into 8 positional domains (`EvalTrace`), and a PVS search with transposition table, quiescence + SEE, MultiPV and aspiration windows;
-- a **Python 3.12 async SDK** (`regence_sdk`): a coach that explains moves **in Russian**, and stylized bots (Tal, Petrosian, Capablanca, Kasparov, a 1400 club player) that play with their own evaluation and human-like randomness.
+- a **Python 3.12 async SDK** (`regence_sdk`): a coach that explains moves **in Russian or English** (`CoachInterpreter(language="en")`), and stylized bots (Tal, Petrosian, Capablanca, Kasparov, a 1400 club player) that play with their own evaluation and human-like randomness.
 
 The full specification is in [`ARCHITECTURE.md`](ARCHITECTURE.md); the roadmap and verification evidence are in [`TODO.md`](TODO.md). A complete practical guide in Russian (how it works, build, use, test, measure strength, release, deploy) is in [`docs/GUIDE.md`](docs/GUIDE.md).
 
@@ -70,17 +70,18 @@ Qe4+ — грубая ошибка: на 9,6 пешки слабее, чем Qe6
   material: -1002 сп — После Qe4+ и форсированного продолжения вы теряете ферзя; ход Qe6+ этого избегает.
 ```
 
-The verdict (`MoveExplanation`) contains the classification (best / excellent / good / inaccuracy / mistake / blunder), the expected-score loss, a tactical/positional motif, per-domain `term_deltas`, Russian root causes and both lines in SAN.
+The verdict (`MoveExplanation`) contains the classification (best / excellent / good / inaccuracy / mistake / blunder), the expected-score loss, a tactical/positional motif, per-domain `term_deltas`, root causes in words and both lines in SAN.
 
 ### Coach a whole game
 
 ```powershell
 uv run regence-coach game.pgn -o game_coached.pgn --depth 10
+uv run regence-coach game.pgn -o game_coached.pgn --lang en   # English comments
 ```
 
-Every move gets the coach's Russian verdict as a PGN comment and a NAG for inaccuracies (`?!`), mistakes (`?`) and
+Every move gets the coach's verdict (Russian by default) as a PGN comment and a NAG for inaccuracies (`?!`), mistakes (`?`) and
 blunders (`??`); the game gets `WhiteAccuracy`/`BlackAccuracy` and ACPL tags and a summary such as
-«Белые: точность 93 %, без ошибок. Чёрные: точность 68 %, 1 грубая ошибка.» The same is available in Python:
+"White: accuracy 93%, no mistakes. Black: accuracy 68%, 1 blunder." The same is available in Python:
 `parse_pgn`, `coach_game`, `game_report`, `write_pgn` (`regence_sdk/pgn.py`, `regence_sdk/report.py`).
 
 ## Quick start: stylized bot
