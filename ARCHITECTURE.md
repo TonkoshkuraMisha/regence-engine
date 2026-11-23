@@ -227,6 +227,40 @@ legal, possible only after a key collision, is ignored). There is no other thres
 opening; which Lichess band corresponds to which `TargetElo` is part of the calibration (M11): until then the band
 is picked by `TargetElo` directly.
 
+### 5.7 Human-likeness of the bot model (M11)
+
+How often a bot would play the move a human of a given rating actually played (`tools/humanlike.py`).
+
+**Positions** (`uv run python -m tools.humanlike sample SOURCE... -o FILE`): games accepted like the book's (§5.6:
+rated standard games from the initial position, `base + 40·inc ≥ --min-seconds`) are replayed by the engine up to
+`--max-ply` plies (default 80). From each game at most `--per-game` plies (default 2) are drawn with a seeded RNG
+(`--seed`, default 1) among plies `--min-ply` (default 16, the end of the book) … `--max-ply − 1`; a drawn ply is
+kept while the band of its mover (bands as in §5.6, `--bands`) has fewer than `--per-band` positions (default 300).
+Reading stops when every band is full or the sources end. Each position is one JSON line
+`{"fen": <position before the move>, "move": <the human move, UCI>, "rating": <the mover's rating>}`.
+
+**Measure** (`uv run python -m tools.humanlike measure FILE [--elos 800,1200,1600,2000,2400,2800] [--depth 8]
+[--multipv 6] [--temperature 10]`): every position is analysed once with the neutral personality (`analyse`, MultiPV
+*K*, depth *d*); positions with one legal move are skipped. For a target rating *E* the bot's probability of each
+candidate is the sampling distribution of §5.3 with T₀ = `--temperature` and C = the position's complexity; a move
+outside the candidates has probability 0. Per band:
+
+| Metric | Definition |
+|---|---|
+| `positions` | positions measured |
+| `engine` | share of positions where the human move is the engine's best move (a plain engine of depth *d*) |
+| `coverage` | share where the human move is among the *K* candidates: the ceiling of any bot built on them |
+| `bot[E]` | mean over positions of the bot's probability of the human move: its expected move-matching rate |
+| `brier[E]` | mean Brier score of the bot's distribution: Σᵢ pᵢ² − 2·p(human move) + 1 over the legal moves (0 best, 2 worst) |
+| `best_elo` | the *E* with the lowest `brier[E]` (ties: the lower *E*) |
+
+`bot[E] ≤ coverage` always; with T₀ = 0 every `bot[E]` equals `engine` and every `brier[E]` equals 2 − 2·`engine`.
+The matching rate alone always favours the coldest bot (putting all weight on the likeliest move maximises it), so
+`best_elo` uses the Brier score, a proper scoring rule: it is lowest for the distribution that spreads its choice
+the way the humans do. The table is printed and written as JSON
+(`-o`). It measures likeness of single moves, not strength: a bot can match humans of a band and still be stronger
+or weaker than them, which only games tell (calibration gauntlets).
+
 ## 6. Wire protocol
 
 Transport: UTF-8 lines over stdin/stdout. Every JSON reply is exactly one line: `<keyword> <compact-json>`. Errors: `error {"command": "<cmd>", "message": "<text>"}`, followed by nothing else for that command. (`setoption`/`position` errors are followed by the normal `readyok` when the client syncs with `isready`.)

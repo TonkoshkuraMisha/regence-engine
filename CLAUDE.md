@@ -160,10 +160,10 @@ tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
                           test_match_tools.py test_uci_compliance.py test_docs.py test_campaign.py
                           test_pgn.py test_dataset.py test_eval_params.py test_tune.py test_search_features.py test_report.py test_cli.py
-                          test_book.py (+ raw_engine.py: line-level engine access for protocol tests)
+                          test_book.py test_humanlike.py (+ raw_engine.py: line-level engine access for protocol tests)
                           (+ data/fastchess_games.pgn)
 tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py campaign.py
-                          dataset.py tune.py (M10 tuning positions, Texel tuner); book.py (M11 human opening book)
+                          dataset.py tune.py (M10 tuning positions, Texel tuner); book.py humanlike.py (M11 human opening book, human-likeness)
                           (campaigns/*.json, syzygy_345.json; downloads in .cache/);
                           gui_games.py (GUI-style referee for pondering and clock tests)
 fuzz/                     fuzz_json.cpp fuzz_uci.cpp fuzz_book.cpp (libFuzzer entry points), standalone_main.cpp,
