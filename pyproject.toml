@@ -1,6 +1,6 @@
 [project]
 name = "regence-engine"
-version = "0.1.1"
+version = "0.2.0"
 description = "Explainable coaching chess engine (C++20 HCE + PVS) with a Python SDK for human-like personality bots"
 readme = "README.md"
 license = "MIT"

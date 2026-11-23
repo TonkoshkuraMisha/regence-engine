@@ -1,0 +1,63 @@
+# Changelog
+
+All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versions follow semantic versioning: a change of the protocol or a schema is a major version (minor before 1.0),
+a new command, option or tool is a minor version, a fix is a patch.
+
+## [0.2.0] — unreleased (waiting for the long-time-control check and the release gauntlet)
+
+The strength release: the search of 0.1.1 plus milestones M7–M9, and the first parts of M10–M12.
+
+### Strength
+
+- Bench signature **500,127** (0.1.1: 1,221,316). Self-play SPRTs at 8 s + 0.08 s against 0.1.1 and between the
+  steps: histories +29.6 Elo, pruning (IIR, improving, futility, SEE pruning) +97.7, correction history +13.4
+  (together +155.5 Elo against 0.1.1, 95 %: +129.2 … +183.6), then time management +16.9 and singular extensions
+  +39.4. Rating on the CCRL Blitz scale: about 2937 (2907–2967) for `6da70ab`, before the last two; the gauntlet of
+  the release commit replaces it (README).
+- Search: pawn-structure cache, histories (gravity, continuation 1/2, capture, counter-move, history-adjusted LMR),
+  IIR, improving flag, futility and SEE pruning, correction history, singular/double/negative extensions with
+  multi-cut, time management by best-move stability and score drop, instant play of a forced move.
+- UCI option `SearchFeatures` switches single search techniques off (measurements; `bench` always uses all).
+- `Threads` stays 1: Lazy SMP waits for its SPRT on branch `m9-smp`.
+
+### Coaching
+
+- English coaching texts (`CoachInterpreter(language="en")`, `regence-coach --lang en`); Russian stays the default.
+- Game coaching from PGN: `regence-coach` command line, `parse_pgn`, `coach_game`, `write_pgn`, game report with
+  accuracy, ACPL and key moments; engine command `replay`.
+- Consecutive analyses keep the transposition table: coaching a game is about a quarter faster. An analysis can now
+  depend on the earlier commands of the process; `new_game()` gives the history-independent result.
+
+### Bots
+
+- Human opening book per rating band (2 million Lichess games, CC0, 3.8 MB) shipped with the SDK and used by default;
+  engine option `BookFile` and command `book`.
+- One portable sampler (SplitMix64) in the engine and the SDK: the same seed gives the same move on every platform
+  and compiler. **The same seed gives other moves than in 0.1.1.** Diagnostic command `bot_sample`.
+- Bot levels (`TargetElo`, `UCI_Elo`, `club_1400`) are **not calibrated** and play stronger than in 0.1.1, because the
+  engine behind them is stronger. Calibration is milestone M11.
+
+### SDK
+
+- A read that does not complete (timeout, cancellation, engine exit) kills the engine and poisons the client, so a late
+  answer is never read as the reply to the next command; `EngineClient.restart()`.
+- `tools.match` (SPRT, gauntlet), `tools.campaign` (unattended campaigns on another machine), `tools.dataset`,
+  `tools.tune` (Texel tuner, tunable evaluation parameters `eval_params`/`eval_coeffs`), `tools.book`,
+  `tools.humanlike`.
+
+### Robustness
+
+- Standard UCI compliance (`fastchess --compliance` 40/40, 500 GUI-style games with pondering), Chess960, input
+  hardening; fuzzing of the command handler, the JSON parser and the book reader; ASan/UBSan and clang-tidy in CI.
+- Evaluation parameters belong to an evaluator instance (several engines in one process); first C++ self-test
+  (`regence_selftest`).
+
+## [0.1.1] — 2026-11-18
+
+- One version in `pyproject.toml`, `regence_sdk.__version__` and the engine's `id name`, checked by a test.
+
+## [0.1.0] — 2026-11-18
+
+- First release: explainable HCE with `EvalTrace` (8 domains), PVS search, coaching (`analyze_move`), personalities
+  and the Boltzmann bot model, async Python SDK.

@@ -535,10 +535,11 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 
 1. **Номер версии** в трёх местах: `pyproject.toml` (`version`), `regence_sdk/__init__.py` (`__version__`) и `ENGINE_NAME` в `core/include/uci_ext.hpp` (строка `id name`). Тест `test_versions_are_consistent` не даст выпустить частично обновлённую версию.
 2. **README**: актуальный рейтинг (свежий gauntlet) и команда для его воспроизведения.
+   **CHANGELOG.md**: раздел версии с датой вместо «unreleased»; из него же берутся заметки к релизу.
 3. Коммит `Release X.Y.Z`, push в `master`, дождаться зелёного CI.
 4. Тег на этот коммит: `git tag -a vX.Y.Z -m "regence-engine X.Y.Z"` и `git push origin vX.Y.Z`.
 5. Скачать артефакты run'а: `gh run download <run-id>`. Упаковать: `regence_engine-X.Y.Z-windows-x86_64.zip` (exe + `LICENSE` + `THIRD_PARTY_NOTICES.md`), `regence_engine-X.Y.Z-linux-x86_64.tar.gz` (то же для Linux), wheel и sdist как есть; посчитать `SHA256SUMS.txt`.
-6. `gh release create vX.Y.Z <файлы> --title "regence-engine X.Y.Z" --notes-file <заметки>`. В заметках: что изменилось, новый `bench`, рейтинг, требования к системе.
+6. `gh release create vX.Y.Z <файлы> --title "regence-engine X.Y.Z" --notes-file <заметки>`. В заметках: раздел версии из `CHANGELOG.md` (что изменилось, новый `bench`, рейтинг), требования к системе.
 
 Требования к системе у релизных бинарников: процессор x86-64 с AVX2; Windows 10+; Linux с glibc ≥ 2.28 (Ubuntu 20.04+, Debian 10+, RHEL 8+). Для более старых систем — сборка из исходников.
 

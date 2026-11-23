@@ -68,6 +68,7 @@ asyncio.run(main())
 грубая ошибка
 Qe4+ — грубая ошибка: на 9,6 пешки слабее, чем Qe6+. После Qe4+ и форсированного продолжения вы теряете ферзя; ход Qe6+ этого избегает.
   material: -1002 сп — После Qe4+ и форсированного продолжения вы теряете ферзя; ход Qe6+ этого избегает.
+  threats: -45 сп — Qe4+ даёт сопернику больше угроз, чем Qe6+.
 ```
 
 The verdict (`MoveExplanation`) contains the classification (best / excellent / good / inaccuracy / mistake / blunder), the expected-score loss, a tactical/positional motif, per-domain `term_deltas`, root causes in words and both lines in SAN.
@@ -100,7 +101,7 @@ async def main() -> None:
         decision = await bot.choose_move(
             engine, moves=["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"], remaining_s=300, increment_s=2
         )
-        print(decision.san, f"p={decision.probability:.2f}", f"think {decision.think_time_s:.1f} s")
+        print(decision.san, decision.source, f"p={decision.probability:.2f}", f"think {decision.think_time_s:.1f} s")
         for c in decision.candidates:
             print(f"  {c.san:6} {c.normalized_cp:+5d} cp  p={c.probability:.2f}")
 
@@ -109,35 +110,53 @@ asyncio.run(main())
 ```
 
 ```text
-d4 p=0.48 think 1.1 s
-  d4      +128 cp  p=0.48
-  c3      +128 cp  p=0.48
-  O-O      +68 cp  p=0.03
-  b4       +49 cp  p=0.01
-  d3       +35 cp  p=0.01
-  Rf1      +35 cp  p=0.01
+c3 book p=0.44 think 1.3 s
+  c3        +0 cp  p=0.44
+  O-O       +0 cp  p=0.20
+  d3        +0 cp  p=0.15
+  b4        +0 cp  p=0.13
+  Nc3       +0 cp  p=0.03
+  d4        +0 cp  p=0.03
 ```
 
-The bot searches with its personality applied inside the evaluation, then samples among the MultiPV candidates with a temperature that grows as its Elo drops and as the position gets more complex. Candidates that lose more than an Elo-dependent cap are never played. Presets live in `regence_sdk/personalities/*.json` (validated by `BotProfile`); the formulas are in ARCHITECTURE.md §5.
+Here the move comes from the human opening book shipped with the SDK (`source` is `book`): the candidates are the
+moves players of the bot's rating band chose in this position, with their frequencies, and no search runs. Out of
+the book (`source` is `search`), the bot searches with its personality applied inside the evaluation, then samples among the MultiPV candidates with a temperature that grows as its Elo drops and as the position gets more complex. Candidates that lose more than an Elo-dependent cap are never played. Presets live in `regence_sdk/personalities/*.json` (validated by `BotProfile`); the formulas are in ARCHITECTURE.md §5.
+
+**Bot levels are not calibrated yet.** `TargetElo`, `UCI_Elo` and the preset names (`club_1400` included) set the
+temperature formula of ARCHITECTURE.md §5.3; nobody has measured yet that a bot with `TargetElo` 1400 plays at 1400.
+The engine behind the bots became much stronger in 0.2.0, so every level plays stronger than the same level did in
+0.1.1. Calibration against rated opponents is milestone M11 (TODO.md); until it is done, treat the levels as relative
+("lower is weaker"), not as ratings. The engine and the SDK now draw moves with one portable sampler, so the same seed
+gives the same move on every platform, but other moves than the same seed gave in 0.1.1.
 
 ## Playing strength
 
-Estimated **CCRL Blitz-scale rating: about 2750 (95 % interval 2728–2779)**, measured on 2026-11-19 for commit `dfdb5ec` (bench 1,221,316) in a 2,000-game gauntlet against five Stash releases with published CCRL Blitz ratings (ARCHITECTURE.md §9.4):
+Latest measurement: **about 2937 on the CCRL Blitz scale (95 % interval 2907–2967)**, on 2026-11-20 for commit
+`6da70ab` (bench 247,731), in a 1,200-game gauntlet against three Stash releases with published CCRL Blitz ratings
+(ARCHITECTURE.md §9.4):
 
 | Anchor | CCRL Blitz | Games | Regence score |
 |---|---|---|---|
-| Stash 14 | 2058 | 400 | 97.0 % |
-| Stash 17 | 2296 | 400 | 91.6 % |
-| Stash 19 | 2472 | 400 | 80.9 % |
-| Stash 21 | 2713 | 400 | 61.8 % |
-| Stash 25 | 2932 | 400 | 24.6 % |
+| Stash 19 | 2472 | 400 | 93.0 % |
+| Stash 21 | 2713 | 400 | 80.9 % |
+| Stash 25 | 2932 | 400 | 48.4 % |
 
-Time control 10 s + 0.1 s, `Hash=16`, one thread each, balanced `noob_3moves.epd` openings played with both colours. Fit: 2753.6, statistical σ 9.4, anchor σ 8.8. Stash 14 and 17 are outside the informative score range [10 %, 90 %] and are flagged.
+Time control 10 s + 0.1 s, `Hash=16`, one thread each, balanced `noob_3moves.epd` openings played with both colours.
+Fit: σ_stat 10.9, σ_anchor 10.6. Stash 19 is outside the informative score range [10 %, 90 %] and is flagged.
+Version 0.1.1 measured about 2750 (2728–2779) in the same kind of gauntlet.
 
-Read this number with its caveats. CCRL Blitz is played at 2'+1" on CCRL hardware, this gauntlet at a much shorter time control on one desktop machine. All five anchors come from one engine family, so their rating errors are correlated and the interval is a lower bound on the real uncertainty. Reproduce with:
+Release 0.2.0 is stronger than `6da70ab`: two later search changes passed self-play SPRTs at 8 s + 0.08 s —
+time management **+16.9 Elo** (95 %: +7.2 … +26.6) and singular extensions **+39.4 Elo** (+24.0 … +54.9). Self-play
+Elo is not the CCRL scale and the two gains do not simply add up, so the number above is kept until the gauntlet of
+the release commit is played; it will replace this paragraph.
+
+Read these numbers with their caveats. CCRL Blitz is played at 2'+1" on CCRL hardware, this gauntlet at a much
+shorter time control on one desktop machine. All anchors come from one engine family, so their rating errors are
+correlated and the interval is a lower bound on the real uncertainty. Reproduce with:
 
 ```powershell
-uv run python -m tools.match gauntlet --engine dfdb5ec --expect-bench 1221316 --pairs 200
+uv run python -m tools.match gauntlet --engine 6da70ab --expect-bench 247731 --pairs 200 --anchors stash-19,stash-21,stash-25
 ```
 
 ## Protocol summary

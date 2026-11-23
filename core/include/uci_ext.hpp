@@ -38,7 +38,7 @@
 
 namespace regence {
 
-inline constexpr const char* ENGINE_NAME = "Regence 0.1.1";
+inline constexpr const char* ENGINE_NAME = "Regence 0.2.0";
 inline constexpr const char* ENGINE_AUTHOR = "Regence Engine Authors";
 inline constexpr std::size_t DEFAULT_HASH_MB = 16;
 inline constexpr int BENCH_DEFAULT_DEPTH = 10;
