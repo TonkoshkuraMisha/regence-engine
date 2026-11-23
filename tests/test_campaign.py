@@ -40,7 +40,9 @@ from tools.campaign import (
     syzygy_url,
     tally,
     threads_of,
+    verify_files,
 )
+from tools.fetch import REPO_ROOT
 from tools.match import OPENING_SEED
 from tools.pins import ANCHORS
 from tools.sprt import Pentanomial
@@ -121,6 +123,36 @@ def test_syzygy_placeholder_is_resolved() -> None:
     assert resolve_options(job.dev_options, Path("T")) == ["SyzygyPath=T", "Hash=16"]
     with pytest.raises(ValueError, match="tablebase"):
         resolve_options(job.dev_options, None)
+
+
+def test_repo_placeholder_is_the_clone_root() -> None:
+    options = ("BookFile={repo}/regence_sdk/books/human.rgbook", "BotMode=true")
+    assert resolve_options(options, None, repo=Path("R")) == [
+        f"BookFile={Path('R').as_posix()}/regence_sdk/books/human.rgbook",
+        "BotMode=true",
+    ]
+
+
+def test_pinned_files_are_verified_before_playing(tmp_path: Path) -> None:
+    (tmp_path / "books").mkdir()
+    (tmp_path / "books" / "b.rgbook").write_bytes(b"book")
+    digest = hashlib.sha256(b"book").hexdigest()
+    ok = Campaign.model_validate(
+        {"name": "c", "engines_branch": "e", "results_branch": "r", "engines": {}, "jobs": [],
+         "files": {"books/b.rgbook": digest}}
+    )  # fmt: skip
+    verify_files(ok, tmp_path)
+    bad = ok.model_copy(update={"files": {"books/b.rgbook": "0" * 64}})
+    with pytest.raises(ValueError, match=r"books/b.rgbook"):
+        verify_files(bad, tmp_path)
+    missing = ok.model_copy(update={"files": {"books/none.rgbook": digest}})
+    with pytest.raises(ValueError, match=r"books/none.rgbook"):
+        verify_files(missing, tmp_path)
+    with pytest.raises(ValueError, match="sha256"):
+        Campaign.model_validate(
+            {"name": "c", "engines_branch": "e", "results_branch": "r", "engines": {}, "jobs": [],
+             "files": {"x": "nothex"}}
+        )  # fmt: skip
 
 
 def test_syzygy_pins_cover_every_table_up_to_five_pieces() -> None:
@@ -308,6 +340,15 @@ def test_gauntlet_fastchess_args(tmp_path: Path) -> None:
     assert args[args.index("-srand") + 1] == str(OPENING_SEED + 3)
     assert "tc=10+0.1" in joined
     assert "-sprt" not in args
+    assert "-openings" in args
+    from_start = gauntlet_fastchess_args(
+        _gauntlet(openings="startpos", options=["BookFile={repo}/b.rgbook"]),
+        engine, anchors, tmp_path / "c", 3, 2, tmp_path / "book.epd", 40,
+    )  # fmt: skip
+    assert "-openings" not in from_start  # the bot's human book varies the games
+    assert f"option.BookFile={REPO_ROOT.as_posix()}/b.rgbook" in from_start
+    with pytest.raises(ValueError, match="openings"):
+        _gauntlet(openings="book2")
 
 
 # --------------------------------------------------------------------------------------------- preparing a campaign
@@ -408,3 +449,18 @@ def test_results_table_from_published_status_files() -> None:
     assert "rating 2410" in lines[3]
     assert "12 pairs/anchor" in lines[3]
     assert results_table({}) == ["no campaign results published yet"]
+
+
+def test_draft_campaigns_prepare_into_valid_campaigns(tmp_path: Path) -> None:
+    """Drafts in tools/campaigns/drafts turn into campaigns (refs resolved, engines built) and pin real files."""
+    drafts = sorted((REPO_ROOT / "tools" / "campaigns" / "drafts").glob("*.json"))
+    assert drafts
+    built = BuiltEngine("e", SHA_A, tmp_path / "regence.exe", 500127)
+    (tmp_path / "regence.exe").write_bytes(b"x")
+    for path in drafts:
+        draft = json.loads(path.read_text(encoding="utf-8"))
+        c, _ = prepare_campaign(draft, resolve=lambda ref: SHA_A, build=lambda sha, bench: built)
+        verify_files(c)
+        for job in c.jobs:
+            assert isinstance(job, GauntletJob)
+            assert resolve_options(job.options, None)

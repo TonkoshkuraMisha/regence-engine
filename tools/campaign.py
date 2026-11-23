@@ -28,7 +28,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, field_validator
 
 from tools.build import BenchGuardError, BuiltEngine, build_ref, expected_bench, run_bench
 from tools.fetch import CACHE, EXE, REPO_ROOT, ensure_anchor, ensure_book, ensure_fastchess, sha256_of
@@ -52,6 +52,7 @@ CAMPAIGNS = REPO_ROOT / "tools" / "campaigns"
 SYZYGY_345_PINS = REPO_ROOT / "tools" / "syzygy_345.json"
 SYZYGY_URL = "https://tablebase.lichess.ovh/tables/standard"
 SYZYGY_PLACEHOLDER = "{syzygy}"
+REPO_PLACEHOLDER = "{repo}"  # the root of the clone that runs the campaign
 ON_WINDOWS = sys.platform == "win32"  # a plain bool: mypy on Linux must still check the Windows-only path
 CHUNK_ROUNDS = 200  # 400 games: at most this much play is lost or repeated when a run is interrupted
 DOWNLOAD_ATTEMPTS = 3
@@ -99,6 +100,8 @@ class GauntletJob(_Frozen):
     options: tuple[str, ...] = ()
     anchors: tuple[str, ...] = ()  # names of tools.pins.ANCHORS; empty = all
     pairs: int = Field(default=200, gt=0)  # complete pairs per anchor
+    # "book": the SPRT opening book; "startpos": every game from the initial position (bots with a human book)
+    openings: Literal["book", "startpos"] = "book"
 
 
 def _job_kind(v: Any) -> str:
@@ -121,6 +124,16 @@ class Campaign(_Frozen):
     anchors: dict[str, AnchorBinary] = {}
     jobs: tuple[AnyJob, ...]
     chunk_rounds: int = Field(default=CHUNK_ROUNDS, gt=0)
+    # Repository files the jobs read (e.g. a book through {repo}): relative path -> SHA-256, checked before playing.
+    files: dict[str, str] = {}
+
+    @field_validator("files")
+    @classmethod
+    def _files_are_sha256(cls, v: dict[str, str]) -> dict[str, str]:
+        for rel, digest in v.items():
+            if not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError(f"pinned file {rel}: expected a lowercase hex sha256, got {digest!r}")
+        return v
 
 
 class JobStatus(_Frozen):
@@ -222,15 +235,26 @@ def needs_syzygy(job: Job) -> bool:
     return any(SYZYGY_PLACEHOLDER in o for o in (*job.dev_options, *job.base_options))
 
 
-def resolve_options(options: Sequence[str], syzygy: Path | None) -> list[str]:
+def resolve_options(options: Sequence[str], syzygy: Path | None, *, repo: Path = REPO_ROOT) -> list[str]:
     out = []
     for o in options:
         if SYZYGY_PLACEHOLDER in o:
             if syzygy is None:
                 raise ValueError(f"option {o!r} needs the tablebase directory")
             o = o.replace(SYZYGY_PLACEHOLDER, str(syzygy))
-        out.append(o)
+        out.append(o.replace(REPO_PLACEHOLDER, repo.as_posix()))
     return out
+
+
+def verify_files(c: Campaign, repo: Path = REPO_ROOT) -> None:
+    """Every pinned repository file exists with its SHA-256; a ValueError names the first that does not."""
+    for rel, digest in c.files.items():
+        path = repo / rel
+        if not path.is_file():
+            raise ValueError(f"campaign {c.name}: pinned file {rel} is missing")
+        actual = sha256_of(path)
+        if actual != digest:
+            raise ValueError(f"campaign {c.name}: pinned file {rel} has sha256 {actual}, expected {digest}")
 
 
 # --------------------------------------------------------------------------------------------- statistics
@@ -496,14 +520,15 @@ def gauntlet_fastchess_args(
     job: GauntletJob, engine: BuiltEngine, anchors: list[tuple[Anchor, Path]], chunk: Path, index: int,
     concurrency: int, book: Path, rounds: int,
 ) -> list[str]:  # fmt: skip
-    args = ["-engine", f"cmd={engine.path}", "name=regence", *fastchess_options(job.options)]
+    args = ["-engine", f"cmd={engine.path}", "name=regence", *fastchess_options(resolve_options(job.options, None))]
     for anchor, path in anchors:
         args += ["-engine", f"cmd={path}", f"name={anchor.name}"]  # one search thread by default
+    openings = ["-openings", f"file={book}", "format=epd", "order=random"] if job.openings == "book" else []
     return [
         *args,
         "-tournament", "gauntlet", "-seeds", "1",
         "-each", f"tc={GAUNTLET_TC.tc}", f"option.Hash={GAUNTLET_TC.hash_mb}", "proto=uci",
-        "-openings", f"file={book}", "format=epd", "order=random",
+        *openings,
         "-srand", str(OPENING_SEED + index),
         "-rounds", str(rounds), "-repeat",
         "-concurrency", str(concurrency),
@@ -710,6 +735,7 @@ def run(c: Campaign, cores: int, syzygy: Path | None, push: bool) -> int:
     if campaign_finished(c, CACHE / "campaigns"):
         print(f"campaign {c.name}: every job is done")
         return 0
+    verify_files(c)
     runner = _Runner(c, cores, syzygy, push)
     runner.publish(f"{c.name}: start", None)
     _engines_from_branch(c)

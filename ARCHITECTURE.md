@@ -571,7 +571,12 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
 - **Campaign file** `tools/campaigns/<name>.json` (pydantic, `extra="forbid"`): `engines` maps full commit SHAs to
   their `bench` and, optionally, the SHA-256 of a prebuilt Windows binary; `jobs` lists SPRTs (`id`, `title`, `base`,
   `dev`, `bounds` gainer|nonreg, `tc`, `dev_options`/`base_options` as `NAME=VALUE`, `max_games`). The placeholder
-  `{syzygy}` in an option stands for the tablebase directory. Without `--campaign`, `run` plays every campaign in name order (a campaign whose jobs are all done is skipped), so a new campaign file never leaves an older one unfinished.
+  `{syzygy}` in an option stands for the tablebase directory and `{repo}` for the root of the clone that runs the
+  campaign (e.g. `BookFile={repo}/regence_sdk/books/human.rgbook`). A campaign's `files` maps repository paths to
+  their SHA-256; `run` checks them before the first game and stops on a mismatch, so a job never reads a file other
+  than the one it was prepared with. A gauntlet job's `openings` is `book` (default: the SPRT opening book) or
+  `startpos` (every game from the initial position, for bots that open from the human book). Drafts that wait for
+  a decision live in `tools/campaigns/drafts/` (not played; `prepare` turns one into a campaign). Without `--campaign`, `run` plays every campaign in name order (a campaign whose jobs are all done is skipped), so a new campaign file never leaves an older one unfinished.
 - **Engines**: binaries come from the orphan branch `sprt-engines` (`regence-<sha12>.exe`, built with
   `REGENCE_PORTABLE=ON`), are checked against the pinned SHA-256 and then against their `bench`; a missing binary is
   built from source (§9.2).
