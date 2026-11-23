@@ -8,6 +8,7 @@ pipes. All commands are serialised with an :class:`asyncio.Lock`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import subprocess
@@ -153,6 +154,8 @@ class EngineClient:
         self._proc: asyncio.subprocess.Process | None = None
         self._lock = asyncio.Lock()
         self._searching = False
+        # Set when a read did not complete: the pipe may hold late lines of the old request (ARCHITECTURE §7).
+        self._poisoned: str | None = None
 
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> Self:
@@ -192,6 +195,7 @@ class EngineClient:
         if proc is None:
             return
         self._proc = None
+        self._poisoned = None
         try:
             if proc.returncode is None and proc.stdin is not None:
                 proc.stdin.write(b"stop\nquit\n")
@@ -201,6 +205,15 @@ class EngineClient:
         except (TimeoutError, ConnectionError, OSError):
             proc.kill()
             await proc.wait()
+
+    async def restart(self) -> Self:
+        """Replaces the engine process by a fresh one with the constructor settings (hash, book).
+
+        The way back from a poisoned client; options and personality set later are not replayed.
+        """
+        async with self._lock:
+            await self.quit()
+        return await self.start()
 
     async def __aenter__(self) -> Self:
         return await self.start()
@@ -220,13 +233,24 @@ class EngineClient:
 
     @property
     def running(self) -> bool:
-        return self._proc is not None and self._proc.returncode is None
+        return self._proc is not None and self._proc.returncode is None and self._poisoned is None
 
     # ------------------------------------------------------------------ low-level I/O
     def _require(self) -> asyncio.subprocess.Process:
+        if self._poisoned is not None:
+            raise EngineError(f"engine was killed after: {self._poisoned}; call restart()")
         if self._proc is None or self._proc.returncode is not None:
             raise EngineError("engine is not running (call start() first)")
         return self._proc
+
+    def _poison(self, reason: str) -> None:
+        """The pipe is out of step: kill the engine so no late answer is ever read as a new one."""
+        self._poisoned = reason
+        proc = self._proc
+        if proc is not None and proc.returncode is None:
+            # The process may exit between the check and the kill: then there is nothing left to stop.
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
 
     async def _send(self, line: str) -> None:
         proc = self._require()
@@ -240,9 +264,16 @@ class EngineClient:
         try:
             raw = await asyncio.wait_for(proc.stdout.readline(), timeout=wait_s)
         except TimeoutError as e:
-            raise EngineError(f"engine did not answer within {wait_s:.1f}s") from e
+            reason = f"engine did not answer within {wait_s:.1f}s"
+            self._poison(reason)
+            raise EngineError(reason) from e
+        except asyncio.CancelledError:
+            self._poison("a command was cancelled while waiting for the engine's answer")
+            raise
         if not raw:
-            raise EngineError(f"engine exited unexpectedly (code {proc.returncode})")
+            reason = f"engine exited unexpectedly (code {proc.returncode})"
+            self._poison(reason)
+            raise EngineError(reason)
         return raw.decode("utf-8", errors="replace").rstrip("\r\n")
 
     async def _read_until(self, done: Callable[[str], bool], wait_s: float, *, defer_errors: bool = False) -> list[str]:

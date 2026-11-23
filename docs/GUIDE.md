@@ -188,7 +188,7 @@ async with EngineClient() as engine:
     print(decision.san, decision.think_time_s)
 ```
 
-Основные методы `EngineClient`: `go`, `go_infinite` + `stop`, `analyse`, `analyze_move`, `eval_json`, `set_option(s)`, `set_personality`, `apply_profile` / `reset_profile`, `new_game`, `bench`, `perft`, `see`. Ошибки типизированы: `EngineError`, `EngineCommandError` (движок ответил `error`), `EngineNotFoundError`. У каждого чтения есть таймаут (`command_timeout`, по умолчанию 300 с), так что вызов не зависает навсегда.
+Основные методы `EngineClient`: `go`, `go_infinite` + `stop`, `restart`, `analyse`, `analyze_move`, `eval_json`, `set_option(s)`, `set_personality`, `apply_profile` / `reset_profile`, `new_game`, `bench`, `perft`, `see`. Ошибки типизированы: `EngineError`, `EngineCommandError` (движок ответил `error`), `EngineNotFoundError`. У каждого чтения есть таймаут (`command_timeout`, по умолчанию 300 с), так что вызов не зависает навсегда.
 
 Пресеты ботов: `regence_sdk/personalities/*.json`, список — `available_profiles()`.
 
@@ -557,7 +557,7 @@ chmod +x /opt/regence/regence_engine
 - **Один процесс движка на одновременную сессию**, или пул процессов. Один `EngineClient` выполняет команды строго по очереди (`asyncio.Lock`), так что общий клиент на всех пользователей станет узким местом.
 - **Память**: процесс занимает около 20–30 МБ плюс `Hash`. Для анализа одной позиции 16–32 МБ хватает.
 - **Процессор**: поиск на глубину 10–12 обычно занимает доли секунды на ядро. Ограничивайте `depth` или `movetime`, а не надейтесь на скорость.
-- **Таймауты и восстановление**: ловите `EngineError`; при ошибке или таймауте закройте клиент (`quit()` сам добивает процесс через `kill()`) и создайте новый.
+- **Таймауты и восстановление**: ловите `EngineError`. Если ответ не дочитан (таймаут, отмена задачи, падение движка), клиент сразу убивает процесс и дальше на любую команду бросает `EngineError` с исходной причиной. Так поздний ответ движка никогда не попадёт в следующий запрос. Восстановление: `await client.restart()` (новый процесс с настройками конструктора; опции и личность задайте заново). Ответ `error {...}` (например, нелегальный ход) клиент не ломает.
 - **Воспроизводимость**: анализ (`analyze_move`, `eval_json`, `bench`) детерминирован; боты воспроизводимы при одинаковом `seed`.
 - **Язык**: объяснения коуча на русском и английском (`language="en"`, `--lang en`).
 

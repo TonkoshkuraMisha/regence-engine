@@ -10,7 +10,7 @@ from pathlib import Path
 import psutil
 import pytest
 
-from regence_sdk import EngineClient, EngineCommandError, load_profile
+from regence_sdk import EngineClient, EngineCommandError, EngineError, load_profile
 from regence_sdk.bot_selector import available_profiles
 from regence_sdk.engine_client import NO_WINDOW_FLAGS
 
@@ -71,6 +71,80 @@ async def test_bench_rejects_bad_arguments(engine: EngineClient, line: str) -> N
             await engine._read_until(lambda ln: ln.startswith("bench "), 10.0)
     assert exc.value.command == "bench"
     await engine.is_ready()
+
+
+# --------------------------------------------------------------------------- pipe integrity (ARCHITECTURE §7)
+def _assert_process_gone(pid: int) -> None:
+    try:
+        psutil.Process(pid).wait(timeout=5)
+    except psutil.NoSuchProcess:
+        return
+
+
+async def test_timeout_poisons_the_client_and_kills_the_engine(engine_path: Path) -> None:
+    """After a timed-out read the engine's late answer must never be returned for a later request."""
+    async with EngineClient(engine_path, hash_mb=8, command_timeout=0.3, book=False) as client:
+        pid = client.pid
+        assert pid is not None
+        with pytest.raises(EngineError, match="did not answer"):
+            await client.analyze_move("d1a4", MIDDLEGAME, depth=40)
+        assert not client.running
+        _assert_process_gone(pid)
+        # Long enough for a surviving engine to print the stale answer; the client must refuse, not read it.
+        await asyncio.sleep(0.5)
+        for call in (
+            client.analyze_move("e2e4", STARTPOS, depth=2),
+            client.is_ready(),
+            client.set_option("Hash", 1),
+            client.eval_json(ENDGAME),
+        ):
+            with pytest.raises(EngineError, match="did not answer") as exc:
+                await call
+            assert not isinstance(exc.value, EngineCommandError)
+
+
+async def test_cancelled_command_poisons_the_client(engine_path: Path) -> None:
+    async with EngineClient(engine_path, hash_mb=8, command_timeout=60.0, book=False) as client:
+        pid = client.pid
+        assert pid is not None
+        task = asyncio.create_task(client.go(MIDDLEGAME, depth=40))
+        await asyncio.sleep(0.3)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not client.running
+        _assert_process_gone(pid)
+        with pytest.raises(EngineError, match="cancelled"):
+            await client.go(STARTPOS, depth=2)
+
+
+async def test_error_line_does_not_poison_the_client(engine_path: Path) -> None:
+    async with EngineClient(engine_path, hash_mb=8, book=False) as client:
+        with pytest.raises(EngineCommandError):
+            await client.analyze_move("e2e5", STARTPOS, depth=2)
+        assert client.running
+        result = await client.analyze_move("e2e4", STARTPOS, depth=2)
+        assert result.move == "e2e4"
+
+
+async def test_restart_gives_a_fresh_engine_for_the_next_request(engine_path: Path) -> None:
+    async with EngineClient(engine_path, hash_mb=8, command_timeout=0.3, book=False) as client:
+        old_pid = client.pid
+        with pytest.raises(EngineError):
+            await client.analyze_move("d1a4", MIDDLEGAME, depth=40)
+        client.command_timeout = 60.0
+        await client.restart()
+        assert client.running
+        assert client.pid not in (None, old_pid)
+        assert client.name is not None
+        result = await client.analyze_move("e2e4", STARTPOS, depth=3)
+        assert result.move == "e2e4"
+        assert result.fen == STARTPOS  # an answer to this request, not the stale MIDDLEGAME one
+        # restart() on a healthy client just replaces the process.
+        healthy_pid = client.pid
+        await client.restart()
+        assert client.pid != healthy_pid
+        assert (await client.go(KIWIPETE, depth=3)).move != "0000"
 
 
 # --------------------------------------------------------------------------- concurrent stress
