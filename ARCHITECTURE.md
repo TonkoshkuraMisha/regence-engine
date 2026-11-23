@@ -16,7 +16,7 @@ Status: **normative**. Code, tests and this document must agree. Change this doc
 ```
 ┌──────────────────────────── Python 3.12 (regence_sdk/) ────────────────────────────┐
 │                                                                                      │
-│  coach_interpreter.py ──► classifies moves, ranks root causes, Russian explanations  │
+│  coach_interpreter.py ──► classifies moves, ranks root causes, explains (ru, en)    │
 │        │                                                                             │
 │  bot_selector.py ───────► T(Elo, C), Boltzmann sampling, human time model            │
 │        │                                                                             │
@@ -42,7 +42,7 @@ Status: **normative**. Code, tests and this document must agree. Change this doc
 |---|---|---|
 | `core/` | Move generation (via chess.hpp), evaluation, search, protocol I/O | Contain any natural-language coaching text or randomness that the SDK cannot seed |
 | `regence_sdk/engine_client.py` | Process lifecycle and the wire protocol | Contain chess logic |
-| `regence_sdk/coach_interpreter.py` | Classification, root-cause ranking, Russian text | Search or evaluate by itself |
+| `regence_sdk/coach_interpreter.py` | Classification, root-cause ranking, Russian or English text | Search or evaluate by itself |
 | `regence_sdk/bot_selector.py` | Temperature, sampling, think-time model | Modify engine evaluation except through `set_personality` |
 
 **Threading model (engine):** the main thread reads stdin. Search-type commands (`go`, `analyse`, `analyze_move`) run on one worker `std::thread`; any other command (except `isready`, `stop`, `quit`, `uci`) first joins the worker. `stop` sets an atomic flag that the searcher polls every 1024 nodes. All output passes through one mutex-guarded `emit()` writing `line + '\n' + flush`.
@@ -179,6 +179,55 @@ Symbols map to `TimeModel`: $t_{base}$ = `base_seconds`, $k_C$ = `complexity_fac
 
 The bot searches with its own personality (`set_personality`, engine-side bot mode off) at `profile.depth` (or `profile.movetime_ms`) with MultiPV `profile.multipv`, so the candidate scores already reflect its style. The SDK then applies §5.2–5.4 with T₀ = `base_temperature` and C = the engine's `complexity.score`.
 
+### 5.6 Human opening book (M11)
+
+Bots open like people of their level instead of like an engine. A **book** maps positions to the moves human players
+of each rating band chose there, with how often they chose them. It is built offline by `tools/book.py` from rated
+games of the Lichess open database (CC0, database.lichess.org) and read by the engine (`BookFile`, §6.1), so the same
+book serves engine-side bots (fastchess gauntlets, GUIs) and SDK bots.
+
+**Building** (`uv run python -m tools.book build SOURCE... -o FILE`). A source is a PGN file (`.pgn`, `.pgn.gz`,
+`.pgn.zst`) or an `http(s)` URL of one, read as a stream (a URL is downloaded only as far as `--max-games` needs).
+A game is used when it is standard chess from the initial position (no `FEN` tag, `Variant` absent or `Standard`),
+both `WhiteElo` and `BlackElo` are integers, and its `TimeControl` `base+inc` has an estimated duration
+`base + 40·inc ≥ --min-seconds` (default 180: blitz and slower; bullet and `-` are skipped). Its first `--max-ply`
+moves (default 16) are replayed through the engine's `replay` command (an illegal move drops the game). Every ply
+counts one occurrence of (position before the move, move, band of the **mover's** rating). Bands are given by their
+lower bounds (`--bands`, default `1000,1400,1800,2200`): band *i* covers [lo_i, lo_{i+1}), the last one is open, and
+a rating below lo_0 falls into band 0. While reading, entries seen exactly once are dropped every `--prune-every`
+games (default 200 000) to bound memory; a move that occurs less often than that is lost, which only matters below
+the final threshold. At the end a move is kept when its count in its band is at least `--min-count` (default 5).
+
+**Position key**: FNV-1a 64 (offset basis 0xcbf29ce484222325, prime 0x100000001b3) over the UTF-8 bytes of the first
+four FEN fields (placement, side, castling, en passant) joined by single spaces, as the engine writes the FEN
+(`d`, `replay`). **Move code** (16 bits): from-square | to-square << 6 | promotion << 12, squares a1 = 0 … h8 = 63,
+promotion 0 none, 1 n, 2 b, 3 r, 4 q; castling is the king's move in standard notation (`e1g1`).
+
+**File format** (little-endian):
+
+| Field | Size |
+|---|---|
+| magic `RGNBOOK1` | 8 bytes |
+| band count *B* (1–16) | u32 |
+| lower bound of each band, strictly increasing | *B* × i32 |
+| max ply used when building | u32 |
+| entry count *N* | u64 |
+| entries, sorted by (key, band, move), no duplicates | *N* × 16 bytes: u64 key, u16 move, u8 band, u8 0, u32 count ≥ 1 |
+
+The file size must be exactly 24 + 4·*B* + 16·*N* bytes; anything else (bad magic, band count, unsorted bounds or
+entries, band ≥ *B*, zero count) is rejected when the file is loaded.
+
+**Use.** The band of a rating is chosen like the band of a mover above. A book move for a position is drawn with
+probability proportional to its count in that band, among the book moves that are legal there (a move that is not
+legal, possible only after a key collision, is ignored). There is no other threshold at play time: the position is
+"in book" as long as its band has any move. The engine plays from the book only in bot mode (`BotMode` or
+`UCI_LimitStrength`), with a book loaded, for a `go` that is neither `infinite` nor `ponder`, and only when
+`searchmoves` is absent: it draws the move with the bot's RNG (`BotSeed`), answers
+`info string book move <uci> count <c> of <total> band <lo>` and `bestmove <uci>` without searching. The SDK's
+`BotSelector.choose_move` does the same through the `book` command (§7). Book moves are the human part of the
+opening; which Lichess band corresponds to which `TargetElo` is part of the calibration (M11): until then the band
+is picked by `TargetElo` directly.
+
 ## 6. Wire protocol
 
 Transport: UTF-8 lines over stdin/stdout. Every JSON reply is exactly one line: `<keyword> <compact-json>`. Errors: `error {"command": "<cmd>", "message": "<text>"}`, followed by nothing else for that command. (`setoption`/`position` errors are followed by the normal `readyok` when the client syncs with `isready`.)
@@ -195,7 +244,9 @@ Transport: UTF-8 lines over stdin/stdout. Every JSON reply is exactly one line: 
 
 **Chess960.** With `UCI_Chess960` on, FENs may use Shredder/X-FEN castling letters (`HFhf`), castling moves are read and written as king-takes-rook (`e1h1`), and every move in protocol output (`bestmove`, `pv`, JSON replies) uses that notation. With it off, a FEN whose castling field is not made of `KQkq-` is rejected (`invalid FEN: … need UCI_Chess960`), and castling is written `e1g1`.
 
-Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `SearchFeatures` (§4), `PersonalityName`, `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo`, `Aggression`, `Caution`, `Contempt`, `BotMode`, `TargetElo`, `Temperature`, `BotMultiPV`, `BotSeed`.
+Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `SearchFeatures` (§4), `PersonalityName`, `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo`, `Aggression`, `Caution`, `Contempt`, `BotMode`, `TargetElo`, `Temperature`, `BotMultiPV`, `BotSeed`, `BookFile` (string, default empty: the human opening
+book of §5.6; an empty value or `<empty>` unloads it; a file that cannot be read or fails validation is answered with
+`error` and leaves no book loaded; a loaded book is announced with `info string BookFile <entries> entries, <B> bands`).
 
 ### 6.2 Utility extensions
 
@@ -206,6 +257,7 @@ Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `SearchFeatures` (§4)
 | `d` | `fen <FEN>` |
 | `see <uci>` | `see {"move":uci,"value":cp}`: static exchange evaluation of a legal move (mover's gain) |
 | `replay [quiet] (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after,"check":b[,"quiet":b]},...],"outcome":o}`: replays a game without touching the current position (below) |
+| `book [elo <n>]` | `book {"loaded":b,"band":lo,"total":t,"moves":[{"move":uci,"san":s,"count":c},...]}`: the book moves of the current position for the band of *n* (default `TargetElo`), most frequent first (ties: move code order); `band` is the lower bound of that band, `null` with no book loaded (then `moves` is empty) |
 | `allocs` | `allocs {"count":n}`: global `operator new` calls since process start (diagnostic) |
 | `bench [depth <d>]` | `bench {"depth":d,"positions":8,"nodes":n,"time_ms":t,"nps":r,"per_position":[n1,...,n8]}` |
 
@@ -332,8 +384,20 @@ Every known deviation from this spec has been closed; the list records where eac
   - Root causes (`insights`): the `delta_trace` terms with a loss of at least 15 cp (tempo excluded), most negative first, at most 3, each explained in Russian from leaf feature differences (pieces lost or not won, hanging/threatened pieces, pawn-shield and open files, king attack units, isolated/doubled/backward/passed pawns, mobility, outposts, open files, space). Mate insights come first.
   - The motif is **tactical** when a mate is involved, or when material + threats account for ≥ 50 % of the summed losses (negative delta_trace terms, tempo excluded: the leaf tempo flips with the parity of the PV length); **positional** otherwise; **none** for the best move.
   - `summary` is one or two Russian sentences: the classification, the loss in pawns versus the best move, and the main root cause.
+  - Language: `CoachInterpreter(language="ru" | "en")`, Russian by default. The language changes only the words: the
+    classification, motif, root causes and their order are the same. Every phrase lives in `regence_sdk/coach_texts.py`
+    (`RussianTexts`, `EnglishTexts`, one method per phrase, the `CoachTexts` protocol). English writes pawns with a
+    decimal point (`1.2 pawns`, `1.0 pawn`); Russian with a comma (`1,2 пешки`).
 - `BotSelector.decide(analysis) → BotDecision`: implements §5.2–5.4 exactly. Presets live in `regence_sdk/personalities/*.json`, validated by `BotProfile`.
 - `EngineClient.replay(moves, fen=None) → ReplayResult`: the `replay` command (§6.2).
+- Book (§5.6): `EngineClient(book=True)` loads the book shipped in `regence_sdk/books/human.rgbook` at start when
+  that file exists (`book=False`: none, a `Path`: that file); `load_book(path | None)`, `book(fen=None, moves=None, *, elo=None) → BookResult`.
+  `BotProfile.book` (default `true`): `BotSelector.choose_move` first asks `book(elo=target_elo)` for the position;
+  when it has moves, it draws `u = rng.random()` and takes the first move whose cumulative count share exceeds `u`
+  (moves in the engine's order), then the time noise as in §5.5 with complexity 0 and the opening factor 0.5
+  (book moves are quick). The `BotDecision` then has `source: "book"`, `analysis: null`, `candidates` with the book
+  moves (their share as probability, `normalized_cp` 0), `temperature` 0 and `blunder_cap` 0. Otherwise it searches
+  as before (`source: "search"`). Without a book or with `book: false` the random stream is exactly as before.
 - PGN (`regence_sdk/pgn.py`, written from scratch, export format of the PGN standard):
   - `parse_pgn(text) → list[PgnGame]`: tags in file order (with `\"` and `\` escapes), the mainline moves as
     written, the comments after each move (`{…}` and `;` comments, several per move allowed), NAGs (`$n`; the
@@ -341,7 +405,8 @@ Every known deviation from this spec has been closed; the list records where eac
     numbers are skipped. Variations `( … )` are skipped (nested ones too). A malformed game raises `PgnError`
     with its line number.
   - `write_pgn(game) → str`: tags in their order (the `Result` tag always equals the game result), a blank line,
-    movetext with move numbers (`12...` when Black moves first or after a comment), lines of at most 80 characters,
+    movetext with move numbers (`12...` when Black moves first or after a comment; a number is never separated
+    from its move by a line break), lines of at most 80 characters,
     a blank line after the game. A `}` inside a comment is written as `)`. `parse_pgn(write_pgn(g)) == g` for
     every game without variations.
   - `replay_game(client, game) → ReplayResult`: positions of the game from its `FEN` tag (or the start
@@ -350,6 +415,25 @@ Every known deviation from this spec has been closed; the list records where eac
     (of one side when `side` is given), with the history of the game as `position … moves`. The returned game
     keeps the original comments and appends the Russian summary as one more comment; inaccuracy, mistake and
     blunder add the NAGs `$6`, `$2` and `$4`.
+  - `game_report(coached) → GameReport` (`regence_sdk/report.py`): per side that was coached, the number of
+    moves, the count of every classification, the average centipawn loss (mean `delta_cp`, ACPL), the average
+    expected-score loss ΔW, and the **accuracy**: the mean over the moves of
+    `clamp(103.1668·e^(−0.04354·ΔW) − 3.1669, 0, 100)` (ΔW in percentage points; a best move scores 100, a move
+    losing 30 points about 24). `key_moments`: the three moves with the largest ΔW (ties: earlier first), with
+    their move number (`12.` / `12...`), SAN, classification and summary. `game_report(coached, language="ru")`:
+    `language` and `summary`, one sentence per
+    side, e.g. «Белые: точность 87 %, 1 грубая ошибка, 2 неточности.» or "White: accuracy 87%, 1 blunder,
+    2 inaccuracies." (mistakes and inaccuracies are named only when present; «без ошибок» / "no mistakes"
+    otherwise). `report_tags(report)` gives the PGN tags `WhiteAccuracy`/`BlackAccuracy`
+    (one decimal) and `WhiteACPL`/`BlackACPL` (integers) for the sides that were coached.
+- Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--lang ru|en]
+  [--engine PATH]`
+  (`regence_sdk/cli.py`, also `python -m regence_sdk.cli`): every game of the file is coached (`coach_game`), its
+  report's tags are added (replacing tags of the same name), and the report's summary (in `--lang`, default
+  Russian) becomes the comment
+  before the first move (followed by the original one, if any). The result is written as UTF-8 PGN to `-o` or
+  stdout; progress goes to stderr. Exit codes: 0 done, 1 the PGN is invalid (the `PgnError` with its line), 2 no
+  engine was found.
 
 ## 8. Verification matrix
 
@@ -360,7 +444,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | Mirror symmetry (50 FENs), exact decomposition, feature detection | `test_eval_trace.py` |
 | SEE, mates, WAC tactics, MultiPV, TT reuse, allocation discipline, searches independent of earlier searches (pawn cache) | `test_search.py` |
 | `analyze_move` schema and `delta_trace` exactness, complexity formula, `set_personality` validation and hot-swap, reply latency | `test_uci_extensions.py` |
-| Classification on real FENs, tactical vs positional motif, Russian summaries | `test_coach_explanations.py` |
+| Classification on real FENs, tactical vs positional motif, Russian summaries, English with the same verdicts | `test_coach_explanations.py` |
 | Softmax maths, Elo/complexity monotonicity, Tal vs Petrosian divergence (seeded) | `test_bot_personalities.py` |
 | `bench` determinism and signature; 8 concurrent clients × 50 mixed commands; 10,000-search soak with RSS sampling | `test_stress.py` |
 | Pondering (`ponderhit`, `stop`, clock from ponderhit, EOF), `Move Overhead`, `Threads`, `UCI_LimitStrength`/`UCI_Elo`, Chess960 perft and castling notation; input validation (`go` values, FEN placement and legality, castling rights, move text) | `test_uci_compliance.py` |
@@ -373,6 +457,8 @@ Every known deviation from this spec has been closed; the list records where eac
 | Evaluation parameters: groups and defaults, linear model of `eval_coeffs` within 8 cp on 50 positions, mirrored coefficients, each group moves `total` by count·Δ, caches cleared on change, bad values rejected | `test_eval_params.py` |
 | Tuner: sigmoid, tapered linear model, analytic gradient vs finite differences, K fit, recovery of known parameters, engine coefficients within 8 cp, defaults file round trip and consistency with the engine | `test_tune.py` |
 | Search feature switches: every pruning prunes at a fixed depth, SE only from depth 8, no null move without pieces, tactics under every switch set, bench independent of the option, state cleared on change | `test_search_features.py` |
+| Game report: accuracy formula, counts, ACPL, key moments and their move numbers, Russian summaries, PGN tags, report of a coached game | `test_report.py` |
+| `regence-coach`: every game coached, report tags and summary comment, one side to stdout, exit codes | `test_cli.py` |
 | `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.
@@ -462,11 +548,30 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
 - **Verdict**: after every chunk, `tools/sprt.py` computes the pentanomial LLR over all pairs of the job with the
   bounds of §9.3. The job ends at H0/H1, or at `max_games` (default 80,000) with the verdict `inconclusive`.
   Checking only at chunk ends makes the test slightly more conservative than a game-by-game SPRT.
+- **Gauntlet jobs** (`"kind": "gauntlet"`; SPRT jobs have `"kind": "sprt"`, the default): `engine` (a commit of
+  `engines`), its UCI `options` (e.g. `BotMode=true`, `TargetElo=1600` for bot calibration), `anchors` (names from
+  §9.5; empty = all) and `pairs` per anchor (default 200). It plays the gauntlet of §9.4 (`10+0.1`, `noob_3moves`,
+  the engine named `regence`) in chunks of `max(1, chunk_rounds / anchors)` rounds, each round one colour-reversed
+  pair against every anchor, until every anchor has `pairs` complete pairs; the rating is fitted after every chunk
+  over all pairs (`tools.sprt.fit_rating`). Anchor binaries come from the engines branch as `anchor-<name>.exe`
+  when the campaign pins them in `anchors` (`{"stash-17": {"win32_sha256": …}}`), otherwise they are built from
+  their pinned sources with the host C compiler (§9.5).
 - **Results**: committed and pushed to the branch `sprt-results` after every chunk: `<campaign>/status.json`, and at
   the end of a job `<job>.json` plus `<job>.pgn.gz`. A failed push is a warning; everything stays in
   `.cache/campaigns/<campaign>/`.
 - **Tablebases** for `{syzygy}`: the 290 Syzygy files of 3–5 pieces from Lichess, pinned by size and SHA-256 in
   `tools/syzygy_345.json`, unless `--syzygy DIR` is given.
+- **Reading results**: `uv run python -m tools.campaign results` fetches the results branch and prints one line per
+  job of every published `status.json` (verdict or state, games, LLR and Elo with its 95 % interval; rating and
+  pairs per anchor for gauntlets).
+- **Preparing a campaign** (on the development machine): `uv run python -m tools.campaign prepare DRAFT.json
+  [--push]`. The draft is a campaign file whose jobs name commits by any git ref (branch, tag, short SHA) and
+  has no `engines`; an engine's expected bench comes from the `Bench:` line of its commit message or from the
+  draft's `benches` map (ref → bench). Every ref is resolved to its full SHA, built with `tools.build`
+  (`REGENCE_PORTABLE=ON`, bench checked), its binary's SHA-256 recorded, and `tools/campaigns/<name>.json`
+  written (`engines_branch` defaults to `sprt-engines`, `results_branch` to `sprt-results`). Binaries the engines
+  branch does not hold yet are committed to it in a temporary worktree; `--push` also pushes that branch. The
+  campaign file itself is committed by the developer like any other change.
 - The runner is tied to fastchess like `tools.match` (kill-on-close job / parent-death signal) and keeps Windows
   awake (`SetThreadExecutionState`) while it runs.
 
@@ -477,7 +582,8 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
 `uv run python -m tools.dataset build [--pgn GLOB ...] [--out FILE] [--per-game N] [--skip-plies K] [--seed S]`
 turns finished games into labelled positions for a Texel-style tuner.
 
-- **Sources**: PGN files (default: every `games.pgn` of `.cache/matches/` and `.cache/campaigns/`), read with
+- **Sources**: PGN files, plain or `.gz` (default: every `games.pgn` of `.cache/matches/` and `.cache/campaigns/`;
+  the `<job>.pgn.gz` files of the results branch can be passed with `--pgn`), read with
   `regence_sdk.pgn` and replayed with `replay quiet` (§6.2). Games without a result (`*`) and games with a move the
   engine rejects are counted and skipped.
 - **Candidates**: the positions after ply `K + 1` onwards (default `K` = 8; SPRT games already start from book

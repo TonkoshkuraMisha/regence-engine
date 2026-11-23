@@ -5,6 +5,7 @@ Quiet positions labelled with the game result, sampled per game with a fixed see
 
 from __future__ import annotations
 
+import gzip
 import json
 import random
 from pathlib import Path
@@ -112,3 +113,17 @@ async def test_build_skips_the_first_plies(engine: EngineClient, tmp_path: Path)
     ((fen, label),) = [parse_line(x) for x in (tmp_path / "p.txt").read_text(encoding="utf-8").splitlines()]
     assert fen.startswith("rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq")
     assert label == 0.0
+
+
+async def test_build_reads_gzipped_pgn(engine: EngineClient, tmp_path: Path) -> None:
+    plain = tmp_path / "games.pgn"
+    plain.write_text(GAMES.read_text(encoding="utf-8"), encoding="utf-8")
+    packed = tmp_path / "games.pgn.gz"
+    packed.write_bytes(gzip.compress(GAMES.read_bytes()))
+    # per_game above any game length: every quiet ply is kept, so the seed (which names the file) does not matter
+    a = await build_dataset(engine, [plain], tmp_path / "a.txt", per_game=1000, skip_plies=4, seed=9)
+    b = await build_dataset(engine, [packed], tmp_path / "b.txt", per_game=1000, skip_plies=4, seed=9)
+    assert a.positions == b.positions > 0
+    assert sorted((tmp_path / "a.txt").read_text(encoding="utf-8").splitlines()) == sorted(
+        (tmp_path / "b.txt").read_text(encoding="utf-8").splitlines()
+    )

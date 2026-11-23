@@ -1,0 +1,86 @@
+"""`regence-coach`: coach every game of a PGN file from the command line (ARCHITECTURE §7)."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+from regence_sdk import parse_pgn
+
+ROOT = Path(__file__).parents[1]
+SCHOLAR = '[Event "t"]\n[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n{old} 1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0\n'
+SHORT = '[Event "u"]\n[Result "*"]\n\n1. d4 d5 *\n'
+TIMEOUT_S = 300
+
+
+def _run(*args: str, engine_path: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "regence_sdk.cli", *args, "--engine", str(engine_path)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=TIMEOUT_S,
+        check=False,
+    )
+
+
+def test_coaches_every_game_and_adds_the_report(engine_path: Path, tmp_path: Path) -> None:
+    src = tmp_path / "in.pgn"
+    src.write_text(SCHOLAR + "\n" + SHORT, encoding="utf-8")
+    out = tmp_path / "out.pgn"
+    proc = _run(str(src), "-o", str(out), "--depth", "6", "--multipv", "2", engine_path=engine_path)
+    assert proc.returncode == 0, proc.stderr
+    scholar, short = parse_pgn(out.read_text(encoding="utf-8"))
+    tags = dict(scholar.tags)
+    assert tags["White"] == "A"
+    assert float(tags["WhiteAccuracy"]) > float(tags["BlackAccuracy"])
+    assert int(tags["BlackACPL"]) > 0
+    assert scholar.comment is not None
+    assert scholar.comment.startswith("Белые: точность")
+    assert scholar.comment.endswith("old")
+    assert scholar.moves[5].san == "Nf6"
+    assert 4 in scholar.moves[5].nags  # ?? for the blunder
+    assert all(m.comments for m in scholar.moves)
+    assert len(short.moves) == 2
+    assert "WhiteAccuracy" in dict(short.tags)
+    assert "2 games" in proc.stderr
+
+
+def test_one_side_to_stdout(engine_path: Path, tmp_path: Path) -> None:
+    src = tmp_path / "in.pgn"
+    src.write_text(SHORT, encoding="utf-8")
+    proc = _run(str(src), "--depth", "4", "--side", "black", engine_path=engine_path)
+    assert proc.returncode == 0, proc.stderr
+    (game,) = parse_pgn(proc.stdout)
+    assert "BlackAccuracy" in dict(game.tags)
+    assert "WhiteAccuracy" not in dict(game.tags)
+    assert game.moves[0].comments == ()
+    assert len(game.moves[1].comments) == 1
+
+
+def test_invalid_pgn_and_missing_engine(engine_path: Path, tmp_path: Path) -> None:
+    bad = tmp_path / "bad.pgn"
+    bad.write_text('[Event "x"]\n\n1. e4 {open *\n', encoding="utf-8")
+    proc = _run(str(bad), engine_path=engine_path)
+    assert proc.returncode == 1
+    assert "line 3" in proc.stderr
+    good = tmp_path / "good.pgn"
+    good.write_text(SHORT, encoding="utf-8")
+    proc = _run(str(good), engine_path=tmp_path / "missing-engine.exe")
+    assert proc.returncode == 2
+
+
+def test_english_comments(engine_path: Path, tmp_path: Path) -> None:
+    src = tmp_path / "in.pgn"
+    src.write_text(SCHOLAR, encoding="utf-8")
+    proc = _run(str(src), "--depth", "4", "--multipv", "2", "--lang", "en", engine_path=engine_path)
+    assert proc.returncode == 0, proc.stderr
+    (game,) = parse_pgn(proc.stdout)
+    assert game.comment is not None
+    assert game.comment.startswith("White: accuracy")
+    assert "Nf6 is a blunder" in game.moves[5].comments[-1]
+    assert not any("а" <= ch <= "я" for m in game.moves for c in m.comments for ch in c.lower())
+    bad = _run(str(src), "--lang", "de", engine_path=engine_path)
+    assert bad.returncode != 0

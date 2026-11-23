@@ -38,3 +38,10 @@ Static MinGW-w64 builds embed `libstdc++` and `libgcc` (GPLv3 with the **GCC Run
 ## Python dependencies
 
 The SDK depends at run time only on [pydantic](https://github.com/pydantic/pydantic) (MIT), installed separately by the package manager and not bundled.
+
+## Lichess open database (human opening book)
+
+`regence_sdk/books/human.rgbook` is built by `tools/book.py` from the first 2,000,000 games of
+`lichess_db_standard_rated_2025-01.pgn.zst` from the [Lichess open database](https://database.lichess.org), released
+under the [Creative Commons CC0](https://creativecommons.org/publicdomain/zero/1.0/) licence. The file holds move counts
+only, no games or player names.

@@ -13,6 +13,9 @@ dependencies = [
     "pydantic>=2.14.3",
 ]
 
+[project.scripts]
+regence-coach = "regence_sdk.cli:main"
+
 [build-system]
 requires = ["uv_build>=0.13.8,<0.14.0"]
 build-backend = "uv_build"
@@ -85,4 +88,5 @@ dev = [
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.5",
     "types-psutil>=7.2.2.20261111",
+    "zstandard>=0.25.0",
 ]
