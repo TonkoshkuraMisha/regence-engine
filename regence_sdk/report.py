@@ -6,18 +6,11 @@ import math
 
 from pydantic import BaseModel, ConfigDict
 
-from .coach_interpreter import ru_plural
+from .coach_texts import Language, coach_texts
 from .pgn import CoachedGame
 from .schemas import MoveClassification, Side
 
 KEY_MOMENTS = 3
-SIDE_RU: dict[Side, str] = {"white": "Белые", "black": "Чёрные"}
-# (classification, plural forms) in the order the summary names them.
-ERRORS_RU: tuple[tuple[MoveClassification, tuple[str, str, str]], ...] = (
-    (MoveClassification.BLUNDER, ("грубая ошибка", "грубые ошибки", "грубых ошибок")),
-    (MoveClassification.MISTAKE, ("ошибка", "ошибки", "ошибок")),
-    (MoveClassification.INACCURACY, ("неточность", "неточности", "неточностей")),
-)
 
 
 class _Model(BaseModel):
@@ -46,7 +39,8 @@ class GameReport(_Model):
     white: SideReport | None
     black: SideReport | None
     key_moments: list[KeyMoment]
-    summary_ru: list[str]
+    language: Language
+    summary: list[str]  # one sentence per coached side, in `language`
 
 
 def move_accuracy(win_prob_loss: float) -> float:
@@ -83,13 +77,9 @@ def _side_report(moves: list[tuple[int, Side]], coached: CoachedGame, side: Side
     )
 
 
-def _summary_ru(side: Side, r: SideReport) -> str:
-    errors = [f"{r.counts[cls]} {ru_plural(r.counts[cls], forms)}" for cls, forms in ERRORS_RU if r.counts[cls]]
-    tail = ", ".join(errors) if errors else "без ошибок"
-    return f"{SIDE_RU[side]}: точность {round(r.accuracy)} %, {tail}."
-
-
-def game_report(coached: CoachedGame) -> GameReport:
+def game_report(coached: CoachedGame, language: Language = "ru") -> GameReport:
+    """Accuracy, mistakes and key moments per coached side; the summary sentences are in ``language``."""
+    texts = coach_texts(language)
     first_number, first_side = _start(coached)
     other: Side = "black" if first_side == "white" else "white"
     moves = [(ply, first_side if ply % 2 == 0 else other) for ply in coached.plies]
@@ -108,8 +98,8 @@ def game_report(coached: CoachedGame) -> GameReport:
         for i in ranked[:KEY_MOMENTS]
     ]
     sides: tuple[tuple[Side, SideReport | None], ...] = (("white", white), ("black", black))
-    summary = [_summary_ru(s, r) for s, r in sides if r is not None]
-    return GameReport(white=white, black=black, key_moments=key, summary_ru=summary)
+    summary = [texts.report_side(s, round(r.accuracy), r.counts) for s, r in sides if r is not None]
+    return GameReport(white=white, black=black, key_moments=key, language=language, summary=summary)
 
 
 def report_tags(report: GameReport) -> list[tuple[str, str]]:

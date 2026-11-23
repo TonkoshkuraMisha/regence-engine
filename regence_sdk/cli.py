@@ -1,6 +1,6 @@
 """regence-coach: coach every game of a PGN file and write it back annotated (ARCHITECTURE §7).
 
-regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--engine PATH]
+regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--lang ru|en] [--engine PATH]
 """
 
 from __future__ import annotations
@@ -10,6 +10,8 @@ import asyncio
 import sys
 from pathlib import Path
 
+from .coach_interpreter import CoachInterpreter
+from .coach_texts import LANGUAGES, Language
 from .engine_client import EngineClient, EngineNotFoundError, find_engine_binary
 from .pgn import PgnError, PgnGame, coach_game, parse_pgn, write_pgn
 from .report import game_report, report_tags
@@ -28,15 +30,16 @@ def annotate(game: PgnGame, summary: list[str], tags: list[tuple[str, str]]) -> 
 
 
 async def coach_file(
-    engine: Path, games: list[PgnGame], *, depth: int, multipv: int, side: Side | None
+    engine: Path, games: list[PgnGame], *, depth: int, multipv: int, side: Side | None, language: Language = "ru"
 ) -> list[PgnGame]:
     out: list[PgnGame] = []
+    coach = CoachInterpreter(language=language)
     async with EngineClient(engine) as client:
         for n, game in enumerate(games, 1):
             print(f"game {n}/{len(games)}: {len(game.moves)} moves", file=sys.stderr)
-            coached = await coach_game(client, game, depth=depth, multipv=multipv, side=side)
-            report = game_report(coached)
-            out.append(annotate(coached.game, report.summary_ru, report_tags(report)))
+            coached = await coach_game(client, game, depth=depth, multipv=multipv, side=side, coach=coach)
+            report = game_report(coached, language)
+            out.append(annotate(coached.game, report.summary, report_tags(report)))
     return out
 
 
@@ -47,6 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--depth", type=int, default=10)
     parser.add_argument("--multipv", type=int, default=3)
     parser.add_argument("--side", choices=["white", "black"], help="coach the moves of one side only")
+    parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the comments (default: ru)")
     parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
     args = parser.parse_args(argv)
 
@@ -64,7 +68,10 @@ def main(argv: list[str] | None = None) -> int:
         print(str(e), file=sys.stderr)
         return EXIT_NO_ENGINE
     side: Side | None = args.side
-    coached = asyncio.run(coach_file(engine, games, depth=args.depth, multipv=args.multipv, side=side))
+    language: Language = args.lang
+    coached = asyncio.run(
+        coach_file(engine, games, depth=args.depth, multipv=args.multipv, side=side, language=language)
+    )
     text = "".join(write_pgn(g) for g in coached)
     if args.out is None:
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]  # sys.stdout is a TextIOWrapper here

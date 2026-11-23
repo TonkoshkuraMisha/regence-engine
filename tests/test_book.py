@@ -27,6 +27,7 @@ from tools.book import (
     BookFormatError,
     accept_game,
     band_index,
+    band_label,
     build_book,
     code_uci,
     decode_book,
@@ -93,6 +94,11 @@ def test_band_index_uses_lower_bounds() -> None:
         3,
     ]
     assert band_index(1500, (1500,)) == 0
+
+
+def test_band_labels_name_the_ratings_of_each_band() -> None:
+    assert [band_label(b, DEFAULT_BANDS) for b in range(4)] == ["<1400", "1400-1799", "1800-2199", "2200+"]
+    assert band_label(0, (1500,)) == "all"
 
 
 # --------------------------------------------------------------------------- PGN filtering

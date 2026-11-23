@@ -2,6 +2,7 @@
 
 from .bot_selector import BotSelector, available_profiles, load_profile
 from .coach_interpreter import CoachInterpreter
+from .coach_texts import LANGUAGES, Language
 from .engine_client import (
     EngineClient,
     EngineCommandError,
@@ -40,6 +41,7 @@ from .schemas import (
 __version__ = "0.1.1"
 
 __all__ = [
+    "LANGUAGES",
     "TERM_NAMES",
     "Analysis",
     "AnalyzeMoveResult",
@@ -66,6 +68,7 @@ __all__ = [
     "EvalTrace",
     "GameReport",
     "KeyMoment",
+    "Language",
     "MoveClassification",
     "MoveExplanation",
     "PerftResult",

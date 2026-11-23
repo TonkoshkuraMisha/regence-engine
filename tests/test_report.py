@@ -95,8 +95,16 @@ def test_report_counts_averages_and_key_moments() -> None:
     assert white.accuracy == pytest.approx((move_accuracy(0) + move_accuracy(12) + move_accuracy(22)) / 3)
     assert [f"{k.move_number} {k.san}" for k in r.key_moments] == ["2... f6", "3. Bc4", "2. Nf3"]
     assert r.key_moments[0].classification == x
-    assert r.summary_ru[0].startswith(f"Белые: точность {round(white.accuracy)} %, 1 ошибка, 1 неточность.")
-    assert r.summary_ru[1] == f"Чёрные: точность {round(black.accuracy)} %, 1 грубая ошибка."
+    assert r.summary[0].startswith(f"Белые: точность {round(white.accuracy)} %, 1 ошибка, 1 неточность.")
+    assert r.summary[1] == f"Чёрные: точность {round(black.accuracy)} %, 1 грубая ошибка."
+    assert r.language == "ru"
+    en = game_report(_coached(None, expls), language="en")
+    assert en.language == "en"
+    assert en.summary == [
+        f"White: accuracy {round(white.accuracy)}%, 1 mistake, 1 inaccuracy.",
+        f"Black: accuracy {round(black.accuracy)}%, 1 blunder.",
+    ]
+    assert en.model_dump(exclude={"summary", "language"}) == r.model_dump(exclude={"summary", "language"})
     tags = dict(report_tags(r))
     assert tags["WhiteAccuracy"] == f"{white.accuracy:.1f}"
     assert tags["BlackACPL"] == str(black.acpl)
@@ -113,7 +121,7 @@ def test_report_of_one_side_and_black_to_move_start() -> None:
     r = game_report(coached)
     assert r.white is None
     assert r.black is not None
-    assert r.summary_ru == [f"Чёрные: точность {round(r.black.accuracy)} %, без ошибок."]
+    assert r.summary == [f"Чёрные: точность {round(r.black.accuracy)} %, без ошибок."]
     assert [k.move_number for k in r.key_moments] == ["31...", "30..."]
     assert set(dict(report_tags(r))) == {"BlackAccuracy", "BlackACPL"}
 
@@ -127,4 +135,4 @@ async def test_report_of_a_coached_scholars_mate(engine: EngineClient) -> None:
     assert r.key_moments[0].san == "Nf6"
     assert r.key_moments[0].move_number == "3..."
     assert r.white.accuracy > r.black.accuracy
-    assert "грубая ошибка" in r.summary_ru[1]
+    assert "грубая ошибка" in r.summary[1]

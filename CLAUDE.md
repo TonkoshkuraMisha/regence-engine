@@ -117,7 +117,8 @@ Do **not** run `uv init` (already initialised). Do not commit `build/`, `build-*
 - Errors are typed: `EngineError`, `EngineCommandError` and `EngineNotFoundError`. Never swallow exceptions silently.
 - Ruff rules: `E, W, F, I, B, UP, SIM, RUF, ASYNC, PT`; line length 120; double quotes; LF.
 - Tests use `pytest` + `pytest-asyncio` (`asyncio_mode = "auto"`). Engine-backed tests use the `engine` fixture from `tests/conftest.py`. Statistical tests must use fixed RNG seeds and be deterministic.
-- User-facing coaching text is produced in **Russian** (Milestone 5 contract).
+- User-facing coaching text is produced in **Russian** by default (Milestone 5 contract); English is available
+  (`language="en"`). Every phrase lives in `regence_sdk/coach_texts.py` and is added in both languages at once.
 
 ## 5. Mandatory agent workflow (TDD + self-verification loop)
 
@@ -152,7 +153,8 @@ core/include/             eval_trace.hpp eval_params.hpp evaluator.hpp personali
                           json.hpp diagnostics.hpp
 core/src/                 evaluator.cpp eval_params_default.inc (generated) search.cpp uci_ext.cpp main.cpp json.cpp diagnostics.cpp
                           book.cpp
-regence_sdk/              schemas.py engine_client.py coach_interpreter.py bot_selector.py fen.py pgn.py report.py cli.py
+regence_sdk/              schemas.py engine_client.py coach_interpreter.py coach_texts.py bot_selector.py fen.py pgn.py
+                          report.py cli.py
                           personalities/*.json, books/human.rgbook (human opening book, when built)
 tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval_trace.py test_search.py
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py

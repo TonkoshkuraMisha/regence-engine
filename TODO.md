@@ -275,7 +275,7 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
   - 2026-11-22: interrupted runs on the laptop (ProbCut stopped after 19,300 games, the SMP run lost to the laptop being needed) → **SPRTs no longer run on the laptop**. `tools.campaign` (ARCHITECTURE §9.6) plays a campaign file on another machine from one command: prebuilt engines from branch `sprt-engines`, resumable 400-game chunks, verdict over all chunks, results pushed to branch `sprt-results`. Verified end to end on a scratch clone with a local origin (engine fetched from the branch and SHA-checked, results pushed, a run killed mid-chunk resumed and kept its 6 games). Campaign `2026-11-22`: `syzygy-nonreg`, `smp-nonreg`, `smp-4v1`, `time-se-nonreg`
 - [ ] Commit `87e68c4` on master fails the tests (fixtures fixed in the next commit), which hurts `git bisect`: history is kept, but from now on a search commit lands together with its test updates
 - [ ] TDD red phase was often after the fact in M1–M3 (mutation checks compensate): write the failing test first for every new task
-- [ ] Coaching texts are Russian only
+- [x] Coaching texts are Russian only — 2026-11-23: English added (`CoachInterpreter(language="en")`, `game_report(..., language="en")`, `regence-coach --lang en`); every phrase is one method of `RussianTexts` / `EnglishTexts` (`regence_sdk/coach_texts.py`), so a phrase cannot exist in one language only (test over the `CoachTexts` protocol). Russian output is unchanged (all earlier coach, PGN, report and CLI tests pass as they were); English gives the same verdicts and causes on the fixtures and contains no Cyrillic over 48 analysed moves
 
 ---
 

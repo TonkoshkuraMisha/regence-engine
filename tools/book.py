@@ -361,6 +361,17 @@ def _build_command(a: argparse.Namespace) -> int:
     return 0
 
 
+def band_label(band: int, bounds: Sequence[int]) -> str:
+    """Ratings a band holds: band 0 also takes every rating below its bound, the last one is open."""
+    if len(bounds) == 1:
+        return "all"
+    if band == 0:
+        return f"<{bounds[1]}"
+    if band == len(bounds) - 1:
+        return f"{bounds[band]}+"
+    return f"{bounds[band]}-{bounds[band + 1] - 1}"
+
+
 def _info(path: Path) -> int:
     try:
         data = read_book(path)
@@ -371,10 +382,9 @@ def _info(path: Path) -> int:
     for band, lo in enumerate(data.bounds):
         entries = [(k, c) for k, c in data.counts.items() if k[1] == band]
         positions = len({k[0] for k, _ in entries})
-        hi = data.bounds[band + 1] if band + 1 < len(data.bounds) else None
-        label = f"{lo}-{hi - 1}" if hi is not None else f"{lo}+"
         total = sum(c for _, c in entries)
-        print(f"  band {label}: {len(entries)} moves in {positions} positions, {total} occurrences")
+        label = band_label(band, data.bounds)
+        print(f"  band {label} (from {lo}): {len(entries)} moves in {positions} positions, {total} occurrences")
     return 0
 
 

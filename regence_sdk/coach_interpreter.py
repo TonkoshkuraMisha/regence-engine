@@ -1,4 +1,4 @@
-"""Turns ``analyze_move`` results (``delta_trace`` + quiet-leaf traces) into Russian coaching.
+"""Turns ``analyze_move`` results (``delta_trace`` + quiet-leaf traces) into coaching (Russian or English).
 
 Implements ARCHITECTURE.md §7: win-probability classification with mate overrides and a
 centipawn floor, root causes ranked over ``delta_trace``, and feature-diff explanations.
@@ -8,9 +8,21 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass
 from typing import Literal
 
+from .coach_texts import (
+    MOVE_FORMS_RU,
+    PAWN_FORMS_RU,
+    PIECE_FORMS_RU,
+    CoachTexts,
+    Language,
+    PawnWeakness,
+    coach_texts,
+    format_pawns,
+    join_ru,
+    ru_count,
+    ru_plural,
+)
 from .engine_client import EngineClient
 from .schemas import (
     AnalyzeMoveResult,
@@ -24,17 +36,20 @@ from .schemas import (
 )
 
 TACTICAL_TERMS = frozenset({"material", "threats"})
-
-# Accusative forms (one / few / many) for "вы теряете ..." and "забирает ...".
-PIECE_FORMS_RU: dict[str, tuple[str, str, str]] = {
-    "queens": ("ферзя", "ферзя", "ферзей"),
-    "rooks": ("ладью", "ладьи", "ладей"),
-    "bishops": ("слона", "слона", "слонов"),
-    "knights": ("коня", "коня", "коней"),
-    "pawns": ("пешку", "пешки", "пешек"),
-}
-MOVE_FORMS_RU = ("ход", "хода", "ходов")
-PAWN_FORMS_RU = ("пешку", "пешки", "пешек")
+__all__ = [
+    "MOVE_FORMS_RU",
+    "PAWN_FORMS_RU",
+    "PIECE_FORMS_RU",
+    "TACTICAL_TERMS",
+    "CoachInterpreter",
+    "Thresholds",
+    "classify_move",
+    "format_pawns",
+    "join_ru",
+    "ru_count",
+    "ru_plural",
+    "win_probability",
+]
 
 
 def win_probability(cp: int) -> float:
@@ -42,34 +57,6 @@ def win_probability(cp: int) -> float:
     return 50.0 + 50.0 * (2.0 / (1.0 + math.exp(-0.00368208 * cp)) - 1.0)
 
 
-def ru_plural(n: int, forms: tuple[str, str, str]) -> str:
-    """Russian plural form for ``n``: (1 ход, 2 хода, 5 ходов)."""
-    n = abs(n)
-    if n % 10 == 1 and n % 100 != 11:
-        return forms[0]
-    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
-        return forms[1]
-    return forms[2]
-
-
-def ru_count(n: int, forms: tuple[str, str, str]) -> str:
-    """``"ферзя"`` for 1, ``"2 ладьи"``, ``"5 пешек"``."""
-    return forms[0] if n == 1 else f"{n} {ru_plural(n, forms)}"
-
-
-def join_ru(items: list[str]) -> str:
-    """``["ферзя", "коня", "пешку"]`` -> ``"ферзя, коня и пешку"``."""
-    if len(items) <= 1:
-        return "".join(items)
-    return f"{', '.join(items[:-1])} и {items[-1]}"
-
-
-def format_pawns(cp: int) -> str:
-    """Centipawns as pawns with a decimal comma: 812 -> ``"8,1 пешки"``."""
-    return f"{cp / 100:.1f}".replace(".", ",") + " пешки"
-
-
-@dataclass(frozen=True)
 class Thresholds:
     """Expected-score losses (percentage points) and centipawn limits (ARCHITECTURE.md §7)."""
 
@@ -129,27 +116,25 @@ def _net_counts(me: Side, tr: EvalTrace) -> dict[str, int]:
     return {k: tr.feature(k, me) - tr.feature(k, opp) for k in PIECE_VALUES}
 
 
-def _describe_material(me: Side, root: EvalTrace, bl: EvalTrace, pl: EvalTrace, b: str, p: str) -> str:
+def _describe_material(
+    texts: CoachTexts, me: Side, root: EvalTrace, bl: EvalTrace, pl: EvalTrace, b: str, p: str
+) -> str:
     """Net material of the played line vs the best line, by piece type (trades cancel out)."""
     net_best, net_played = _net_counts(me, bl), _net_counts(me, pl)
     diff = {k: net_played[k] - net_best[k] for k in PIECE_VALUES}
     swing = sum(diff[k] * v for k, v in PIECE_VALUES.items())  # pawn units, negative = worse
-    worse = [ru_count(-d, PIECE_FORMS_RU[k]) for k, d in diff.items() if d < 0]
-    better = [ru_count(d, PIECE_FORMS_RU[k]) for k, d in diff.items() if d > 0]
+    worse = {k: -d for k, d in diff.items() if d < 0}
+    better = {k: d for k, d in diff.items() if d > 0}
     if swing >= 0:
         if pl.feature("bishop_pair", me) < bl.feature("bishop_pair", me):
-            return f"{p} лишает вас преимущества двух слонов, которое сохраняет {b}."
-        return f"Размены после {p} менее выгодны для вас, чем после {b}."
-    pawns = f"{-swing} {ru_plural(-swing, ('пешку', 'пешки', 'пешек'))}"
+            return texts.material_bishop_pair(b, p)
+        return texts.material_worse_trades(b, p)
     if pl.material_balance(me) >= root.material_balance(me):
         # The played line loses nothing compared with the root: the best line simply wins more.
-        return f"{p} упускает выигрыш материала: после {b} вы были бы в плюсе ещё примерно на {pawns}."
+        return texts.material_missed_win(b, p, -swing)
     if better:
-        return (
-            f"{p} ведёт к невыгодному размену: вы отдаёте {join_ru(worse)} за {join_ru(better)} — "
-            f"в сумме примерно на {pawns} меньше, чем после {b}."
-        )
-    return f"После {p} и форсированного продолжения вы теряете {join_ru(worse)}; ход {b} этого избегает."
+        return texts.material_bad_trade(b, p, worse, better, -swing)
+    return texts.material_loss(b, p, worse)
 
 
 def _mate_involved(best: Candidate, played: Candidate) -> bool:
@@ -157,10 +142,12 @@ def _mate_involved(best: Candidate, played: Candidate) -> bool:
 
 
 class CoachInterpreter:
-    """Classifies a move and explains the evaluation delta in Russian."""
+    """Classifies a move and explains the evaluation delta in Russian (default) or English."""
 
-    def __init__(self, thresholds: Thresholds | None = None) -> None:
+    def __init__(self, thresholds: Thresholds | None = None, *, language: Language = "ru") -> None:
         self.t = thresholds or Thresholds()
+        self.language: Language = language
+        self.texts: CoachTexts = coach_texts(language)
 
     # ------------------------------------------------------------------ public
     async def explain_move(
@@ -201,7 +188,7 @@ class CoachInterpreter:
             best_mate=best.mate,
             term_deltas=deltas,
             insights=insights,
-            summary=self._summary(raw, cls, insights),
+            summary=self._summary(self.texts, raw, cls, insights),
             best_line_san=best.pv_san,
             played_line_san=played.pv_san,
         )
@@ -232,19 +219,16 @@ class CoachInterpreter:
                     term="mate",
                     category="tactical",
                     impact_cp=impact,
-                    message=f"Вы упустили форсированный мат в {best.mate} {ru_plural(best.mate, MOVE_FORMS_RU)}: "
-                    f"{' '.join(best.pv_san)}.",
+                    message=self.texts.missed_mate(best.mate, best.pv_san),
                 )
             )
         if played.mate is not None and played.mate < 0 and (best.mate is None or best.mate > 0):
-            m = -played.mate
-            line = " ".join(played.pv_san[1:])
             out.append(
                 CoachingInsight(
                     term="mate",
                     category="tactical",
                     impact_cp=impact,
-                    message=f"После {played.san} соперник ставит мат в {m} {ru_plural(m, MOVE_FORMS_RU)}: {line}.",
+                    message=self.texts.allows_mate(played.san, -played.mate, played.pv_san[1:]),
                 )
             )
 
@@ -258,7 +242,14 @@ class CoachInterpreter:
                     category="tactical" if term in TACTICAL_TERMS else "positional",
                     impact_cp=deltas[term],
                     message=self._describe_loss(
-                        term, raw.side_to_move, raw.root_trace, raw.best_leaf_trace, raw.played_leaf_trace, best, played
+                        self.texts,
+                        term,
+                        raw.side_to_move,
+                        raw.root_trace,
+                        raw.best_leaf_trace,
+                        raw.played_leaf_trace,
+                        best,
+                        played,
                     ),
                 )
             )
@@ -266,9 +257,16 @@ class CoachInterpreter:
 
     @staticmethod
     def _describe_loss(
-        term: str, me: Side, root: EvalTrace, bl: EvalTrace, pl: EvalTrace, best: Candidate, played: Candidate
+        texts: CoachTexts,
+        term: str,
+        me: Side,
+        root: EvalTrace,
+        bl: EvalTrace,
+        pl: EvalTrace,
+        best: Candidate,
+        played: Candidate,
     ) -> str:
-        """Russian explanation of a loss in ``term`` from feature differences of the quiet leaves."""
+        """Explanation of a loss in ``term`` from feature differences of the quiet leaves."""
         opp = opposite(me)
         b, p = best.san, played.san
 
@@ -279,79 +277,74 @@ class CoachInterpreter:
             return tr.feature(name, opp)
 
         if term == "material":
-            return _describe_material(me, root, bl, pl, b, p)
+            return _describe_material(texts, me, root, bl, pl, b, p)
 
         if term == "threats":
             if mine(pl, "hanging_pieces") > mine(bl, "hanging_pieces"):
-                return f"После {p} у вас незащищённых фигур под ударом: {mine(pl, 'hanging_pieces')}."
+                return texts.threats_hanging(p, mine(pl, "hanging_pieces"))
             if mine(pl, "threatened_pieces") > mine(bl, "threatened_pieces"):
-                return f"После {p} ваши фигуры попадают под удар более дешёвых фигур соперника."
+                return texts.threats_attacked_by_cheaper(p)
             if theirs(bl, "hanging_pieces") > theirs(pl, "hanging_pieces"):
-                return f"{b} использовал бы незащищённые фигуры соперника, а после {p} он успевает их укрепить."
-            return f"{p} даёт сопернику больше угроз, чем {b}."
+                return texts.threats_missed_hanging(b, p)
+            return texts.threats_generic(b, p)
 
         if term == "king_safety":
             if mine(pl, "king_shield") < mine(bl, "king_shield"):
-                return f"{p} ослабляет пешечное прикрытие вашего короля."
+                return texts.king_shield(p)
             if mine(pl, "king_open_files") > mine(bl, "king_open_files"):
-                return f"{p} открывает линии перед вашим королём."
+                return texts.king_open_files(p)
             if mine(pl, "king_attack_units") > mine(bl, "king_attack_units"):
-                return (
-                    f"После {p} фигуры соперника усиливают давление на вашего короля "
-                    f"(атакующих фигур: {mine(pl, 'king_attackers')})."
-                )
+                return texts.king_pressure(p, mine(pl, "king_attackers"))
             if theirs(pl, "king_attack_units") < theirs(bl, "king_attack_units"):
-                return f"{p} ослабляет давление на короля соперника, которое сохраняет {b}."
-            return f"После {p} ваш король в меньшей безопасности, чем после {b}."
+                return texts.king_less_pressure(b, p)
+            return texts.king_generic(b, p)
 
         if term == "pawn_structure":
-            for feature, text in (
-                ("isolated_pawns", "изолированную пешку"),
-                ("doubled_pawns", "сдвоенные пешки"),
-                ("backward_pawns", "отсталую пешку"),
-            ):
+            weaknesses: tuple[PawnWeakness, ...] = ("isolated_pawns", "doubled_pawns", "backward_pawns")
+            for feature in weaknesses:
                 if mine(pl, feature) > mine(bl, feature):
-                    return f"{p} создаёт в вашем лагере {text}."
+                    return texts.pawn_weakness(p, feature)
             if mine(pl, "passed_pawns") < mine(bl, "passed_pawns"):
-                return f"{p} теряет проходную пешку, которую сохраняет {b}."
+                return texts.pawn_lost_passer(b, p)
             if theirs(pl, "passed_pawns") > theirs(bl, "passed_pawns"):
-                return f"{p} позволяет сопернику получить проходную пешку."
+                return texts.pawn_allows_passer(p)
             if mine(pl, "connected_pawns") < mine(bl, "connected_pawns"):
-                return f"{p} ослабляет вашу пешечную цепь."
-            return f"После {p} ваша пешечная структура хуже, чем после {b}."
+                return texts.pawn_chain(p)
+            return texts.pawn_generic(b, p)
 
         if term == "mobility":
             diff = mine(bl, "mobility") - mine(pl, "mobility")
             if diff > 0:
-                return f"{p} сковывает ваши фигуры: доступных полей на {diff} меньше, чем после {b}."
-            return f"{p} даёт фигурам соперника больше свободы, чем {b}."
+                return texts.mobility_cramped(b, p, diff)
+            return texts.mobility_opponent(b, p)
 
         if term == "space_and_outposts":
             if mine(pl, "outposts") < mine(bl, "outposts"):
-                return f"{b} занимает сильный форпост, а {p} — нет."
+                return texts.outpost(b, p)
             rooks_p = mine(pl, "rook_open_files") + mine(pl, "rook_semiopen_files")
             rooks_b = mine(bl, "rook_open_files") + mine(bl, "rook_semiopen_files")
             if rooks_p < rooks_b:
-                return f"{b} выводит ладью на открытую линию, а после {p} она остаётся пассивной."
+                return texts.rook_open_file(b, p)
             if mine(pl, "space") < mine(bl, "space"):
-                return f"{p} уступает сопернику пространство в центре."
-            return f"{p} уступает ходу {b} в активности и пространстве."
+                return texts.space(p)
+            return texts.activity_generic(b, p)
 
-        return f"{p} ухудшает расстановку фигур и пешек по сравнению с {b}."
+        return texts.generic(b, p)
 
     # ------------------------------------------------------------------ summary
     @staticmethod
-    def _summary(raw: AnalyzeMoveResult, cls: MoveClassification, insights: list[CoachingInsight]) -> str:
+    def _summary(
+        texts: CoachTexts, raw: AnalyzeMoveResult, cls: MoveClassification, insights: list[CoachingInsight]
+    ) -> str:
         best, played = raw.best, raw.played
         if cls == MoveClassification.BEST:
             if played.mate is not None and played.mate > 0:
-                m = played.mate
-                return f"{played.san} — лучший ход: он ведёт к мату в {m} {ru_plural(m, MOVE_FORMS_RU)}."
-            return f"{played.san} — лучший ход."
+                return texts.summary_best_mate(played.san, played.mate)
+            return texts.summary_best(played.san)
         if _mate_involved(best, played):
-            head = f"{played.san} — {cls.label_ru}."
+            head = texts.summary_head_mate(played.san, cls)
         else:
-            head = f"{played.san} — {cls.label_ru}: на {format_pawns(raw.delta_cp)} слабее, чем {best.san}."
+            head = texts.summary_head(played.san, cls, raw.delta_cp, best.san)
         if insights:
             return f"{head} {insights[0].message}"
-        return f"{head} Ход {best.san} сохраняет лучшую позицию."
+        return f"{head} {texts.summary_fallback(best.san)}"

@@ -16,7 +16,7 @@ Status: **normative**. Code, tests and this document must agree. Change this doc
 ```
 ┌──────────────────────────── Python 3.12 (regence_sdk/) ────────────────────────────┐
 │                                                                                      │
-│  coach_interpreter.py ──► classifies moves, ranks root causes, Russian explanations  │
+│  coach_interpreter.py ──► classifies moves, ranks root causes, explains (ru, en)    │
 │        │                                                                             │
 │  bot_selector.py ───────► T(Elo, C), Boltzmann sampling, human time model            │
 │        │                                                                             │
@@ -42,7 +42,7 @@ Status: **normative**. Code, tests and this document must agree. Change this doc
 |---|---|---|
 | `core/` | Move generation (via chess.hpp), evaluation, search, protocol I/O | Contain any natural-language coaching text or randomness that the SDK cannot seed |
 | `regence_sdk/engine_client.py` | Process lifecycle and the wire protocol | Contain chess logic |
-| `regence_sdk/coach_interpreter.py` | Classification, root-cause ranking, Russian text | Search or evaluate by itself |
+| `regence_sdk/coach_interpreter.py` | Classification, root-cause ranking, Russian or English text | Search or evaluate by itself |
 | `regence_sdk/bot_selector.py` | Temperature, sampling, think-time model | Modify engine evaluation except through `set_personality` |
 
 **Threading model (engine):** the main thread reads stdin. Search-type commands (`go`, `analyse`, `analyze_move`) run on one worker `std::thread`; any other command (except `isready`, `stop`, `quit`, `uci`) first joins the worker. `stop` sets an atomic flag that the searcher polls every 1024 nodes. All output passes through one mutex-guarded `emit()` writing `line + '\n' + flush`.
@@ -383,6 +383,10 @@ Every known deviation from this spec has been closed; the list records where eac
   - Root causes (`insights`): the `delta_trace` terms with a loss of at least 15 cp (tempo excluded), most negative first, at most 3, each explained in Russian from leaf feature differences (pieces lost or not won, hanging/threatened pieces, pawn-shield and open files, king attack units, isolated/doubled/backward/passed pawns, mobility, outposts, open files, space). Mate insights come first.
   - The motif is **tactical** when a mate is involved, or when material + threats account for ≥ 50 % of the summed losses (negative delta_trace terms, tempo excluded: the leaf tempo flips with the parity of the PV length); **positional** otherwise; **none** for the best move.
   - `summary` is one or two Russian sentences: the classification, the loss in pawns versus the best move, and the main root cause.
+  - Language: `CoachInterpreter(language="ru" | "en")`, Russian by default. The language changes only the words: the
+    classification, motif, root causes and their order are the same. Every phrase lives in `regence_sdk/coach_texts.py`
+    (`RussianTexts`, `EnglishTexts`, one method per phrase, the `CoachTexts` protocol). English writes pawns with a
+    decimal point (`1.2 pawns`, `1.0 pawn`); Russian with a comma (`1,2 пешки`).
 - `BotSelector.decide(analysis) → BotDecision`: implements §5.2–5.4 exactly. Presets live in `regence_sdk/personalities/*.json`, validated by `BotProfile`.
 - `EngineClient.replay(moves, fen=None) → ReplayResult`: the `replay` command (§6.2).
 - Book (§5.6): `EngineClient(book=True)` loads the book shipped in `regence_sdk/books/human.rgbook` at start when
@@ -415,13 +419,17 @@ Every known deviation from this spec has been closed; the list records where eac
     expected-score loss ΔW, and the **accuracy**: the mean over the moves of
     `clamp(103.1668·e^(−0.04354·ΔW) − 3.1669, 0, 100)` (ΔW in percentage points; a best move scores 100, a move
     losing 30 points about 24). `key_moments`: the three moves with the largest ΔW (ties: earlier first), with
-    their move number (`12.` / `12...`), SAN, classification and summary. `summary_ru`: one Russian sentence per
-    side, e.g. «Белые: точность 87 %, 1 грубая ошибка, 2 неточности.» (mistakes and inaccuracies are named only
-    when present; «без ошибок» otherwise). `report_tags(report)` gives the PGN tags `WhiteAccuracy`/`BlackAccuracy`
+    their move number (`12.` / `12...`), SAN, classification and summary. `game_report(coached, language="ru")`:
+    `language` and `summary`, one sentence per
+    side, e.g. «Белые: точность 87 %, 1 грубая ошибка, 2 неточности.» or "White: accuracy 87%, 1 blunder,
+    2 inaccuracies." (mistakes and inaccuracies are named only when present; «без ошибок» / "no mistakes"
+    otherwise). `report_tags(report)` gives the PGN tags `WhiteAccuracy`/`BlackAccuracy`
     (one decimal) and `WhiteACPL`/`BlackACPL` (integers) for the sides that were coached.
-- Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--engine PATH]`
+- Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--lang ru|en]
+  [--engine PATH]`
   (`regence_sdk/cli.py`, also `python -m regence_sdk.cli`): every game of the file is coached (`coach_game`), its
-  report's tags are added (replacing tags of the same name), and the report's Russian summary becomes the comment
+  report's tags are added (replacing tags of the same name), and the report's summary (in `--lang`, default
+  Russian) becomes the comment
   before the first move (followed by the original one, if any). The result is written as UTF-8 PGN to `-o` or
   stdout; progress goes to stderr. Exit codes: 0 done, 1 the PGN is invalid (the `PgnError` with its line), 2 no
   engine was found.
@@ -435,7 +443,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | Mirror symmetry (50 FENs), exact decomposition, feature detection | `test_eval_trace.py` |
 | SEE, mates, WAC tactics, MultiPV, TT reuse, allocation discipline, searches independent of earlier searches (pawn cache) | `test_search.py` |
 | `analyze_move` schema and `delta_trace` exactness, complexity formula, `set_personality` validation and hot-swap, reply latency | `test_uci_extensions.py` |
-| Classification on real FENs, tactical vs positional motif, Russian summaries | `test_coach_explanations.py` |
+| Classification on real FENs, tactical vs positional motif, Russian summaries, English with the same verdicts | `test_coach_explanations.py` |
 | Softmax maths, Elo/complexity monotonicity, Tal vs Petrosian divergence (seeded) | `test_bot_personalities.py` |
 | `bench` determinism and signature; 8 concurrent clients × 50 mixed commands; 10,000-search soak with RSS sampling | `test_stress.py` |
 | Pondering (`ponderhit`, `stop`, clock from ponderhit, EOF), `Move Overhead`, `Threads`, `UCI_LimitStrength`/`UCI_Elo`, Chess960 perft and castling notation; input validation (`go` values, FEN placement and legality, castling rights, move text) | `test_uci_compliance.py` |
