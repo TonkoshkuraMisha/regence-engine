@@ -15,6 +15,7 @@
 //   see <uci>                               -> see {"move","value"}      (static exchange evaluation)
 //   allocs                                  -> allocs {"count"}          (heap allocations since start)
 //   bench [depth N]                         -> bench {"depth","positions","nodes","time_ms","nps","per_position"}
+//   book [elo N]                            -> book {"loaded","band","total","moves":[{"move","san","count"}]}
 // Standard UCI also handled: go ponder + ponderhit, options Ponder, Move Overhead, Threads (1),
 // UCI_LimitStrength + UCI_Elo (the bot model), UCI_Chess960.
 // Failures answer with: error {"command": ..., "message": ...}
@@ -29,6 +30,7 @@
 
 #include <chess.hpp>
 
+#include "book.hpp"
 #include "personality.hpp"
 #include "search.hpp"
 
@@ -72,6 +74,9 @@ class UciEngine {
     void cmd_perft(const std::vector<std::string>& tokens, bool divide);
     void cmd_see(const std::vector<std::string>& tokens);
     void cmd_bench(const std::vector<std::string>& tokens);
+    void cmd_book(const std::vector<std::string>& tokens);
+    // Bot mode: answers `go` from the human book when the position is in it; true when it did.
+    bool play_book_move();
 
     void launch(std::function<void()> job);
     void wait_search();
@@ -91,6 +96,7 @@ class UciEngine {
     chess::Board board_;
     Searcher searcher_;
     Personality personality_;
+    Book book_;
     int multipv_ = 1;
     std::size_t hash_mb_ = DEFAULT_HASH_MB;
     long long move_overhead_ = DEFAULT_MOVE_OVERHEAD_MS;

@@ -178,6 +178,55 @@ Symbols map to `TimeModel`: $t_{base}$ = `base_seconds`, $k_C$ = `complexity_fac
 
 The bot searches with its own personality (`set_personality`, engine-side bot mode off) at `profile.depth` (or `profile.movetime_ms`) with MultiPV `profile.multipv`, so the candidate scores already reflect its style. The SDK then applies §5.2–5.4 with T₀ = `base_temperature` and C = the engine's `complexity.score`.
 
+### 5.6 Human opening book (M11)
+
+Bots open like people of their level instead of like an engine. A **book** maps positions to the moves human players
+of each rating band chose there, with how often they chose them. It is built offline by `tools/book.py` from rated
+games of the Lichess open database (CC0, database.lichess.org) and read by the engine (`BookFile`, §6.1), so the same
+book serves engine-side bots (fastchess gauntlets, GUIs) and SDK bots.
+
+**Building** (`uv run python -m tools.book build SOURCE... -o FILE`). A source is a PGN file (`.pgn`, `.pgn.gz`,
+`.pgn.zst`) or an `http(s)` URL of one, read as a stream (a URL is downloaded only as far as `--max-games` needs).
+A game is used when it is standard chess from the initial position (no `FEN` tag, `Variant` absent or `Standard`),
+both `WhiteElo` and `BlackElo` are integers, and its `TimeControl` `base+inc` has an estimated duration
+`base + 40·inc ≥ --min-seconds` (default 180: blitz and slower; bullet and `-` are skipped). Its first `--max-ply`
+moves (default 16) are replayed through the engine's `replay` command (an illegal move drops the game). Every ply
+counts one occurrence of (position before the move, move, band of the **mover's** rating). Bands are given by their
+lower bounds (`--bands`, default `1000,1400,1800,2200`): band *i* covers [lo_i, lo_{i+1}), the last one is open, and
+a rating below lo_0 falls into band 0. While reading, entries seen exactly once are dropped every `--prune-every`
+games (default 200 000) to bound memory; a move that occurs less often than that is lost, which only matters below
+the final threshold. At the end a move is kept when its count in its band is at least `--min-count` (default 5).
+
+**Position key**: FNV-1a 64 (offset basis 0xcbf29ce484222325, prime 0x100000001b3) over the UTF-8 bytes of the first
+four FEN fields (placement, side, castling, en passant) joined by single spaces, as the engine writes the FEN
+(`d`, `replay`). **Move code** (16 bits): from-square | to-square << 6 | promotion << 12, squares a1 = 0 … h8 = 63,
+promotion 0 none, 1 n, 2 b, 3 r, 4 q; castling is the king's move in standard notation (`e1g1`).
+
+**File format** (little-endian):
+
+| Field | Size |
+|---|---|
+| magic `RGNBOOK1` | 8 bytes |
+| band count *B* (1–16) | u32 |
+| lower bound of each band, strictly increasing | *B* × i32 |
+| max ply used when building | u32 |
+| entry count *N* | u64 |
+| entries, sorted by (key, band, move), no duplicates | *N* × 16 bytes: u64 key, u16 move, u8 band, u8 0, u32 count ≥ 1 |
+
+The file size must be exactly 24 + 4·*B* + 16·*N* bytes; anything else (bad magic, band count, unsorted bounds or
+entries, band ≥ *B*, zero count) is rejected when the file is loaded.
+
+**Use.** The band of a rating is chosen like the band of a mover above. A book move for a position is drawn with
+probability proportional to its count in that band, among the book moves that are legal there (a move that is not
+legal, possible only after a key collision, is ignored). There is no other threshold at play time: the position is
+"in book" as long as its band has any move. The engine plays from the book only in bot mode (`BotMode` or
+`UCI_LimitStrength`), with a book loaded, for a `go` that is neither `infinite` nor `ponder`, and only when
+`searchmoves` is absent: it draws the move with the bot's RNG (`BotSeed`), answers
+`info string book move <uci> count <c> of <total> band <lo>` and `bestmove <uci>` without searching. The SDK's
+`BotSelector.choose_move` does the same through the `book` command (§7). Book moves are the human part of the
+opening; which Lichess band corresponds to which `TargetElo` is part of the calibration (M11): until then the band
+is picked by `TargetElo` directly.
+
 ## 6. Wire protocol
 
 Transport: UTF-8 lines over stdin/stdout. Every JSON reply is exactly one line: `<keyword> <compact-json>`. Errors: `error {"command": "<cmd>", "message": "<text>"}`, followed by nothing else for that command. (`setoption`/`position` errors are followed by the normal `readyok` when the client syncs with `isready`.)
@@ -194,7 +243,9 @@ Transport: UTF-8 lines over stdin/stdout. Every JSON reply is exactly one line: 
 
 **Chess960.** With `UCI_Chess960` on, FENs may use Shredder/X-FEN castling letters (`HFhf`), castling moves are read and written as king-takes-rook (`e1h1`), and every move in protocol output (`bestmove`, `pv`, JSON replies) uses that notation. With it off, a FEN whose castling field is not made of `KQkq-` is rejected (`invalid FEN: … need UCI_Chess960`), and castling is written `e1g1`.
 
-Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `SearchFeatures` (§4), `PersonalityName`, `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo`, `Aggression`, `Caution`, `Contempt`, `BotMode`, `TargetElo`, `Temperature`, `BotMultiPV`, `BotSeed`.
+Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `SearchFeatures` (§4), `PersonalityName`, `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo`, `Aggression`, `Caution`, `Contempt`, `BotMode`, `TargetElo`, `Temperature`, `BotMultiPV`, `BotSeed`, `BookFile` (string, default empty: the human opening
+book of §5.6; an empty value or `<empty>` unloads it; a file that cannot be read or fails validation is answered with
+`error` and leaves no book loaded; a loaded book is announced with `info string BookFile <entries> entries, <B> bands`).
 
 ### 6.2 Utility extensions
 
@@ -205,6 +256,7 @@ Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `SearchFeatures` (§4)
 | `d` | `fen <FEN>` |
 | `see <uci>` | `see {"move":uci,"value":cp}`: static exchange evaluation of a legal move (mover's gain) |
 | `replay [quiet] (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after,"check":b[,"quiet":b]},...],"outcome":o}`: replays a game without touching the current position (below) |
+| `book [elo <n>]` | `book {"loaded":b,"band":lo,"total":t,"moves":[{"move":uci,"san":s,"count":c},...]}`: the book moves of the current position for the band of *n* (default `TargetElo`), most frequent first (ties: move code order); `band` is the lower bound of that band, `null` with no book loaded (then `moves` is empty) |
 | `allocs` | `allocs {"count":n}`: global `operator new` calls since process start (diagnostic) |
 | `bench [depth <d>]` | `bench {"depth":d,"positions":8,"nodes":n,"time_ms":t,"nps":r,"per_position":[n1,...,n8]}` |
 
@@ -333,6 +385,14 @@ Every known deviation from this spec has been closed; the list records where eac
   - `summary` is one or two Russian sentences: the classification, the loss in pawns versus the best move, and the main root cause.
 - `BotSelector.decide(analysis) → BotDecision`: implements §5.2–5.4 exactly. Presets live in `regence_sdk/personalities/*.json`, validated by `BotProfile`.
 - `EngineClient.replay(moves, fen=None) → ReplayResult`: the `replay` command (§6.2).
+- Book (§5.6): `EngineClient(book=True)` loads the book shipped in `regence_sdk/books/human.rgbook` at start when
+  that file exists (`book=False`: none, a `Path`: that file); `load_book(path | None)`, `book(fen=None, moves=None, *, elo=None) → BookResult`.
+  `BotProfile.book` (default `true`): `BotSelector.choose_move` first asks `book(elo=target_elo)` for the position;
+  when it has moves, it draws `u = rng.random()` and takes the first move whose cumulative count share exceeds `u`
+  (moves in the engine's order), then the time noise as in §5.5 with complexity 0 and the opening factor 0.5
+  (book moves are quick). The `BotDecision` then has `source: "book"`, `analysis: null`, `candidates` with the book
+  moves (their share as probability, `normalized_cp` 0), `temperature` 0 and `blunder_cap` 0. Otherwise it searches
+  as before (`source: "search"`). Without a book or with `book: false` the random stream is exactly as before.
 - PGN (`regence_sdk/pgn.py`, written from scratch, export format of the PGN standard):
   - `parse_pgn(text) → list[PgnGame]`: tags in file order (with `\"` and `\` escapes), the mainline moves as
     written, the comments after each move (`{…}` and `;` comments, several per move allowed), NAGs (`$n`; the

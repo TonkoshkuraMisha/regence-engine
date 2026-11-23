@@ -42,6 +42,7 @@ add_library(regence_core STATIC
     core/src/uci_ext.cpp
     core/src/diagnostics.cpp
     core/src/json.cpp
+    core/src/book.cpp
 )
 target_include_directories(regence_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/core/include
@@ -125,7 +126,7 @@ if(REGENCE_FUZZ)
         # where it is unavailable (MinGW). Use a separate build directory for fuzzing.
         target_compile_definitions(regence_core PUBLIC _GLIBCXX_ASSERTIONS)
     endif()
-    foreach(name json uci)
+    foreach(name json uci book)
         set(target fuzz_${name})
         add_executable(${target} fuzz/fuzz_${name}.cpp)
         target_link_libraries(${target} PRIVATE regence_core)

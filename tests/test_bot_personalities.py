@@ -268,6 +268,8 @@ async def test_choose_move_searches_with_the_bot_personality(engine: EngineClien
     assert divided.moves is not None
     assert decision.move in divided.moves
     assert decision.profile == "tal_attacker"
+    assert decision.source == "search"
+    assert decision.analysis is not None
     assert decision.analysis.personality == "tal_attacker"
     assert len(decision.candidates) == min(profile.multipv, len(divided.moves))
     assert decision.think_time_s <= 300.0 / 20 + 0.8 * 2.0
