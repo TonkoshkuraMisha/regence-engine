@@ -456,3 +456,84 @@ async def test_hot_swap_invalidates_transposition_table(engine_path: Path) -> No
         n for n in expected.notes if n.startswith("search nodes")
     ]
     assert any(n.startswith("search nodes") for n in got.notes)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"weights": {"mobility": 120}}, {"ks_own": 90}, {"ks_enemy": 130}, {"contempt": 25}],
+    ids=["weight", "ks_own", "ks_enemy", "contempt"],
+)
+async def test_each_score_field_invalidates_the_table(engine_path: Path, change: dict[str, Any]) -> None:
+    """Every field that enters the evaluation or the draw score clears the TT on its own."""
+    fen = GREEK_GIFT
+    async with EngineClient(engine_path, hash_mb=16) as fresh:
+        await fresh.set_personality(change)
+        expected = await fresh.go(fen, depth=8)
+    async with EngineClient(engine_path, hash_mb=16) as swapped:
+        await swapped.go(fen, depth=8)
+        await swapped.set_personality(change)
+        got = await swapped.go(fen, depth=8)
+    assert _search_nodes(got.notes) == _search_nodes(expected.notes)
+
+
+def _search_nodes(notes: list[str]) -> list[str]:
+    found = [n for n in notes if n.startswith("search nodes")]
+    assert found
+    return found
+
+
+async def test_setting_an_equal_personality_keeps_the_table(engine_path: Path) -> None:
+    """Only fields that change search scores invalidate the TT; a no-op swap (or a new name) keeps it."""
+    fen = GREEK_GIFT
+    async with EngineClient(engine_path, hash_mb=16) as plain:
+        await plain.set_personality(TAL)
+        await plain.go(fen, depth=8)
+        expected = await plain.go(fen, depth=8)
+    async with EngineClient(engine_path, hash_mb=16) as reset:
+        await reset.set_personality(TAL)
+        await reset.go(fen, depth=8)
+        await reset.set_personality(TAL)
+        await reset.set_personality({"name": "renamed"})
+        got = await reset.go(fen, depth=8)
+    assert _search_nodes(got.notes) == _search_nodes(expected.notes)
+
+
+ANALYSIS_SEQUENCE = [
+    ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "e2e4"),
+    ("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", "e7e5"),
+    ("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", "g1f3"),
+    ("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2", "b8c6"),
+]
+
+
+async def test_consecutive_analyses_reuse_the_table(engine_path: Path) -> None:
+    """Coaching a game move by move must not start every analysis from an empty TT (the swap to the
+    neutral personality and back is a no-op for a neutral engine)."""
+    fen, move = GREEK_GIFT, "f3g5"
+    async with EngineClient(engine_path, hash_mb=16) as fresh:
+        cold = await fresh.analyze_move(move, fen, depth=10, multipv=3)
+    async with EngineClient(engine_path, hash_mb=16) as client:
+        first = await client.analyze_move(move, fen, depth=10, multipv=3)
+        second = await client.analyze_move(move, fen, depth=10, multipv=3)
+        await client.new_game()  # the documented way to get a history-independent result
+        after_reset = await client.analyze_move(move, fen, depth=10, multipv=3)
+    assert after_reset.model_copy(update={"time_ms": 0}) == cold.model_copy(update={"time_ms": 0})
+    assert first.model_copy(update={"time_ms": 0}) == cold.model_copy(update={"time_ms": 0})
+    # Searches are deterministic, so any saving proves the table survived the swap (measured 2026-11-23: 16 % fewer
+    # here; MultiPV by exclusion and the forced played-move search overwrite much of what a repeat could reuse).
+    assert second.nodes < first.nodes, (first.nodes, second.nodes)
+    assert second.best.move == first.best.move
+
+
+async def test_analysis_sequence_is_deterministic(engine_path: Path) -> None:
+    """With a warm TT a result depends on earlier commands, but the same command sequence gives the same results."""
+    runs: list[list[AnalyzeMoveResult]] = []
+    for _ in range(2):
+        async with EngineClient(engine_path, hash_mb=16) as client:
+            runs.append(
+                [
+                    (await client.analyze_move(move, fen, depth=8, multipv=2)).model_copy(update={"time_ms": 0})
+                    for fen, move in ANALYSIS_SEQUENCE
+                ]
+            )
+    assert runs[0] == runs[1]

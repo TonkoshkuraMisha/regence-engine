@@ -33,6 +33,12 @@ struct Personality {
     int bot_multipv = 6;
     unsigned seed = 0;  // 0 == non-deterministic
 
+    // True when both personalities give every search the same scores: the fields that enter the evaluation or
+    // the draw score. Name and bot-sampling fields act outside the search tree.
+    [[nodiscard]] bool same_search_scores(const Personality& o) const {
+        return weights == o.weights && aggression == o.aggression && caution == o.caution && contempt == o.contempt;
+    }
+
     [[nodiscard]] bool is_neutral() const {
         return aggression == 100 && caution == 100 &&
                std::all_of(weights.begin(), weights.end(), [](int w) { return w == 100; });

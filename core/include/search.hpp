@@ -101,8 +101,9 @@ class Searcher {
         pawn_cache_.clear();
     }
     void set_personality(const Personality& p) {
+        // Cached scores depend on the score-relevant fields only: an equal swap keeps the TT and the histories.
+        if (!personality_.same_search_scores(p)) tt_dirty_ = true;
         personality_ = p;
-        tt_dirty_ = true;  // cached scores depend on the evaluation weights
     }
     [[nodiscard]] const Personality& personality() const { return personality_; }
 
