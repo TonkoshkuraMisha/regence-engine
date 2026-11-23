@@ -275,6 +275,10 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
   - 2026-11-22: interrupted runs on the laptop (ProbCut stopped after 19,300 games, the SMP run lost to the laptop being needed) → **SPRTs no longer run on the laptop**. `tools.campaign` (ARCHITECTURE §9.6) plays a campaign file on another machine from one command: prebuilt engines from branch `sprt-engines`, resumable 400-game chunks, verdict over all chunks, results pushed to branch `sprt-results`. Verified end to end on a scratch clone with a local origin (engine fetched from the branch and SHA-checked, results pushed, a run killed mid-chunk resumed and kept its 6 games). Campaign `2026-11-22`: `syzygy-nonreg`, `smp-nonreg`, `smp-4v1`, `time-se-nonreg`
 - [ ] Commit `87e68c4` on master fails the tests (fixtures fixed in the next commit), which hurts `git bisect`: history is kept, but from now on a search commit lands together with its test updates
 - [ ] TDD red phase was often after the fact in M1–M3 (mutation checks compensate): write the failing test first for every new task
+- [ ] SDK pipe desync after a read timeout (`regence_sdk/engine_client.py`, `_readline`): the engine keeps searching and later prints its answer, so the next command can read a stale `<keyword> {json}` of the previous request. Fix: on timeout mark the client poisoned, `kill()` the process, raise `EngineError`; every later call raises until `restart()` (or `auto_restart=True` restarts once). Test: a `go infinite`-style hang with a 0.1 s timeout, then `analyze_move` on another FEN must never return the old position's result
+- [ ] `Searcher::set_personality` marks the TT dirty even when the weights do not change, and `analyze_move` swaps to neutral and back, so every analysed move starts cold. Fix: dirty only on a real change, or keep a separate neutral TT for analysis; measure the nodes of a 40-move `coach_game` before/after (target ≥ 30 % fewer), coaching results stay deterministic for a fixed command sequence
+- [ ] Bot sampling (ARCHITECTURE §5.3) exists twice, in `uci_ext.cpp` and in `regence_sdk/bot_selector.py`, with no parity test. Fix: one portable sampler (own SplitMix64/xoshiro + inverse CDF over sorted candidates, no `std::discrete_distribution`/`std::uniform_real_distribution`), the same algorithm in Python; golden test: 1,000 (candidates, Elo, complexity, seed) cases give identical choices in the engine and the SDK
+- [ ] Global mutable `g_params` (`core/src/evaluator.cpp`): move the parameters into an `Evaluator` instance owned by the engine, so two engines can live in one process (library use, unit tests). Bench unchanged
 - [x] Coaching texts are Russian only — 2026-11-23: English added (`CoachInterpreter(language="en")`, `game_report(..., language="en")`, `regence-coach --lang en`); every phrase is one method of `RussianTexts` / `EnglishTexts` (`regence_sdk/coach_texts.py`), so a phrase cannot exist in one language only (test over the `CoachTexts` protocol). Russian output is unchanged (all earlier coach, PGN, report and CLI tests pass as they were); English gives the same verdicts and causes on the fixtures and contains no Cyrillic over 48 analysed moves
 
 ---
@@ -327,6 +331,143 @@ Exact results for positions with up to 7 pieces: the engine stops misplaying sim
   - Engine command `replay` (ARCHITECTURE §6.2): SAN or UCI per move, SAN matched against the SAN of every legal move (no SAN parser sees the input), UCI/SAN/FEN per ply and the outcome; `position` and `replay` share one start-position validator. SDK: `EngineClient.replay`, `regence_sdk/pgn.py` (`parse_pgn`, `write_pgn`, `replay_game`, `coach_game` with NAGs $6/$2/$4 and the Russian summary as a comment). `tests/test_pgn.py`: 36 tests incl. a round trip of 4 fastchess games from the M7 SPRT (`tests/data/fastchess_games.pgn`, comments per move, ≤ 80-character lines) and their replay to `PlyCount`; Scholar's mate coached at depth 6 flags 3...Nf6 as a blunder. Mutation checks: 4 engine and 8 SDK mutations each fail at least one test. New fuzz seed `fuzz/corpus/uci/replay.txt`
 
 **DoD:** tablebase probing behind `SyzygyPath` with tests; bench unchanged when the option is empty; coaching states tablebase results in Russian; SPRT recorded.
+
+---
+
+## Roadmap after 0.2.0 — a coach and sparring partner for every level (2026-11-23 review)
+
+Goal: one engine that (1) explains mistakes correctly and in words a player of that level understands, and
+(2) gives a sparring partner that plays like a human of a chosen level from beginner to grandmaster, both
+measured as strictly as playing strength is measured by SPRT. Strength is no longer the bottleneck (about 2937
+CCRL Blitz is enough for every audience, user decision 2026-11-20); measurement, delivery and the human model are.
+
+**Order and WIP limit.** At most two milestones open at once. Release 0.2.0 and the technical-debt fixes above
+come first; then M13 (delivery) together with M15 (coach metrics, because M16 and M18 are judged by them); then
+M16 and M17; M18 last, since it builds on both. M14 and M19 run in the background, one task at a time, whenever
+the work PC is free for campaigns.
+
+**North-star acceptance (all must hold at once, measured on one tagged release):**
+- Sparring: every `TargetElo` level from 800 to 2800 (step 200) measured within ±100 Elo with 95 % intervals, on
+  a scale anchored to real human ratings (M17), and the published table maps levels to FIDE ratings and
+  Russian sports categories (разряды).
+- Human-likeness: the bot model beats the current one (`tools.humanlike`, 2026-11-23 run) in Brier score in every
+  Lichess band, and the human move is in the model's candidate set in ≥ 90 % of positions (now 75–82 %).
+- Coaching: explanation stability ≥ 90 % and faithfulness ≥ 80 % on the golden set (M15); motif recall ≥ 80 % and
+  precision ≥ 90 % on the tagged puzzle set (M16); texts adapted to the player's level (M18).
+- Strength: no regression against 0.2.0 at STC and LTC (non-regression SPRTs).
+- Delivery: `pip install regence-sdk` on Windows and Linux gives a working coach and bots with no extra steps.
+
+The numeric targets above are first proposals; each is fixed in `ARCHITECTURE.md` before its milestone starts.
+
+---
+
+## Milestone 13 — Delivery and professional process
+
+Users can install it, versions mean something, and the repository works without the author's memory.
+
+- [ ] One version source: `VERSION` read by CMake (`id name Regence <ver>`), `pyproject.toml` (dynamic version) and `regence_sdk.__version__`; CI fails when they differ. Supersedes the manual 0.2.0 version blocker for every later release
+- [ ] Protocol version: engine command `protocol` → `protocol {"version": N}`; `EngineClient.start()` refuses an engine with another major version (`EngineError` naming both). ARCHITECTURE §6 first
+- [ ] Platform wheels with the engine inside: scikit-build-core builds `regence_engine` with `REGENCE_PORTABLE=ON`, cibuildwheel produces `win_amd64` and `manylinux_2_28_x86_64` wheels; the SDK finds the bundled binary first, `REGENCE_ENGINE_PATH` still overrides. Test: fresh venv, `pip install <wheel>`, `regence-coach` on a PGN works with no environment variables
+- [ ] Release workflow on tag `v*`: wheels + sdist + standalone engine binaries, `SHA256SUMS`, build provenance (`actions/attest-build-provenance`), GitHub release with notes from `CHANGELOG.md`, PyPI trusted publishing (needs the PyPI project; user decision before the first upload)
+- [ ] `CHANGELOG.md` (Keep a Changelog), semantic versioning rules in `docs/GUIDE.md`: protocol or schema change = major, new command/option = minor
+- [ ] Repository hygiene: `master` only through PRs with required CI checks (branch protection), merged and stale branches deleted (about 20 local ones), `.clang-format` + pre-commit (ruff, clang-format, end-of-file, LF), Dependabot for GitHub Actions and `uv.lock`, `CONTRIBUTING.md`, `SECURITY.md`
+- [ ] Split the documents by purpose, without losing content: `ARCHITECTURE.md` → `docs/spec/` (one file per section, normative only), decisions → `docs/adr/NNNN-*.md` (pure HCE, no game database, offsite SPRTs, …), measurement history → generated table from `sprt-results` (`tools.campaign report`), `TODO.md` keeps open tasks plus one-line evidence with a link. `tests/test_docs.py` follows the new layout
+- [ ] Campaign results visible per PR: `tools.campaign` posts the verdict (Elo, LOS, pentanomial, games) as a PR comment or check, so a search/eval PR is merged on a recorded verdict, not on a note in this file
+
+**DoD:** a tagged release installs from PyPI (or the GitHub release) on Windows and Linux and coaches a PGN with no setup; versions checked by CI; `master` protected; docs split with `test_docs.py` green.
+
+---
+
+## Milestone 14 — Code architecture and test depth
+
+- [ ] Split `core/src/uci_ext.cpp` (1,635 lines): `protocol` (command parsing and dispatch), `analysis` (`analyze_move`, `analyze_position` as plain C++ functions returning structs), `bot` (the single sampler of the technical-debt task), `json_writer` (typed serializer, no string concatenation), `book`/`bench`/`perft` handlers. Behaviour, bench and all protocol tests unchanged; the fuzz targets link the new units
+- [ ] C++ unit tests (doctest or Catch2, MIT/BSL, pinned by FetchContent) for SEE, evaluator terms, TT replacement, book lookup, JSON writer, the bot sampler; run in CI next to pytest
+- [ ] Coverage: gcov/llvm-cov for the core and `pytest-cov` for the SDK and tools, reports as CI artifacts, thresholds fixed after the first measurement (never lowered without the user)
+- [ ] Nightly mutation testing (mutmut for `regence_sdk`, mull or a scripted mutation set for the core) instead of manual mutation checks; surviving mutants reported as an issue
+- [ ] Property-based tests (Hypothesis): FEN round trip, PGN write→parse, softmax/sampler invariants (probabilities sum to 1, monotone in score, seed determinism)
+- [ ] Test tiers as pytest markers: `fast` (< 30 s, pre-commit), default, `slow`, `nightly`; CI runs default on every push and `nightly` on a schedule
+- [ ] Request correlation: optional `"id"` in every JSON command, echoed in the response; the SDK checks it and raises on a mismatch (second line of defence after the desync fix)
+- [ ] `EnginePool` in the SDK: N engine processes, health check (`isready` with timeout), restart of a poisoned engine, bounded queue with backpressure; tests with a deliberately hung engine
+
+**DoD:** `uci_ext.cpp` replaced by units each < 500 lines; C++ unit tests and coverage in CI; nightly mutation and property tests running; pool and request ids tested; bench unchanged.
+
+---
+
+## Milestone 15 — Measuring coaching quality
+
+The coach is the product's main promise and today it is checked by 32 fixtures that break on every search change.
+
+- [ ] Golden set: about 500 positions with a played move and a known best move, from (a) the Lichess puzzle database (CC0, database.lichess.org; themes such as `fork`, `pin`, `skewer`, `hangingPiece`, `mateIn2`, `discoveredAttack`, `deflection`), (b) the existing coaching fixtures, (c) quiet positional mistakes from rated games; stored in `tests/data/` with its source and licence; built by a `tools/` script with a pinned file hash
+- [ ] Metric **stability**: share of golden positions where the verdict class and the main cause (top `delta_trace` domain or motif) are identical at depths 8, 10, 12 and between two builds
+- [ ] Metric **faithfulness**: counterfactual check: removing the named domain from `delta_trace` must remove at least half of `delta_cp`; a cause that explains less is not stated as the main one
+- [ ] Metric **verdict agreement**: the verdict class (blunder/mistake/inaccuracy/good) against a deep reference search (depth 20+) on the same positions
+- [ ] `tools.coachbench`: prints `Explain: stability S %, faithfulness F %, agreement A %` like `bench`; a search or eval commit records it in its message next to `Bench:`; CI fails when a metric drops by more than its tolerance against `master`
+- [ ] Replace the depth-sensitive fixtures with golden-set assertions "by motif" (closes the technical-debt item on coaching fixtures)
+- [ ] Decision for TODOME 7 (reasons for excellent moves) applied and covered by the golden set
+
+**DoD:** the three metrics measured on master and recorded here; a CI gate on regressions; the old fixtures migrated; ARCHITECTURE section on coach metrics written first.
+
+---
+
+## Milestone 16 — Tactical motifs and threats: from "what" to "why"
+
+Pure analysis of the refutation line and the position; the evaluation and `EvalTrace` stay unchanged (invariant 4).
+
+- [ ] Spec first (ARCHITECTURE §7): the motif list, the exact detection rule of each, the JSON field `motifs` of `analyze_move` (motif, squares, pieces, ply in the line), the SDK schema
+- [ ] Motif detector on the refutation PV and on the played line: hanging piece, fork (incl. knight and pawn forks), pin (absolute/relative), skewer, discovered attack/check, double check, overloaded defender, deflection, removal of the defender, trapped piece, back-rank mate and smothered mate patterns, mate in N
+- [ ] Threat analysis: the opponent's threat before the move (null-move search at reduced depth from the position before the played move); the coach says "you ignored the threat Nxf7" when the played move does not meet a threat the best move meets
+- [ ] Missed opportunity: when the best move wins material or mates by a motif, the coach names it ("you missed the fork Nc7+")
+- [ ] Coach texts for every motif in both languages (`coach_texts.py`), with squares and pieces; the motif comes first, the `delta_trace` domains follow as supporting detail
+- [ ] Accuracy on the puzzle part of the golden set: recall and precision per motif against Lichess theme tags (targets in the north star); per-motif table recorded here
+- [ ] Fuzz seed and tests for the new JSON field; the detector runs outside the hot search loop (allocations allowed only there)
+
+**DoD:** motifs and threats in `analyze_move` and in the reports in both languages; recall/precision targets met on the puzzle set; M15 metrics not worse.
+
+---
+
+## Milestone 17 — A human sparring partner at every level
+
+Today the bot chooses among the top moves of a full 2900-strength search: it "knows and picks worse". Humans
+mostly "do not see". By Brier score the current formula cannot tell the bands above 1400 apart, and 18–25 % of
+human moves are outside its candidate set.
+
+- [ ] Rating scale anchored to humans: decision on the reference scale (FIDE, Lichess, Russian categories) and on live calibration (TODOME 9); spec in ARCHITECTURE §5 first
+- [ ] Anchors below 2000 (TODOME 5): weak engines of known rating and/or node-limited Regence chained to them; the chain's error is reported, not hidden
+- [ ] Limited perception: per level a node/depth budget plus deterministic seeded evaluation noise, so a weak bot misses tactics instead of choosing a known worse move; candidates come from this limited search, a wider candidate set (e.g. MultiPV 10 + all captures and checks) raises coverage
+- [ ] Fitted move-choice model: multinomial logit over candidate features (score at shallow and deep depth, capture, check, retreat, long diagonal move, SEE, piece type, book frequency, move distance), coefficients per rating band fitted by maximum likelihood on Lichess moves (`tools.humanlike` data, larger sample: ≥ 100k positions per band); the coefficients stay readable ("players of your level often miss backward moves")
+- [ ] The fitted model replaces the hand formula of §5.3 only if it wins in Brier/log-loss in every band on held-out data; the M11 temperature fit is the baseline it must beat
+- [ ] Human time use for sparring: the bot spends time like a human of its level (faster in book and obvious recaptures, longer in critical positions), within the clock; no effect on analysis mode
+- [ ] Calibration campaign 800–2800 (step 200) with the new model and the book, table with 95 % intervals in this file and `README.md`; the M11 DoD (±100 Elo per level) is checked on this table
+- [ ] Optional, after user approval (TODOME 9): Lichess BOT accounts for a few levels to collect real human games and ratings; their rating is an independent check of the calibration, their games feed the model
+- [ ] Personalities on top of the human model: `tal_attacker`, `petrosian_iron`, … keep their style at every level; the Tal vs Petrosian test passes at 1200, 1800 and 2400
+
+**DoD:** levels 800–2800 within ±100 Elo; Brier and coverage targets of the north star met; style test green at three levels; spec updated with the fitted model.
+
+---
+
+## Milestone 18 — Coaching adapted to the player and a training loop
+
+- [ ] Level-aware coaching: `CoachInterpreter(player_elo=…)` changes the classification thresholds, the number of causes and the vocabulary (beginner: "the piece hangs", club: "weak square d5", master: pawn-structure plans); golden-set tests per level
+- [ ] "Typical at your level": with the M17 model and the book the coach states how often players of the user's band make the same move ("40 % of players at 1400 play Bxf7+ here") and what stronger players play instead
+- [ ] Player profile over many games (SDK level, no stored database, consistent with "Not planned"): errors by motif, by `EvalTrace` domain, by game phase and by time used; `regence-coach profile games.pgn` prints the profile and the three main weaknesses
+- [ ] Training set from the player's own mistakes: positions where the user erred, exported as a PGN/puzzle file "find the best move", with spaced-repetition order (due dates in the file, not a database)
+- [ ] Import of a player's games from the public Lichess API by username (optional dependency, rate limits respected, no credentials stored); no personal data leaves the user's machine except that API request
+- [ ] Sparring scenarios: start the bot from a chosen opening or a position from the training set at the user's level, with the human book and the human model
+
+**DoD:** level-aware texts in both languages with tests per level; profile and training export on a set of real games; documentation in `docs/GUIDE.md`.
+
+---
+
+## Milestone 19 — Strength throughput and explainable evaluation terms (background track)
+
+- [ ] Worker pool for campaigns: more than one machine (work PC + cloud spot instances or volunteers), jobs split into chunks across workers, results merged on `sprt-results`; the laptop rule stays (never run matches there)
+- [ ] SPSA tuning of the hand-set search constants (RFP, futility, LMR base/divisor, SE margin and depth, NMP reduction, aspiration width), then a gainer SPRT; values recorded in the spec
+- [ ] Larger Texel dataset: positions from the Lichess evaluation database (CC0) plus self-play, mixed WDL/eval labels, ≥ 5M positions; re-fit and SPRT
+- [ ] New evaluation terms that the coach can explain (each with a coach phrase in both languages, symmetry tests and an SPRT): passed-pawn dynamics (king distance, free path, blockade, unstoppable pawn), endgame scaling (opposite-coloured bishops, insufficient material, drawish pawn counts), safe checks in king danger, pinned pieces, non-linear mobility; king-danger curve made tunable
+- [ ] Ablation campaign of the search techniques (TODOME 6)
+- [ ] Gauntlet anchor of another engine family at about 3100 CCRL Blitz (closes the technical-debt item on one anchor family)
+
+**DoD:** each item merged only with its SPRT; no M15 metric regression from new evaluation terms.
 
 ---
 
