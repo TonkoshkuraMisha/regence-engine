@@ -446,8 +446,11 @@ uv run python -m tools.book info regence_sdk/books/human.rgbook   # уровни
 - Ход попадает в книгу, если на своём уровне встретился не меньше 5 раз (`--min-count`). Чтобы хватило памяти на
   миллионы партий, каждые 200 000 партий (`--prune-every`) выбрасываются ходы, встреченные один раз.
 - Источник может быть файлом `.pgn`, `.pgn.gz`, `.pgn.zst` или URL такого файла; источников может быть несколько.
-- Формат файла и ключ позиции описаны в `ARCHITECTURE.md` §5.6. Файл `regence_sdk/books/human.rgbook`, если он
-  есть, SDK загружает сам (`EngineClient(book=True)`, по умолчанию). `EngineClient(book=False)` — без книги,
+- В репозитории и в wheel лежит готовая книга `regence_sdk/books/human.rgbook` (3,8 МБ): первые 2 млн партий
+  базы за январь 2025 года, команда выше с `--max-games 2000000`, сборка около 10 минут. Пример: в начальной
+  позиции до 1400 играют e4 в 67 % партий, от 2200 — e4 49 %, d4 31 %.
+- Формат файла и ключ позиции описаны в `ARCHITECTURE.md` §5.6. Файл `regence_sdk/books/human.rgbook`
+  SDK загружает сам (`EngineClient(book=True)`, по умолчанию). `EngineClient(book=False)` — без книги,
   `EngineClient(book=путь)` — другой файл. Бот SDK (`BotSelector.choose_move`) играет из книги, пока позиция в ней и
   в профиле не выключено `"book": false`. Решение по книге видно в `BotDecision.source` (`"book"` или `"search"`).
 - Для движка в GUI или в гаунтлете книгу включают опцией `BookFile` вместе с `BotMode`.

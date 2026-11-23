@@ -510,3 +510,16 @@ def test_bundled_book_path_is_inside_the_package() -> None:
     assert engine_client_module.BUNDLED_BOOK.parent.name == "books"
     assert engine_client_module.BUNDLED_BOOK.parent.parent.name == "regence_sdk"
     assert engine_client_module.BUNDLED_BOOK.name == "human.rgbook"
+
+
+async def test_bundled_book_is_valid_and_loaded_by_default(engine_path: Path) -> None:
+    data = read_book(engine_client_module.BUNDLED_BOOK)
+    assert data.bounds == DEFAULT_BANDS
+    assert data.max_ply == 16
+    assert len(data.counts) > 100_000
+    async with EngineClient(engine_path) as client:
+        for elo in [800, 1500, 1900, 2500]:
+            r = await client.book(elo=elo)
+            assert r.loaded is True
+            assert {"e2e4", "d2d4"} <= {m.move for m in r.moves}, elo
+            assert r.moves[0].move == "e2e4"
