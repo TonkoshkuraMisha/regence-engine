@@ -462,5 +462,9 @@ def test_draft_campaigns_prepare_into_valid_campaigns(tmp_path: Path) -> None:
         c, _ = prepare_campaign(draft, resolve=lambda ref: SHA_A, build=lambda sha, bench: built)
         verify_files(c)
         for job in c.jobs:
-            assert isinstance(job, GauntletJob)
-            assert resolve_options(job.options, None)
+            if isinstance(job, GauntletJob):
+                resolve_options(job.options, None)
+                assert gauntlet_anchors(job)  # every named anchor exists
+            else:
+                resolve_options(job.dev_options, None)
+                resolve_options(job.base_options, None)
