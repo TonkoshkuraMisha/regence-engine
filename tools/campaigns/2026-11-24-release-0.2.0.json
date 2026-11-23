@@ -1,0 +1,45 @@
+{
+  "name": "2026-11-24-release-0.2.0",
+  "engines_branch": "sprt-engines",
+  "results_branch": "sprt-results",
+  "engines": {
+    "83dfddf816f01fb663eb86afbe161a13da98f9d2": {
+      "bench": 1221316,
+      "win32_sha256": "390b75b1582814ee67394b68f4ebdb1dc4eb85f5abc7a4967e9ab9fcfacb9308"
+    },
+    "811f75a68bb9518b6baf7fdf5403716b13d928cc": {
+      "bench": 500127,
+      "win32_sha256": "9299ca9bb6b0307ce77c1ad5911a56b9acb71126635633ac1b8749d4e7237688"
+    }
+  },
+  "anchors": {},
+  "jobs": [
+    {
+      "kind": "sprt",
+      "id": "ltc-nonreg",
+      "title": "Release 0.2.0: long time control 40+0.4, 0.2.0 vs 0.1.1, non-regression",
+      "base": "83dfddf816f01fb663eb86afbe161a13da98f9d2",
+      "dev": "811f75a68bb9518b6baf7fdf5403716b13d928cc",
+      "bounds": "nonreg",
+      "tc": "ltc",
+      "dev_options": [],
+      "base_options": [],
+      "max_games": 80000
+    },
+    {
+      "kind": "gauntlet",
+      "id": "release-gauntlet",
+      "title": "Release 0.2.0: CCRL Blitz-scale rating against Stash 21 and 25 (Stash 19 was uninformative at 93 %)",
+      "engine": "811f75a68bb9518b6baf7fdf5403716b13d928cc",
+      "options": [],
+      "anchors": [
+        "stash-21",
+        "stash-25"
+      ],
+      "pairs": 200,
+      "openings": "book"
+    }
+  ],
+  "chunk_rounds": 200,
+  "files": {}
+}

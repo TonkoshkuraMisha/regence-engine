@@ -1,0 +1,22 @@
+{
+  "name": "2026-11-24-release-0.2.0",
+  "benches": {"811f75a": 500127, "v0.1.1": 1221316},
+  "jobs": [
+    {
+      "id": "ltc-nonreg",
+      "title": "Release 0.2.0: long time control 40+0.4, 0.2.0 vs 0.1.1, non-regression",
+      "base": "v0.1.1",
+      "dev": "811f75a",
+      "bounds": "nonreg",
+      "tc": "ltc"
+    },
+    {
+      "kind": "gauntlet",
+      "id": "release-gauntlet",
+      "title": "Release 0.2.0: CCRL Blitz-scale rating against Stash 21 and 25 (Stash 19 was uninformative at 93 %)",
+      "engine": "811f75a",
+      "anchors": ["stash-21", "stash-25"],
+      "pairs": 200
+    }
+  ]
+}

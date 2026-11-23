@@ -257,12 +257,18 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
 
 - [x] CI reads the expected sanitizer bench from the last `Bench:` line in the history instead of a hard-coded number (`363fd4e`; run 44742082499 had failed on 1,221,316 vs 247,731 and skipped pytest under ASan/UBSan)
 - [x] User guide in Russian, `docs/GUIDE.md` (build, use, test, measure, release, deploy), kept current by `tests/test_docs.py` and the `CLAUDE.md` §5 rule (`fd5c943`, pushed 2026-11-20)
-- [ ] **Blocker:** `README.md` rating and bench: replace 2750 (`dfdb5ec`) with the latest gauntlet (2937, 95 %: 2907–2967 for `6da70ab`, or a re-run on the final master if M9 branches merge) and the command to reproduce it
-- [ ] **Blocker:** version 0.2.0 in `pyproject.toml`, `regence_sdk.__version__` and the engine `id name` (CI checks they match); release notes: strength change, new bench, maximum `Threads`
-- [ ] **Blocker:** honest bot description: README and release notes state that `TargetElo` levels and `club_1400` are not calibrated and that bots got stronger with M9 (or the bot presets are held back until M11)
+- [x] **Blocker:** `README.md` rating and bench: replace 2750 (`dfdb5ec`) with the latest gauntlet (2937, 95 %: 2907–2967 for `6da70ab`, or a re-run on the final master if M9 branches merge) and the command to reproduce it
+  - 2026-11-23 (`811f75a`): README states the latest measured rating, about 2937 (2907–2967) for `6da70ab` with its anchor table and reproduce command, and names the later SPRT gains (time management +16.9, singular extensions +39.4, self-play, not CCRL) separately instead of adding them up; the release gauntlet replaces the paragraph. Example outputs re-run (the bot example now plays from the shipped human book; the coach example gained a `threats` cause)
+- [x] **Blocker:** version 0.2.0 in `pyproject.toml`, `regence_sdk.__version__` and the engine `id name` (CI checks they match); release notes: strength change, new bench, maximum `Threads`
+  - 2026-11-23 (`811f75a`): 0.2.0 in all three places, `test_versions_are_consistent` green, `id name Regence 0.2.0`; release notes in the new `CHANGELOG.md` (strength, bench 500,127, `Threads` stays 1, uncalibrated bots, new seed behaviour), marked unreleased until the checks below
+- [x] **Blocker:** honest bot description: README and release notes state that `TargetElo` levels and `club_1400` are not calibrated and that bots got stronger with M9 (or the bot presets are held back until M11)
+  - 2026-11-23 (`811f75a`): README «Bot levels are not calibrated yet» and the CHANGELOG say that `TargetElo`, `UCI_Elo` and `club_1400` are not calibrated, play stronger than in 0.1.1, and that the same seed gives other moves than in 0.1.1
 - [ ] Long-time-control check: master vs `v0.1.1` at 40+0.4, non-regression bounds [−5, 0] (aggressive pruning can win at STC and lose at LTC; about one night on this laptop)
+  - 2026-11-23: queued as job `ltc-nonreg` of campaign `2026-11-24-release-0.2.0` (`811f75a` vs `v0.1.1` = `83dfddf`, 40+0.4, [−5, 0]; binaries on `sprt-engines`). Runs after the campaigns `2026-11-22` and `2026-11-23` unless started alone: `uv run python -m tools.campaign run --campaign 2026-11-24-release-0.2.0`
 - [ ] SPRT the four M9 branches (`m9-time`, `m9-singular`, `m9-probcut`, `m9-smp`); what passes ships in 0.2.0
+  - 2026-11-23 decision proposed: 0.2.0 ships what is merged (time management, singular extensions); ProbCut did not pass, Lazy SMP (and Syzygy, Texel) wait for the work PC and go into 0.3.0, so the release does not wait for them
 - [ ] Re-run the gauntlet on the final master with a stronger anchor (about 3100 CCRL Blitz): Stash 19 is no longer informative (93 %), Stash 25 is at 48 %
+  - 2026-11-23: queued as job `release-gauntlet` of the same campaign: `811f75a` vs Stash 21 and 25, 200 pairs each. No anchor near 3100 yet: adding one needs a verified CCRL Blitz rating and a pinned commit (with TODOME 5 on anchor binaries); Stash 25 (2932) stays informative if 0.2.0 scores below 90 % against it. The work PC builds the anchors with gcc unless their binaries go on `sprt-engines` (TODOME 5)
 - [ ] Tag, CI artifacts, `SHA256SUMS`, GitHub release (steps in `docs/GUIDE.md` §9)
 
 ## Technical debt and risks (2026-11-20 review)
