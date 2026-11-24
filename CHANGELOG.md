@@ -19,7 +19,7 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
   IIR, improving flag, futility and SEE pruning, correction history, singular/double/negative extensions with
   multi-cut, time management by best-move stability and score drop, instant play of a forced move.
 - UCI option `SearchFeatures` switches single search techniques off (measurements; `bench` always uses all).
-- `Threads` stays 1: Lazy SMP waits for its SPRT on branch `m9-smp`.
+- `Threads` stays 1 and there is no tablebase support: Lazy SMP and Syzygy are planned for 0.3.0.
 
 ### Coaching
 
