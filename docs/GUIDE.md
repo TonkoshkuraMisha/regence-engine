@@ -277,6 +277,7 @@ uv run pytest -v
 | `test_cli.py` | командная строка `regence-coach`: все партии файла, теги отчёта, итоговая фраза, одна сторона в stdout, английские комментарии, коды ошибок |
 | `test_report.py` | итог разобранной партии: формула точности, подсчёт ошибок, ACPL, поворотные моменты, номера ходов при старте с хода чёрных, русские фразы, теги PGN |
 | `test_pgn.py` | команда `replay` (SAN/UCI, рокировки, превращения, взятие на проходе, исходы, ошибки), чтение и запись PGN, разбор партии коучем |
+| `test_release.py` | выпуск по тегу (`tools.release`): тег и три версии, дата в CHANGELOG, пробные релизы, заметки, состав архивов, бит исполнения, `SHA256SUMS.txt`, воспроизводимость, условия задачи CI |
 | `test_campaign.py` | файлы кампаний SPRT, учёт чанков, вердикт по всем чанкам, пины таблиц 3–5 фигур |
 | `test_book.py` | дебютная книга: ключ позиции и коды ходов, формат файла и отказ от испорченных файлов, отбор партий Lichess, подсчёт по уровням, `BookFile` и `book` в движке, ходы бота из книги пропорционально частоте и с зерном, бот SDK из книги |
 | `test_humanlike.py` | похожесть бота на человека: распределение бота совпадает с выбором в SDK, оценка Брайера, выборка позиций с зерном и лимитом на уровень, пропуск вынужденных ходов, отчёт и командная строка |
@@ -517,7 +518,7 @@ uv run python -m tools.humanlike measure .cache/humanlike/positions.jsonl -o .ca
 
 ## 8. CI
 
-Workflow `.github/workflows/ci.yml` запускается на каждый push в `master` и на каждый pull request. Задачи:
+Workflow `.github/workflows/ci.yml` запускается на каждый push в `master`, на каждый pull request и на каждый тег `v*`. Задачи:
 
 | Задача | Что проверяет |
 |---|---|
@@ -526,20 +527,34 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 | Linux ASan + UBSan (GCC) | `bench` под санитайзерами равен последнему `Bench:` в истории, затем pytest без `slow` и `timing` |
 | Fuzzing (libFuzzer + ASan/UBSan, Clang) | фаззинг JSON-парсера (2 мин) и обработчика команд (4 мин) |
 | clang-tidy 23.1.4 | статический анализ `core/src` и `fuzz/` |
+| Release (tag v*) | только для тега `v*` и только если все пять задач выше зелёные: проверка версий и CHANGELOG, архивы, `SHA256SUMS.txt`, GitHub-релиз (§9) |
 
 Готовые бинарники, wheel и sdist каждого run'а доступны как артефакты `regence-windows` и `regence-linux` на странице run'а в GitHub Actions.
 
 ## 9. Как выпустить версию
 
-Выпуск собирается из зелёного run'а CI, локальные сборки для этого не используются.
+Релиз публикует CI по тегу, из артефактов того же зелёного run'а; локальные сборки в релиз не попадают.
 
-1. **Номер версии** в трёх местах: `pyproject.toml` (`version`), `regence_sdk/__init__.py` (`__version__`) и `ENGINE_NAME` в `core/include/uci_ext.hpp` (строка `id name`). Тест `test_versions_are_consistent` не даст выпустить частично обновлённую версию.
+1. **Номер версии** в трёх местах: `pyproject.toml` (`version`), `regence_sdk/__init__.py` (`__version__`) и `ENGINE_NAME` в `core/include/uci_ext.hpp` (строка `id name`). Тест `test_versions_are_consistent` не даст закоммитить частично обновлённую версию.
 2. **README**: актуальный рейтинг (свежий gauntlet) и команда для его воспроизведения.
-   **CHANGELOG.md**: раздел версии с датой вместо «unreleased»; из него же берутся заметки к релизу.
-3. Коммит `Release X.Y.Z`, push в `master`, дождаться зелёного CI.
-4. Тег на этот коммит: `git tag -a vX.Y.Z -m "regence-engine X.Y.Z"` и `git push origin vX.Y.Z`.
-5. Скачать артефакты run'а: `gh run download <run-id>`. Упаковать: `regence_engine-X.Y.Z-windows-x86_64.zip` (exe + `LICENSE` + `THIRD_PARTY_NOTICES.md`), `regence_engine-X.Y.Z-linux-x86_64.tar.gz` (то же для Linux), wheel и sdist как есть; посчитать `SHA256SUMS.txt`.
-6. `gh release create vX.Y.Z <файлы> --title "regence-engine X.Y.Z" --notes-file <заметки>`. В заметках: раздел версии из `CHANGELOG.md` (что изменилось, новый `bench`, рейтинг), требования к системе.
+   **CHANGELOG.md**: у раздела версии дата вместо «unreleased», `## [X.Y.Z] — ГГГГ-ММ-ДД`; этот раздел становится заметками к релизу.
+3. Проверить локально: `uv run python -m tools.release check vX.Y.Z`. Команда называет каждое несовпадение версий и раздел CHANGELOG без даты.
+4. Коммит `Release X.Y.Z`, push в `master`, дождаться зелёного CI.
+5. Тег на этот коммит: `git tag -a vX.Y.Z -m "regence-engine X.Y.Z"` и `git push origin vX.Y.Z`.
+
+Дальше всё делает CI. Тег запускает все задачи заново; задача `Release (tag v*)` стартует, только если все они зелёные, и:
+
+- ещё раз выполняет `tools.release check` (тег, три версии, дата в CHANGELOG);
+- собирает `regence_engine-X.Y.Z-windows-x86_64.zip` и `regence_engine-X.Y.Z-linux-x86_64.tar.gz` (бинарник + `LICENSE` + `THIRD_PARTY_NOTICES.md`; в архиве Linux у бинарника стоит бит исполнения), копирует wheel и sdist, считает `SHA256SUMS.txt`. Архивы воспроизводимы: при тех же файлах те же контрольные суммы;
+- пишет заметки: раздел версии из `CHANGELOG.md` и требования к системе (`tools.release notes`);
+- для публичного репозитория добавляет подписанное происхождение сборки (`actions/attest-build-provenance`; у приватного репозитория без GitHub Enterprise шаг пропускается);
+- создаёт релиз `gh release create vX.Y.Z` с этими файлами.
+
+**Пробный релиз.** Тег `vX.Y.Z-rc.N` (или `-alpha.N`, `-beta.N`) проходит тот же путь, но раздел CHANGELOG может быть без даты, релиз помечается pre-release, а в имена архивов входит `X.Y.Z-rc.N`. Так проверяют весь конвейер до настоящего тега. Неудачный пробный релиз удаляют: `gh release delete vX.Y.Z-rc.N --cleanup-tag`.
+
+Если задача `Release (tag v*)` упала, релиз не создан: исправить причину в `master`, удалить тег (`git push origin :refs/tags/vX.Y.Z`, `git tag -d vX.Y.Z`) и поставить его на исправленный коммит.
+
+На PyPI SDK пока не публикуется.
 
 Требования к системе у релизных бинарников: процессор x86-64 с AVX2; Windows 10+; Linux с glibc ≥ 2.28 (Ubuntu 20.04+, Debian 10+, RHEL 8+). Для более старых систем — сборка из исходников.
 
@@ -582,7 +597,8 @@ core/include, core/src   движок на C++20: оценка, поиск, TT, 
 regence_sdk/             Python SDK: клиент, схемы, коуч, боты, пресеты личностей
 tests/                   pytest
 tools/                   SPRT, кампании SPRT (`campaign.py`, `campaigns/*.json`), gauntlet, сборка коммитов, GUI-партии с пондерингом,
-                         набор позиций и подбор оценки (`dataset.py`, `tune.py`), дебютная книга (`book.py`), похожесть бота на человека (`humanlike.py`)
+                         набор позиций и подбор оценки (`dataset.py`, `tune.py`), дебютная книга (`book.py`), похожесть бота на человека (`humanlike.py`),
+                         выпуск по тегу (`release.py`)
 fuzz/                    цели фаззинга и корпус регрессий
 docs/GUIDE.md            этот документ
 ARCHITECTURE.md          спецификация

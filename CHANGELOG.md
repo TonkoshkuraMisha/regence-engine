@@ -45,6 +45,8 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 - `tools.match` (SPRT, gauntlet), `tools.campaign` (unattended campaigns on another machine), `tools.dataset`,
   `tools.tune` (Texel tuner, tunable evaluation parameters `eval_params`/`eval_coeffs`), `tools.book`,
   `tools.humanlike`.
+- Releases are published by CI from a tag `v*` after every job passed (`tools.release`): engine archives for Windows
+  and Linux, wheel, sdist, `SHA256SUMS.txt`, notes from this file; `vX.Y.Z-rc.N` tags make pre-releases.
 
 ### Robustness
 

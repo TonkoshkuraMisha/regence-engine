@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [master, main]
+    tags: ['v*']  # a version tag runs every job, then the release job publishes (docs/GUIDE.md §9)
   pull_request:
 
 concurrency:
@@ -281,3 +282,53 @@ jobs:
 
       - name: clang-tidy (warnings are errors, see .clang-tidy)
         run: uvx --from clang-tidy==23.1.4 clang-tidy -p build core/src/*.cpp fuzz/*.cpp
+
+  release:
+    # Only for a tag vX.Y.Z (or vX.Y.Z-rc.N), only after every other job passed, from this run's artifacts.
+    name: Release (tag v*)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows-mingw, linux-gcc, sanitizers, fuzz, clang-tidy]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write      # create the GitHub release
+      id-token: write      # build provenance
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.12"
+
+      - name: Versions and CHANGELOG agree with the tag
+        run: uv run --no-project python -m tools.release check "$GITHUB_REF_NAME"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: regence-windows
+          path: artifacts/windows
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: regence-linux
+          path: artifacts/linux
+
+      - name: Package archives, wheel, sdist and SHA256SUMS.txt; write the notes
+        run: |
+          uv run --no-project python -m tools.release package "$GITHUB_REF_NAME"             --windows artifacts/windows --linux artifacts/linux -o release
+          uv run --no-project python -m tools.release notes "$GITHUB_REF_NAME" -o release-notes.md
+          cat release/SHA256SUMS.txt
+
+      - name: Build provenance (public repositories only; private ones need GitHub Enterprise)
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release/*
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag $prerelease             --title "regence-engine ${GITHUB_REF_NAME#v}" --notes-file release-notes.md
