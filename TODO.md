@@ -416,15 +416,23 @@ Users can install it, versions mean something, and the repository works without 
 
 The coach is the product's main promise and today it is checked by 32 fixtures that break on every search change.
 
-- [ ] Golden set: about 500 positions with a played move and a known best move, from (a) the Lichess puzzle database (CC0, database.lichess.org; themes such as `fork`, `pin`, `skewer`, `hangingPiece`, `mateIn2`, `discoveredAttack`, `deflection`), (b) the existing coaching fixtures, (c) quiet positional mistakes from rated games; stored in `tests/data/` with its source and licence; built by a `tools/` script with a pinned file hash
-- [ ] Metric **stability**: share of golden positions where the verdict class and the main cause (top `delta_trace` domain or motif) are identical at depths 8, 10, 12 and between two builds
-- [ ] Metric **faithfulness**: counterfactual check: removing the named domain from `delta_trace` must remove at least half of `delta_cp`; a cause that explains less is not stated as the main one
-- [ ] Metric **verdict agreement**: the verdict class (blunder/mistake/inaccuracy/good) against a deep reference search (depth 20+) on the same positions
-- [ ] `tools.coachbench`: prints `Explain: stability S %, faithfulness F %, agreement A %` like `bench`; a search or eval commit records it in its message next to `Bench:`; CI fails when a metric drops by more than its tolerance against `master`
+- [x] Golden set: about 500 positions with a played move and a known best move, from (a) the Lichess puzzle database (CC0, database.lichess.org; themes such as `fork`, `pin`, `skewer`, `hangingPiece`, `mateIn2`, `discoveredAttack`, `deflection`), (b) the existing coaching fixtures, (c) quiet positional mistakes from rated games; stored in `tests/data/` with its source and licence; built by a `tools/` script with a pinned file hash
+  - 2026-11-24: `tests/data/coach_golden.json`, 507 positions, built by `tools.coachbench build` (ARCHITECTURE §11.1): 300 Lichess puzzles (12 themes × 25; the judged move is the player's move that allowed the tactic), 7 coach fixtures, 200 human moves from rated Lichess games (150 quiet positional inaccuracies/mistakes confirmed at depth 20 out of 554 depth-12 candidates among 16,000 sampled moves, and 50 good moves). Reference: depth 20, capped at 60 s per search (504 reached 20, 3 stopped at 18–19). SHA-256 pinned in `tests/test_coachbench.py`; sources CC0, noted in `THIRD_PARTY_NOTICES.md`
+- [x] Metric **stability**: share of golden positions where the verdict class and the main cause (top `delta_trace` domain or motif) are identical at depths 8, 10, 12 and between two builds
+  - 2026-11-24 on master: **58.6 %** (puzzles 76.3 %, games 31.0 %, fixtures 85.7 %); of the 210 unstable positions 158 change the verdict between depths 8, 10 and 12, the rest only the cause. Target ≥ 90 % not met
+- [x] Metric **faithfulness**: counterfactual check: removing the named domain from `delta_trace` must remove at least half of `delta_cp`; a cause that explains less is not stated as the main one
+  - 2026-11-24 on master: **85.1 %** over 295 positions (puzzles 93.9 %, games 70.5 %). Target ≥ 80 % met overall; quiet positional moves stay below it. The interpreter does not yet suppress a main cause that explains less than half (next step, M16)
+- [x] Metric **verdict agreement**: the verdict class (blunder/mistake/inaccuracy/good) against a deep reference search (depth 20+) on the same positions
+  - 2026-11-24 on master: **77.9 %** (puzzles 84.3 %, games 67.5 %). Main disagreements (reference → depth 10): blunder → mistake 30, inaccuracy → good 27, mistake → inaccuracy 19, mistake → good 14, inaccuracy → mistake 14
+- [x] `tools.coachbench`: prints `Explain: stability S %, faithfulness F %, agreement A %` like `bench`; a search or eval commit records it in its message next to `Bench:`; CI fails when a metric drops by more than its tolerance against `master`
+  - 2026-11-24: `tools.coachbench run|compare|build`; one run takes 40 s on 4 engine processes (every analysis after `ucinewgame`, results independent of `--jobs`, tested). Baseline `tests/data/coachbench_baseline.json`, CI step `Coaching quality gate` in the Linux job (tolerance 2.0 points); `CLAUDE.md` §5 asks for `Explain:` under `Bench:`. `tests/test_coachbench.py` 19 tests; seven mutants of the metric, gate, sampling and fresh-game code all killed
 - [ ] Replace the depth-sensitive fixtures with golden-set assertions "by motif" (closes the technical-debt item on coaching fixtures)
+  - 2026-11-24 partly: the seven judged fixture positions are in the golden set and its gate, so a search change that moves their verdict shows up as a metric change with the position named. The text assertions of `test_coach_explanations.py` stay (they check the Russian and English phrases); they are replaced by golden-set assertions when M16 adds motif labels
 - [ ] Decision for TODOME 7 (reasons for excellent moves) applied and covered by the golden set
 
 **DoD:** the three metrics measured on master and recorded here; a CI gate on regressions; the old fixtures migrated; ARCHITECTURE section on coach metrics written first.
+
+2026-11-24: `Explain: stability 58.6 %, faithfulness 85.1 %, agreement 77.9 % (507 positions)` on master (`f7c7905` search, bench 500,127); ARCHITECTURE §11 written first. Open: fixture text migration (with M16) and TODOME 7
 
 ---
 

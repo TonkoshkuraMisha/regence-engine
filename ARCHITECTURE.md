@@ -504,6 +504,7 @@ Every known deviation from this spec has been closed; the list records where eac
 | Search feature switches: every pruning prunes at a fixed depth, SE only from depth 8, no null move without pieces, tactics under every switch set, bench independent of the option, state cleared on change | `test_search_features.py` |
 | Game report: accuracy formula, counts, ACPL, key moments and their move numbers, Russian summaries, PGN tags, report of a coached game | `test_report.py` |
 | `regence-coach`: every game coached, report tags and summary comment, one side to stdout, exit codes | `test_cli.py` |
+| Coach metrics (§11): verdict groups, main cause, the three metrics, puzzle sampling, golden-set pin, baseline gate, results independent of the number of engine processes | `test_coachbench.py` |
 | `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |
 
 **Soak protocol** (`test_stress.py`): one engine with `Hash` = 1 MB (so the table is fully touched during warm-up and cannot mask a leak), a mixed command cycle (`go depth/nodes`, `analyse`, `analyze_move`, `eval_json`, `set_personality`, `position … moves`, `see`), **10,000 searches** in total. RSS (resident set / Windows working set, via `psutil`) is sampled every 500 searches; the baseline is the maximum of the samples taken during the first 2,000 searches (warm-up), and every later sample must be ≤ 1.05 × baseline. The engine's `allocs` count is reported alongside.
@@ -713,3 +714,65 @@ PSQT groups as 8 entries per line from a8 to h1. `uv run python -m tools.tune ap
 a tuner result (or any JSON with `mg` and `eg`); `tools.tune apply --from-engine` writes the values of the built
 engine. The file is the only source of these numbers: the evaluator has no other copy, and a test checks that
 the built engine reports exactly the values in the file and that the file is in its canonical form.
+
+## 11. Coaching quality (M15)
+
+The coach is measured like the engine's strength: by a fixed set of positions and a few numbers that every
+search or evaluation change reports, next to its `Bench:` line. Tool: `tools/coachbench.py`.
+
+### 11.1 Golden set (`tests/data/coach_golden.json`)
+
+One JSON file: `{"version": 1, "created": date, "engine": "<commit>", "sources": {...}, "positions": [...]}`.
+Each position is `{"id", "source", "fen", "move", "themes", "rating", "reference"}`: the position, the move to
+judge (UCI), the source's tags and the mover's rating where known, and the reference verdict
+`{"depth", "classification", "verdict", "cause", "motif", "delta_cp", "best_move"}` (§11.2). Sources:
+
+- **`puzzle`**: the Lichess puzzle database (`lichess_db_puzzle.csv.zst`, CC0). The judged move is the first move
+  of the puzzle's `Moves`: the move a player made in a real game that allowed the tactic; `themes` are the
+  puzzle's themes. Rows are read in file order (puzzle ids are random) and kept when the rating is within
+  800–2400, `Popularity` ≥ 50 and `NbPlays` ≥ 100; a row counts for the listed theme it has with the fewest
+  positions so far (ties: list order) until every theme has its quota. Default list (25 each): `hangingPiece`,
+  `fork`, `pin`, `skewer`, `discoveredAttack`, `deflection`, `attraction`, `trappedPiece`, `backRankMate`,
+  `mateIn1`, `mateIn2`, `doubleCheck`. Only the needed head of the file is downloaded; the set records the URL,
+  the file's `Last-Modified` and the puzzle ids (permanent on Lichess).
+- **`fixture`**: the positions of `tests/test_coach_explanations.py`.
+- **`game`**: human moves from rated Lichess games (CC0), a `tools.humanlike sample` file. Kept: quiet positional
+  mistakes (reference verdict inaccuracy or mistake, motif positional, no mate; a depth-12 pre-filter saves time)
+  and, so that agreement also rewards calling a good move good, moves with the reference verdict good. Default
+  quotas 150 and 50, in file order.
+
+The reference is `analyze_move` at depth 20 with MultiPV 3, `Hash` 64 MB, after `ucinewgame`, interpreted by
+`CoachInterpreter`. Each search is capped at 60 s (`movetime`): a few check-heavy positions with queens need
+minutes for depth 20. `reference.depth` is the depth reached; at least 16, and 20 for at least 95 % of the set. The set is built once (`tools.coachbench build`), committed, and changed only on purpose;
+`tests/test_coachbench.py` pins its SHA-256.
+
+### 11.2 Verdicts, causes and the three metrics
+
+Every analysis in a measurement is `analyze_move` with MultiPV 3, `Hash` 16 MB, after `ucinewgame` (so a result
+does not depend on the order of the positions or on how they are split across engine processes).
+
+- **Verdict**: the classification folded into four groups: `blunder`, `mistake`, `inaccuracy`, and `good`
+  (best, excellent and good).
+- **Main cause**: `none` when the verdict is `good` or the coach gives no insight; otherwise the term of the first
+  insight (`mate` or a `delta_trace` domain, §7).
+
+Metrics, in percent of the positions they apply to:
+
+- **Stability** S: the verdict and the main cause are identical at depths 8, 10 and 12. All positions.
+- **Faithfulness** F: the main cause explains at least half of the loss, `−delta_trace[cause] ≥ 0.5 · delta_cp`,
+  at depth 10. Positions whose verdict at depth 10 is not `good`, with a domain as main cause and no mate in the
+  best or played line.
+- **Agreement** A: the verdict at depth 10 (the coach's default) equals the reference verdict. All positions.
+
+`tools.coachbench run` prints `Explain: stability S %, faithfulness F %, agreement A % (N positions)` (one
+decimal) and writes the per-position results (verdict, classification, cause, `delta_cp` and the cause's
+`delta_trace` value per depth) with the metrics.
+
+### 11.3 Baseline and gate
+
+`tests/data/coachbench_baseline.json` holds the results of `master` and the SHA-256 of the golden set it was
+measured on. `tools.coachbench run --check <baseline>` fails (exit 1) when a metric is more than 2.0 points below
+the baseline or the golden set differs from the baseline's, and names the positions whose verdict or cause
+changed. CI runs it in the Linux job. A commit that changes search or evaluation re-measures (`--write-baseline`),
+commits the new baseline and adds the `Explain:` line under `Bench:` in its message. `tools.coachbench compare A B`
+gives the share of positions whose depth-10 verdict and cause agree between two result files (two builds).

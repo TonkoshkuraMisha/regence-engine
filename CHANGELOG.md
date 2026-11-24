@@ -28,6 +28,8 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
   accuracy, ACPL and key moments; engine command `replay`.
 - Consecutive analyses keep the transposition table: coaching a game is about a quarter faster. An analysis can now
   depend on the earlier commands of the process; `new_game()` gives the history-independent result.
+- Coaching quality is measured: `tools.coachbench` on a golden set of 507 judged moves (Lichess puzzles and rated
+  games, CC0) reports stability, faithfulness and agreement with a depth-20 reference; CI fails on a drop.
 
 ### Bots
 

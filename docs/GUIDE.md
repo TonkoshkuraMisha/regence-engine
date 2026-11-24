@@ -278,6 +278,7 @@ uv run pytest -v
 | `test_cli.py` | командная строка `regence-coach`: все партии файла, теги отчёта, итоговая фраза, одна сторона в stdout, английские комментарии, коды ошибок |
 | `test_report.py` | итог разобранной партии: формула точности, подсчёт ошибок, ACPL, поворотные моменты, номера ходов при старте с хода чёрных, русские фразы, теги PGN |
 | `test_pgn.py` | команда `replay` (SAN/UCI, рокировки, превращения, взятие на проходе, исходы, ошибки), чтение и запись PGN, разбор партии коучем |
+| `test_coachbench.py` | метрики коуча (`tools.coachbench`): группы вердиктов, главная причина, правило верности, расчёт трёх метрик, допуск шлюза, сравнение сборок, выбор задач по темам, независимость от числа процессов, закреплённый золотой набор и согласованный с ним эталон |
 | `test_repo_hygiene.py` | порядок в репозитории: pre-commit с точными версиями (ruff как в `uv.lock`), `.clang-format`, задача CI и Dependabot, `CONTRIBUTING.md` и `SECURITY.md` |
 | `test_wheel.py` | платформенный wheel (`tools.wheel`): имя и теги, бит исполнения, `RECORD` с хэшами, воспроизводимость, отказы; поиск встроенного движка в SDK; установка в чистый venv и разбор PGN без переменных окружения (`slow`) |
 | `test_release.py` | выпуск по тегу (`tools.release`): тег и три версии, дата в CHANGELOG, пробные релизы, заметки, состав архивов, бит исполнения, `SHA256SUMS.txt`, воспроизводимость, условия задачи CI |
@@ -318,6 +319,40 @@ uv run python -m tools.gui_games --engine build\bin\regence_engine.exe --games 1
 ```
 
 Скрипт играет роль GUI: ведёт реальные часы, шлёт `go ponder` / `ponderhit` / `stop`, проверяет каждый ход. Ищет потери по времени и нелегальные ходы.
+
+### 5.7 Качество объяснений коуча (`tools.coachbench`)
+
+Коуча меряют так же, как силу: фиксированным набором позиций и тремя числами (ARCHITECTURE.md §11).
+
+**Золотой набор** `tests/data/coach_golden.json` — около 500 оценённых ходов:
+- ходы из задач Lichess (база задач, CC0): ход игрока в реальной партии, после которого появилась тактика (вилка, связка, мат в 1–2 и т. д., по 25 на тему);
+- позиции из тестов коуча (`test_coach_explanations.py`);
+- ходы людей из рейтинговых партий Lichess: тихие позиционные неточности и ошибки, а также хорошие ходы.
+
+У каждого хода есть эталонный вердикт: анализ на глубине 20. Набор собирается один раз и коммитится; тест закрепляет его SHA-256.
+
+**Три метрики** (вердикт — группа: грубая ошибка / ошибка / неточность / хороший ход; главная причина — первая причина коуча):
+
+| Метрика | Что значит |
+|---|---|
+| стабильность | вердикт и главная причина одинаковы на глубинах 8, 10 и 12 |
+| верность | главная причина объясняет не меньше половины потери (`−delta_trace[причина] ≥ 0,5 · delta_cp`) на глубине 10 |
+| согласие | вердикт на глубине 10 (как у коуча по умолчанию) совпадает с эталонным |
+
+```powershell
+uv run python -m tools.coachbench run                     # Explain: stability S %, faithfulness F %, agreement A % (N positions)
+uv run python -m tools.coachbench run --check tests/data/coachbench_baseline.json   # как в CI
+uv run python -m tools.coachbench run --write-baseline tests/data/coachbench_baseline.json
+uv run python -m tools.coachbench run -o a.json           # результаты по позициям
+uv run python -m tools.coachbench compare a.json b.json   # две сборки: где поменялись вердикт или причина
+uv run python -m tools.humanlike sample https://database.lichess.org/standard/lichess_db_standard_rated_2025-01.pgn.zst `
+    -o .cache/humanlike/positions4000.jsonl --per-band 4000                  # 16 000 ходов людей
+uv run python -m tools.coachbench build --games .cache/humanlike/positions4000.jsonl   # пересобрать набор (около часа)
+```
+
+Прогон занимает около 2 минут на 4 процессах движка (`--jobs`, по умолчанию до 4). Перед каждым анализом движок получает `ucinewgame`, поэтому результат не зависит от числа процессов.
+
+**Шлюз.** `tests/data/coachbench_baseline.json` — результаты `master`. CI (задача Linux) падает, если метрика опустилась больше чем на 2 пункта или набор не совпадает с тем, на котором мерили эталон, и перечисляет позиции, где поменялся вердикт или причина. Коммит, меняющий поиск или оценку, перемеряет эталон (`--write-baseline`), коммитит его и пишет строку `Explain: …` под `Bench:` в сообщении.
 
 ## 6. Как измерять силу
 
@@ -527,7 +562,7 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 | Задача | Что проверяет |
 |---|---|
 | Windows (MinGW-w64 GCC, static) | портируемая сборка, только системные DLL, ruff, mypy, весь pytest, короткий фаззинг, платформенный wheel с движком (`win_amd64`) и sdist, проверка wheel в чистом venv |
-| Linux (manylinux_2_28, GCC 14) | то же на Linux; бинарник зависит только от glibc ≤ 2.28; платформенный wheel `manylinux_2_28_x86_64` |
+| Linux (manylinux_2_28, GCC 14) | то же на Linux; бинарник зависит только от glibc ≤ 2.28; платформенный wheel `manylinux_2_28_x86_64`; шлюз качества объяснений коуча (`tools.coachbench`, §5.7) |
 | Linux ASan + UBSan (GCC) | `bench` под санитайзерами равен последнему `Bench:` в истории, затем pytest без `slow` и `timing` |
 | Fuzzing (libFuzzer + ASan/UBSan, Clang) | фаззинг JSON-парсера (2 мин) и обработчика команд (4 мин) |
 | clang-tidy 23.1.4 | статический анализ `core/src` и `fuzz/` |
@@ -605,7 +640,7 @@ regence_sdk/             Python SDK: клиент, схемы, коуч, бот�
 tests/                   pytest
 tools/                   SPRT, кампании SPRT (`campaign.py`, `campaigns/*.json`), gauntlet, сборка коммитов, GUI-партии с пондерингом,
                          набор позиций и подбор оценки (`dataset.py`, `tune.py`), дебютная книга (`book.py`), похожесть бота на человека (`humanlike.py`),
-                         выпуск по тегу (`release.py`)
+                         выпуск по тегу (`release.py`), качество объяснений коуча (`coachbench.py`)
 fuzz/                    цели фаззинга и корпус регрессий
 docs/GUIDE.md            этот документ
 ARCHITECTURE.md          спецификация

@@ -142,6 +142,10 @@ Additional rules:
 - Never weaken a test, threshold or lint rule to get green. Fix the code, or escalate to the user.
 - Keep commits scoped to one task. Commit only when the user asks.
 - **Playing strength is judged only by games** (ARCHITECTURE §9). A commit that changes search or evaluation ends its message with `Bench: <n>` (the `bench` node count of that commit); `tools/build.py` refuses to build a ref whose bench differs. Such a change is accepted only with an SPRT result from `uv run python -m tools.match sprt`, recorded in `TODO.md`.
+- **Coaching quality is judged by the golden set** (ARCHITECTURE §11). The same commit re-measures it
+  (`uv run python -m tools.coachbench run --write-baseline tests/data/coachbench_baseline.json`), commits the baseline
+  and adds `Explain: stability S %, faithfulness F %, agreement A % (N positions)` under `Bench:`; CI fails when a
+  metric drops more than 2 points below the committed baseline.
 - Report outcomes faithfully: if a gate fails, say so and show the output.
 - **`docs/GUIDE.md` is the user guide (in Russian) and must describe `master`.** Any change a user can see (options, commands, tools, CI jobs, build flags, release or deployment steps) updates it in the same commit. `tests/test_docs.py` fails when an engine option, `tools.match` subcommand, pytest marker, test file, CMake option or CI job is missing from it.
 
@@ -162,9 +166,10 @@ tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
                           test_match_tools.py test_uci_compliance.py test_docs.py test_campaign.py
                           test_pgn.py test_dataset.py test_eval_params.py test_tune.py test_search_features.py test_report.py test_cli.py
-                          test_book.py test_humanlike.py test_cpp_selftest.py test_release.py (+ cpp/: C++ self-tests built as regence_selftest; raw_engine.py: line-level engine access for protocol tests)
+                          test_book.py test_humanlike.py test_cpp_selftest.py test_release.py test_coachbench.py (+ cpp/: C++ self-tests built as regence_selftest; raw_engine.py: line-level engine access for protocol tests)
                           (+ data/fastchess_games.pgn)
-tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py campaign.py; release.py (tag-driven release)
+tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py campaign.py; release.py (tag-driven release);
+                          coachbench.py (M15 coach metrics; golden set tests/data/coach_golden.json, baseline coachbench_baseline.json)
                           dataset.py tune.py (M10 tuning positions, Texel tuner); book.py humanlike.py (M11 human opening book, human-likeness)
                           (campaigns/*.json, syzygy_345.json; downloads in .cache/);
                           gui_games.py (GUI-style referee for pondering and clock tests)

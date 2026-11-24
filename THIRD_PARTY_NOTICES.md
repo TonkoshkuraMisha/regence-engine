@@ -45,3 +45,11 @@ The SDK depends at run time only on [pydantic](https://github.com/pydantic/pydan
 `lichess_db_standard_rated_2025-01.pgn.zst` from the [Lichess open database](https://database.lichess.org), released
 under the [Creative Commons CC0](https://creativecommons.org/publicdomain/zero/1.0/) licence. The file holds move counts
 only, no games or player names.
+
+## Lichess puzzle and game databases (coaching golden set)
+
+`tests/data/coach_golden.json` (test data, not part of the SDK package) holds positions and moves from the
+[Lichess puzzle database](https://database.lichess.org/#puzzles) and from rated games of the
+[Lichess open database](https://database.lichess.org), both released under the
+[Creative Commons CC0](https://creativecommons.org/publicdomain/zero/1.0/) licence. It is built by
+`tools/coachbench.py` and keeps puzzle ids, positions, moves, themes and ratings only, no player names.

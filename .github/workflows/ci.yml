@@ -172,6 +172,9 @@ jobs:
           uv run mypy regence_sdk tests tools
           uv run pytest -v
 
+      - name: Coaching quality gate (golden set, ARCHITECTURE §11)
+        run: uv run python -m tools.coachbench run --jobs 4 --check tests/data/coachbench_baseline.json
+
       - name: Build the platform wheel (engine inside) and sdist
         run: |
           uv build
