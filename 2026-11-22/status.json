@@ -1,14 +1,14 @@
 {
   "campaign": "2026-11-22",
-  "updated": "2026-11-26 23:33:59 +0200",
-  "running": null,
+  "updated": "2026-11-26 23:40:10 +0200",
+  "running": "syzygy-nonreg",
   "concurrency": 8,
   "platform": "win32",
   "jobs": [
     {
       "id": "syzygy-nonreg",
       "title": "M12 Syzygy: SyzygyPath (3-5 pieces) vs no tablebases, same binary",
-      "state": "pending",
+      "state": "running",
       "verdict": null,
       "games": 0,
       "unpaired_games": 0,
