@@ -1,6 +1,6 @@
 {
   "campaign": "2026-11-22",
-  "updated": "2026-11-27 00:15:51 +0200",
+  "updated": "2026-11-27 00:33:54 +0200",
   "running": "syzygy-nonreg",
   "concurrency": 8,
   "platform": "win32",
@@ -10,22 +10,22 @@
       "title": "M12 Syzygy: SyzygyPath (3-5 pieces) vs no tablebases, same binary",
       "state": "running",
       "verdict": null,
-      "games": 800,
+      "games": 1200,
       "unpaired_games": 0,
-      "chunks": 2,
+      "chunks": 3,
       "pentanomial": [
-        14,
-        87,
-        169,
-        109,
-        21
+        25,
+        129,
+        252,
+        162,
+        32
       ],
-      "elo": 15.645167545330544,
+      "elo": 13.6148584735374,
       "elo_95": [
-        0.1072292693077315,
-        31.245940355843693
+        0.726023994120231,
+        26.541273565037706
       ],
-      "llr": 1.4445885426892133,
+      "llr": 1.8642855356425847,
       "llr_bounds": [
         -2.9444389791664403,
         2.9444389791664403
