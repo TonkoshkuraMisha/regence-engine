@@ -1,0 +1,43 @@
+{
+  "id": "syzygy-nonreg",
+  "title": "M12 Syzygy: SyzygyPath (3-5 pieces) vs no tablebases, same binary",
+  "state": "done",
+  "verdict": "H1",
+  "games": 1600,
+  "unpaired_games": 0,
+  "chunks": 4,
+  "pentanomial": [
+    30,
+    168,
+    343,
+    215,
+    44
+  ],
+  "elo": 16.297987076023766,
+  "elo_95": [
+    5.253867067795751,
+    27.375129019824218
+  ],
+  "llr": 2.964241891111672,
+  "llr_bounds": [
+    -2.9444389791664403,
+    2.9444389791664403
+  ],
+  "bounds_elo": [
+    -5.0,
+    0.0
+  ],
+  "base": "fc6bbfd6c528cb52d4bf31bd4b729472941ebe9b",
+  "dev": "fc6bbfd6c528cb52d4bf31bd4b729472941ebe9b",
+  "tc": "8+0.08",
+  "options": {
+    "dev": [
+      "SyzygyPath={syzygy}"
+    ],
+    "base": []
+  },
+  "bench": {
+    "dev": 500127,
+    "base": 500127
+  }
+}
