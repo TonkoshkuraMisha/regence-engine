@@ -1,0 +1,117 @@
+{
+  "campaign": "2026-11-22",
+  "updated": "2026-11-26 23:33:59 +0200",
+  "running": null,
+  "concurrency": 8,
+  "platform": "win32",
+  "jobs": [
+    {
+      "id": "syzygy-nonreg",
+      "title": "M12 Syzygy: SyzygyPath (3-5 pieces) vs no tablebases, same binary",
+      "state": "pending",
+      "verdict": null,
+      "games": 0,
+      "unpaired_games": 0,
+      "chunks": 0,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "elo": null,
+      "elo_95": null,
+      "llr": 0.0,
+      "llr_bounds": [
+        -2.9444389791664403,
+        2.9444389791664403
+      ],
+      "bounds_elo": [
+        -5.0,
+        0.0
+      ]
+    },
+    {
+      "id": "smp-nonreg",
+      "title": "M9 Lazy SMP at Threads=1 vs its parent (no slowdown of the single-thread search)",
+      "state": "pending",
+      "verdict": null,
+      "games": 0,
+      "unpaired_games": 0,
+      "chunks": 0,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "elo": null,
+      "elo_95": null,
+      "llr": 0.0,
+      "llr_bounds": [
+        -2.9444389791664403,
+        2.9444389791664403
+      ],
+      "bounds_elo": [
+        -5.0,
+        0.0
+      ]
+    },
+    {
+      "id": "smp-4v1",
+      "title": "M9 Lazy SMP scaling: Threads=4 vs Threads=1, same binary",
+      "state": "pending",
+      "verdict": null,
+      "games": 0,
+      "unpaired_games": 0,
+      "chunks": 0,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "elo": null,
+      "elo_95": null,
+      "llr": 0.0,
+      "llr_bounds": [
+        -2.9444389791664403,
+        2.9444389791664403
+      ],
+      "bounds_elo": [
+        0.0,
+        5.0
+      ]
+    },
+    {
+      "id": "time-se-nonreg",
+      "title": "M9 merge: time management + singular extensions vs singular extensions alone",
+      "state": "pending",
+      "verdict": null,
+      "games": 0,
+      "unpaired_games": 0,
+      "chunks": 0,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "elo": null,
+      "elo_95": null,
+      "llr": 0.0,
+      "llr_bounds": [
+        -2.9444389791664403,
+        2.9444389791664403
+      ],
+      "bounds_elo": [
+        -5.0,
+        0.0
+      ]
+    }
+  ]
+}
