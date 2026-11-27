@@ -57,9 +57,11 @@ def test_guide_lists_every_cmake_option() -> None:
 
 
 def test_guide_lists_every_ci_job() -> None:
-    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    jobs = re.findall(r"^    name: (.+)$", workflow, flags=re.MULTILINE)
-    assert len(jobs) >= 5
+    """Every job of every workflow (ci.yml on push, nightly.yml on a schedule) is described in the guide."""
+    jobs: list[str] = []
+    for workflow in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        jobs += re.findall(r"^    name: (.+)$", workflow.read_text(encoding="utf-8"), flags=re.MULTILINE)
+    assert len(jobs) >= 9
     assert [j for j in jobs if j not in GUIDE] == []
 
 

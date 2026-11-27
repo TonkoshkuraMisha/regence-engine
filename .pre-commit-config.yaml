@@ -30,6 +30,12 @@ repos:
         language: system
         types_or: [python, pyi]
         require_serial: true
+      - id: pytest-fast
+        name: pytest fast tier (no engine build needed, about 15 s)
+        entry: uv run --frozen pytest -q -m fast -p no:cacheprovider
+        language: system
+        pass_filenames: false
+        types_or: [python, pyi, toml]
   - repo: https://github.com/pre-commit/mirrors-clang-format
     rev: v23.1.5
     hooks:

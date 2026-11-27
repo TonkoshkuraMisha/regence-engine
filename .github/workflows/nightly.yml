@@ -1,0 +1,95 @@
+name: Nightly
+
+# Long checks that would slow every push (docs/GUIDE.md §8): the nightly pytest tier, mutation testing and a long
+# fuzzing run. Scheduled once a day on master; can also be started by hand (Actions -> Nightly -> Run workflow).
+on:
+  schedule:
+    - cron: "17 2 * * *"  # 02:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write  # one open issue lists the surviving mutants
+
+jobs:
+  nightly-tests:
+    name: Nightly tests and mutation testing (Linux, GCC)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+
+      - name: Configure and build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++ -DREGENCE_PORTABLE=ON
+          cmake --build build
+
+      - name: Sync Python environment
+        run: uv sync --locked
+
+      - name: Nightly pytest tier (property suite with 2,000 examples per property, full-game coaching checks)
+        run: uv run pytest -m nightly -v
+
+      - name: Mutation testing (tools.mutate)
+        id: mutate
+        run: uv run python -m tools.mutate run --report mutation.md
+
+      - name: Report surviving mutants in an issue
+        if: failure() && steps.mutate.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Nightly mutation testing: surviving mutants"
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file mutation.md
+          else
+            gh issue create --title "$title" --body-file mutation.md
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-mutation-report
+          path: mutation.md
+          if-no-files-found: ignore
+
+  nightly-fuzz:
+    name: Nightly fuzzing (30 min, libFuzzer + ASan/UBSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Configure and build the fuzz targets
+        run: |
+          cmake -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ \
+                -DREGENCE_FUZZ=ON -DREGENCE_LIBFUZZER=ON -DREGENCE_SANITIZE=address,undefined -DREGENCE_UNIT_TESTS=OFF
+          cmake --build build-fuzz --target fuzz_json fuzz_uci fuzz_book
+
+      - name: Fuzz the JSON reader (5 min), the command handler (20 min) and the book reader (5 min)
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          mkdir -p work/json work/uci work/book artifacts
+          ./build-fuzz/bin/fuzz_json -max_total_time=300 -timeout=10 -artifact_prefix=artifacts/ work/json fuzz/corpus/json
+          ./build-fuzz/bin/fuzz_uci -max_total_time=1200 -timeout=10 -rss_limit_mb=4096 \
+            -artifact_prefix=artifacts/ work/uci fuzz/corpus/uci
+          ./build-fuzz/bin/fuzz_book -max_total_time=300 -timeout=10 -artifact_prefix=artifacts/ work/book fuzz/corpus/book
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: nightly-fuzz-artifacts
+          path: artifacts/

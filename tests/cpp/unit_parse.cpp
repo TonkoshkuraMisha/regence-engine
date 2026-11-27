@@ -129,6 +129,12 @@ TEST_CASE("en passant square must follow a double push") {
     CHECK(en_passant_consistent(b));
     REQUIRE(board_from("4k3/8/8/4P3/8/8/8/4K3 w - d6 0 1", b));  // no pawn on d5
     CHECK_FALSE(en_passant_consistent(b));
+    // The pawn cannot have come from d7 (a knight stands there) or passed over d6 (a knight stands there).
+    // A square on the wrong rank never reaches this check: chess-library already drops it in setFen.
+    REQUIRE(board_from("4k3/3n4/8/3pP3/8/8/8/4K3 w - d6 0 1", b));
+    CHECK_FALSE(en_passant_consistent(b));
+    REQUIRE(board_from("4k3/8/3n4/3pP3/8/8/8/4K3 w - d6 0 1", b));
+    CHECK_FALSE(en_passant_consistent(b));
 }
 
 TEST_CASE("castling rights need their king and rook") {

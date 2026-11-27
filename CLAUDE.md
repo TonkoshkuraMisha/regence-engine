@@ -168,13 +168,16 @@ tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
                           test_match_tools.py test_uci_compliance.py test_docs.py test_campaign.py
                           test_pgn.py test_dataset.py test_eval_params.py test_tune.py test_search_features.py test_report.py test_cli.py
-                          test_book.py test_humanlike.py test_cpp_selftest.py test_release.py test_coachbench.py (+ cpp/: C++ self-tests built as regence_selftest; raw_engine.py: line-level engine access for protocol tests)
+                          test_book.py test_humanlike.py test_cpp_selftest.py test_release.py test_coachbench.py
+                          test_cpp_unit.py test_properties.py (Hypothesis) test_mutate.py test_nightly.py (-m nightly)
+                          (+ cpp/: evaluator_instances.cpp = regence_selftest, unit_*.cpp = regence_unit (doctest);
+                          raw_engine.py: line-level engine access for protocol tests)
                           (+ data/fastchess_games.pgn)
 tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py campaign.py; release.py (tag-driven release);
                           coachbench.py (M15 coach metrics; golden set tests/data/coach_golden.json, baseline coachbench_baseline.json)
                           dataset.py tune.py (M10 tuning positions, Texel tuner); book.py humanlike.py (M11 human opening book, human-likeness)
                           (campaigns/*.json, syzygy_345.json; downloads in .cache/);
-                          gui_games.py (GUI-style referee for pondering and clock tests)
+                          gui_games.py (GUI-style referee for pondering and clock tests); mutate.py (mutation testing)
 fuzz/                     fuzz_json.cpp fuzz_uci.cpp fuzz_book.cpp (libFuzzer entry points), standalone_main.cpp,
                           corpus/{json,uci,book}
 .clang-tidy               static-analysis checks (pinned clang-tidy 23.1.4)
@@ -183,4 +186,5 @@ CONTRIBUTING.md SECURITY.md  contributor rules in short, vulnerability reporting
 docs/GUIDE.md             user guide (Russian): how it works, build, use, test, measure, release, deploy
 LICENSE, THIRD_PARTY_NOTICES.md   MIT licence; chess-library notice and GCC runtime notes (shipped in the wheel)
 .github/workflows/ci.yml  Windows (MSYS2 UCRT64 GCC) + Linux CI running all gates; ASan/UBSan, libFuzzer, clang-tidy
+.github/workflows/nightly.yml  daily: pytest -m nightly, tools.mutate (issue on survivors), 30-min fuzzing
 ```

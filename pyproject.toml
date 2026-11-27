@@ -29,10 +29,12 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers -m 'not nightly'"
 markers = [
+    "fast: needs no engine process and is quick; set automatically by tests/conftest.py (pre-commit runs this tier)",
     "slow: long-running search or statistical tests",
     "timing: wall-clock bounds that assume an uninstrumented Release engine (skipped under sanitizers)",
+    "nightly: long explorations deselected by default; the scheduled CI job runs them (-m nightly)",
 ]
 
 [tool.ruff]
