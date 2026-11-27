@@ -18,15 +18,21 @@ def _text(name: str) -> str:
 def test_pre_commit_hooks_are_pinned_to_exact_tags() -> None:
     config = _text(".pre-commit-config.yaml")
     revs = re.findall(r"^\s+rev: (\S+)$", config, flags=re.MULTILINE)
-    assert len(revs) >= 3
+    assert len(revs) >= 2  # pre-commit-hooks and clang-format; ruff is pinned by uv.lock (next test)
     assert all(re.fullmatch(r"v\d+\.\d+\.\d+", rev) for rev in revs), revs
 
 
 def test_pre_commit_ruff_is_the_ruff_of_the_lock_file() -> None:
+    """The ruff hooks run the locked ruff, so a Dependabot bump of uv.lock cannot leave pre-commit behind."""
     lock = tomllib.loads(_text("uv.lock"))
-    locked = next(p["version"] for p in lock["package"] if p["name"] == "ruff")
+    assert any(p["name"] == "ruff" for p in lock["package"])
     config = _text(".pre-commit-config.yaml")
-    assert re.search(rf"ruff-pre-commit\n\s+rev: v{re.escape(locked)}\n", config), locked
+    assert "ruff-pre-commit" not in config  # a second, separately pinned ruff
+    for hook, entry in (("ruff-check", "ruff check --fix"), ("ruff-format", "ruff format")):
+        block = re.search(rf"- id: {hook}\n((?:\s{{8,}}.*\n)+)", config)
+        assert block, hook
+        assert re.search(rf"entry: uv run --frozen {entry}\n", block.group(1)), block.group(1)
+        assert "language: system" in block.group(1)
 
 
 def test_pre_commit_runs_the_checks_the_constitution_asks_for() -> None:
