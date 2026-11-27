@@ -115,3 +115,35 @@ history, aspiration). Задачу, которая приняла H1 (без т�
   калибровку против движков-якорей.
 
 До вашего ответа: в M17 ничего не начинаю, сначала релиз 0.2.0 и долги из TODO.md.
+
+## 10. Передача Mr. White → Mr. Black (2026-11-27)
+
+Состояние на момент передачи: `master` = `origin/master`, рабочее дерево чистое, CI зелёный (run 46051399159, все шесть задач).
+Версия 0.2.0 в `VERSION`; тега `v0.2.0` ещё нет (CHANGELOG-раздел без даты, пробный релиз `v0.2.0-rc.1` прошёл).
+
+**Что сделано в этой сессии (M13):** команда `protocol` и проверка версии в SDK; файл `VERSION` как единый источник
+(CMake, `tools.release`, тест); платформенные wheel с движком (`tools.wheel`, CI-проверка в чистом venv);
+`.clang-format`, pre-commit, задача CI `Pre-commit`, Dependabot, `CONTRIBUTING.md`, `SECURITY.md`.
+
+**Первые шаги на новом компьютере:**
+
+```powershell
+git pull --ff-only
+uv sync
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
+cmake --build build
+uv run pre-commit install
+uv run pytest -q          # ожидается 969 passed, около 75 с
+```
+
+Нужны `g++`/`cmake`/`ninja` в `PATH` (CLAUDE.md §1), `gh auth login` с правом записи (иначе кампании SPRT не пушат
+результаты, вопрос 1 выше). Файлы вне git не переезжают: `.cache/` (скачанные движки, партии, кампании) и
+`build/`, их придётся получить заново (`tools.fetch`, `tools.build`).
+
+**Ждёт вашего решения (GitHub):** защита `master` с обязательными проверками; включить приватные сообщения об
+уязвимостях (на них ссылается `SECURITY.md`); судьба пяти не слитых веток `m9-smp`, `m10-texel`, `m12-syzygy`,
+`sprt-engines`, `sprt-results`; Dependabot PR #2 (setup-uv 10.4.0) и #3 (Python-зависимости); PR #1 (Syzygy) ждёт SPRT.
+
+**Что брать дальше:** в M13 остались разделение документов (`ARCHITECTURE.md` → `docs/spec/`, ADR) и вердикты кампаний
+в PR; затем M14 (разбить `core/src/uci_ext.cpp`, C++ юнит-тесты). Тег `v0.2.0` ставится по `docs/GUIDE.md` §9 после
+решения о дате в CHANGELOG. Версию пока поднимают в трёх местах: `VERSION`, `pyproject.toml`, `regence_sdk/__init__.py`.
