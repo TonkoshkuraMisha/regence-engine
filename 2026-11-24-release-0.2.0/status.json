@@ -1,7 +1,7 @@
 {
   "campaign": "2026-11-24-release-0.2.0",
-  "updated": "2026-11-27 08:05:25 +0200",
-  "running": null,
+  "updated": "2026-11-27 08:06:28 +0200",
+  "running": "release-gauntlet",
   "concurrency": 8,
   "platform": "win32",
   "jobs": [
@@ -39,7 +39,7 @@
       "id": "release-gauntlet",
       "title": "Release 0.2.0: CCRL Blitz-scale rating against Stash 21 and 25 (Stash 19 was uninformative at 93 %)",
       "kind": "gauntlet",
-      "state": "pending",
+      "state": "running",
       "games": 0,
       "unpaired_games": 0,
       "chunks": 0,
