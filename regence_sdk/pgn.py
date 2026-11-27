@@ -28,7 +28,8 @@ CLASSIFICATION_NAGS: dict[MoveClassification, int] = {
     MoveClassification.BLUNDER: 4,
 }
 
-_MOVE_NUMBER = re.compile(r"^\d+\.*")
+# A move number: digits with their dots ("12.", "12...") or digits alone; never the zeros of "0-0" castling.
+_MOVE_NUMBER = re.compile(r"^\d+(?:\.+|$)")
 _TAG = re.compile(r'^\[\s*([A-Za-z0-9_]+)\s+"((?:[^"\\]|\\.)*)"\s*\]$')
 _DELIMITERS = "{}();$"
 

@@ -166,6 +166,18 @@ def test_parse_reads_tags_moves_comments_nags_and_result() -> None:
     assert g.start_fen is None
 
 
+def test_parse_keeps_castling_written_with_zeros() -> None:
+    """A move number is digits followed by dots (or digits alone); "0-0" and "0-0-0" are castling moves."""
+    (g,) = parse_pgn("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. 0-0 0-0-0 5.O-O 5... O-O-O 6 Kh1 *")
+    assert [m.san for m in g.moves] == ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "0-0", "0-0-0", "O-O", "O-O-O", "Kh1"]
+
+
+async def test_zero_castling_from_pgn_replays(engine: EngineClient) -> None:
+    (g,) = parse_pgn("1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. 0-0 Nf6 *")
+    r = await replay_game(engine, g)
+    assert [p.uci for p in r.plies][-2:] == ["e1g1", "g8f6"]
+
+
 def test_parse_reads_several_games_and_the_fen_tag() -> None:
     text = (
         '[Event "a"]\n[Result "*"]\n\n1. d4 *\n\n'

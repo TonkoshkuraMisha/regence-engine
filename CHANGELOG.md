@@ -26,6 +26,8 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 - English coaching texts (`CoachInterpreter(language="en")`, `regence-coach --lang en`); Russian stays the default.
 - Game coaching from PGN: `regence-coach` command line, `parse_pgn`, `coach_game`, `write_pgn`, game report with
   accuracy, ACPL and key moments; engine command `replay`.
+- `parse_pgn` keeps castling written with zeros (`0-0`, `0-0-0`): the move-number rule no longer strips their
+  first digit (found by a property test).
 - Consecutive analyses keep the transposition table: coaching a game is about a quarter faster. An analysis can now
   depend on the earlier commands of the process; `new_game()` gives the history-independent result.
 - Coaching quality is measured: `tools.coachbench` on a golden set of 507 judged moves (Lichess puzzles and rated
