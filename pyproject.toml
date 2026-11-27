@@ -81,6 +81,7 @@ warn_required_dynamic_aliases = true
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.170.22",
     "mypy>=2.4.1",
     "numpy>=2.5.5",
     "pre-commit>=4.7.0",

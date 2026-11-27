@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 from raw_engine import RawEngine
 from regence_sdk import EngineClient, EngineNotFoundError, find_engine_binary
 from regence_sdk.engine_client import NO_WINDOW_FLAGS
+
+# Property tests (test_properties.py): the default profile is derandomized, so every run checks the same examples
+# (CLAUDE.md §4: deterministic tests); the nightly profile (HYPOTHESIS_PROFILE=nightly) explores new ones.
+settings.register_profile("default", max_examples=60, deadline=None, derandomize=True, database=None)
+settings.register_profile("nightly", max_examples=2000, deadline=None, database=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
 
 
 @pytest.fixture(scope="session")
