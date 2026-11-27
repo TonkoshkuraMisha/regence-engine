@@ -1,0 +1,75 @@
+{
+  "campaign": "2026-11-24-release-0.2.0",
+  "updated": "2026-11-27 06:41:04 +0200",
+  "running": null,
+  "concurrency": 8,
+  "platform": "win32",
+  "jobs": [
+    {
+      "id": "ltc-nonreg",
+      "title": "Release 0.2.0: long time control 40+0.4, 0.2.0 vs 0.1.1, non-regression",
+      "state": "pending",
+      "verdict": null,
+      "games": 0,
+      "unpaired_games": 0,
+      "chunks": 0,
+      "pentanomial": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "elo": null,
+      "elo_95": null,
+      "llr": 0.0,
+      "llr_bounds": [
+        -2.9444389791664403,
+        2.9444389791664403
+      ],
+      "bounds_elo": [
+        -5.0,
+        0.0
+      ]
+    },
+    {
+      "id": "release-gauntlet",
+      "title": "Release 0.2.0: CCRL Blitz-scale rating against Stash 21 and 25 (Stash 19 was uninformative at 93 %)",
+      "kind": "gauntlet",
+      "state": "pending",
+      "games": 0,
+      "unpaired_games": 0,
+      "chunks": 0,
+      "min_pairs": 0,
+      "anchors": {
+        "stash-21": {
+          "rating": 2713.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-25": {
+          "rating": 2932.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        }
+      },
+      "rating": null,
+      "rating_95": null,
+      "sigma_stat": null,
+      "sigma_anchor": null,
+      "flagged": []
+    }
+  ]
+}
