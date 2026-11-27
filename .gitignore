@@ -29,3 +29,9 @@ dist/
 
 # Engine copied into the platform wheel (tools/wheel.py)
 regence_sdk/bin/
+
+# Coverage (pytest --cov, gcovr)
+.coverage
+.coverage.*
+coverage-*.xml
+coverage-*.html

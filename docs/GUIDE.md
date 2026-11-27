@@ -71,8 +71,7 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
 cmake --build build
 ```
 
-Бинарник: `build/bin/regence_engine.exe` (Windows) или `build/bin/regence_engine` (Linux). Рядом собираются `regence_selftest` (самопроверка ядра как библиотеки, её запускает `tests/test_cpp_selftest.py`) и `regence_unit` (юнит-тесты ядра на doctest, их запускает `tests/test_cpp_unit.py`; можно запустить и напрямую: `.uildin
-egence_unit.exe`). Библиотека ходов chess-library скачивается CMake автоматически на закреплённом коммите.
+Бинарник: `build/bin/regence_engine.exe` (Windows) или `build/bin/regence_engine` (Linux). Рядом собираются `regence_selftest` (самопроверка ядра как библиотеки, её запускает `tests/test_cpp_selftest.py`) и `regence_unit` (юнит-тесты ядра на doctest, их запускает `tests/test_cpp_unit.py`; можно запустить и напрямую: `.\build\bin\regence_unit.exe`). Библиотека ходов chess-library скачивается CMake автоматически на закреплённом коммите.
 
 CMake-опции:
 
@@ -81,6 +80,7 @@ CMake-опции:
 | `REGENCE_PORTABLE` | `OFF` | `ON` собирает под x86-64-v3 (любой процессор с AVX2, примерно с 2015 года) вместо `-march=native`. **Только так собираются бинарники для других машин и релизов.** Локальная сборка без неё может содержать AVX-512 и не запуститься на другом процессоре. |
 | `REGENCE_SANITIZE` | пусто | Например `address,undefined`: сборка с ASan/UBSan для поиска ошибок памяти. Только для CI и отладки. |
 | `REGENCE_UNIT_TESTS` | `ON` | Собирает `regence_unit`: юнит-тесты ядра на C++ (doctest, `tests/cpp/unit_*.cpp`; их запускает `tests/test_cpp_unit.py`). doctest скачивается через git на закреплённом коммите. `OFF` — сборка без тестов и без загрузки doctest. |
+| `REGENCE_COVERAGE` | `OFF` | Инструментирует ядро для покрытия строк (`--coverage`, атомарные счётчики), отчёт строит gcovr (§5.2.2). Отдельная папка сборки, не для релизов. |
 | `REGENCE_FUZZ` | `OFF` | Собирает цели фаззинга из `fuzz/` (отдельная папка сборки, см. §5.5). |
 | `REGENCE_LIBFUZZER` | `OFF` | Линкует цели фаззинга с libFuzzer (только Clang, так делает CI); без неё используется свой драйвер `fuzz/standalone_main.cpp`, который работает и с MinGW. |
 
@@ -309,6 +309,27 @@ uv run python -m tools.mutate run --only delta-sign json-comma
 ```
 
 Код возврата: 0 — все убиты, 1 — есть выжившие, 2 — ошибка каталога. Ночной workflow запускает полный прогон и при выживших заводит (или дополняет) issue со списком. mutmut и mull не используются: mutmut не работает в Windows, mull требует плагинов Clang, которых нет в MinGW; к тому же короткий осмысленный каталог не тонет в тысячах эквивалентных мутантов. Когда меняется код, к которому привязан мутант, `test_mutate.py` (уровень `fast`) сразу говорит, какой мутант больше не применяется.
+
+### 5.2.2 Покрытие кода
+
+Python (SDK и `tools/`, включая команды, которые тесты запускают подпроцессами):
+
+```powershell
+uv run pytest --cov --cov-report=term --cov-report=html:coverage-python.html
+```
+
+Порог — `fail_under` в `pyproject.toml` (сейчас 75 %; первое измерение 2026-11-27 в Windows: 77,6 %, SDK 94–100 %). Задача CI Linux запускает pytest с `--cov` и падает ниже порога; отчёт — артефакт `coverage-python`. Порог только поднимают.
+
+Ядро C++ (gcov + gcovr) — в отдельной папке сборки:
+
+```powershell
+cmake -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=g++ -DREGENCE_COVERAGE=ON
+cmake --build build-cov
+.\build-cov\bin\regence_unit.exe
+uvx --from gcovr==8.8 gcovr -r . --filter core/ build-cov
+```
+
+Полный замер ядра (pytest против инструментированного движка) делает ночная задача на Linux, отчёт — артефакт `nightly-coverage`. В Windows так мерить нельзя: тесты запускают несколько процессов движка одновременно, а MinGW не блокирует файлы `.gcda`, и gcov получает испорченные (отрицательные) счётчики; из одного процесса (`regence_unit`) отчёт верный.
 
 ### 5.3 Сигнатура `bench`
 
@@ -583,7 +604,7 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 | Задача | Что проверяет |
 |---|---|
 | Windows (MinGW-w64 GCC, static) | портируемая сборка, только системные DLL, ruff, mypy, весь pytest, короткий фаззинг, платформенный wheel с движком (`win_amd64`) и sdist, проверка wheel в чистом venv |
-| Linux (manylinux_2_28, GCC 14) | то же на Linux; бинарник зависит только от glibc ≤ 2.28; платформенный wheel `manylinux_2_28_x86_64`; шлюз качества объяснений коуча (`tools.coachbench`, §5.7) |
+| Linux (manylinux_2_28, GCC 14) | то же на Linux; бинарник зависит только от glibc ≤ 2.28; платформенный wheel `manylinux_2_28_x86_64`; покрытие Python с порогом (`coverage-python`, §5.2.2); шлюз качества объяснений коуча (`tools.coachbench`, §5.7) |
 | Linux ASan + UBSan (GCC) | `bench` под санитайзерами равен последнему `Bench:` в истории, затем pytest без `slow` и `timing` |
 | Fuzzing (libFuzzer + ASan/UBSan, Clang) | фаззинг JSON-парсера (2 мин) и обработчика команд (4 мин) |
 | clang-tidy 23.1.4 | статический анализ `core/src` и `fuzz/` |
@@ -595,6 +616,7 @@ Workflow `.github/workflows/nightly.yml` запускается раз в сут
 | Задача | Что проверяет |
 |---|---|
 | Nightly tests and mutation testing (Linux, GCC) | уровень `nightly` (свойства на 2000 примеров, анализ всех ходов тестовых партий), затем `tools.mutate run`; при выживших мутантах открывает или дополняет issue «Nightly mutation testing: surviving mutants», отчёт — артефакт `nightly-mutation-report` |
+| Nightly coverage (core with gcovr, SDK and tools with pytest-cov) | сборка с `REGENCE_COVERAGE=ON`, pytest против неё (без `timing`), отчёты покрытия ядра (gcovr) и Python — артефакт `nightly-coverage` (§5.2.2) |
 | Nightly fuzzing (30 min, libFuzzer + ASan/UBSan) | тот же фаззинг, что в CI, но 30 минут вместо 7; найденные входы — артефакт `nightly-fuzz-artifacts` (их кладут в `fuzz/corpus/` как `regression_*`) |
 
 Готовые бинарники, платформенные wheel (движок внутри) и sdist каждого run'а доступны как артефакты `regence-windows` и `regence-linux` на странице run'а в GitHub Actions.

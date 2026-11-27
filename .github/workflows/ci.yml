@@ -170,7 +170,12 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
           uv run mypy regence_sdk tests tools
-          uv run pytest -v
+          uv run pytest -v --cov --cov-report=term --cov-report=xml:coverage-python.xml
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-python
+          path: coverage-python.xml
 
       - name: Coaching quality gate (golden set, ARCHITECTURE §11)
         run: uv run python -m tools.coachbench run --jobs 4 --check tests/data/coachbench_baseline.json

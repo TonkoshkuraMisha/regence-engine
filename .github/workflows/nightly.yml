@@ -61,6 +61,46 @@ jobs:
           path: mutation.md
           if-no-files-found: ignore
 
+  nightly-coverage:
+    name: Nightly coverage (core with gcovr, SDK and tools with pytest-cov)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+
+      - name: Configure and build with coverage instrumentation
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=g++ -DREGENCE_COVERAGE=ON
+          cmake --build build
+
+      - name: Sync Python environment
+        run: uv sync --locked
+
+      - name: Tests against the instrumented engine (wall-clock tests skipped)
+        run: uv run pytest -m "not timing" --cov --cov-report=term --cov-report=xml:coverage-python.xml
+
+      - name: Core line coverage (gcovr)
+        run: |
+          uvx --from gcovr==8.8 gcovr -r . --filter 'core/' --exclude 'core/src/eval_params_default.inc' \
+            --xml coverage-cpp.xml --html-details coverage-cpp.html --print-summary build
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nightly-coverage
+          path: |
+            coverage-python.xml
+            coverage-cpp.xml
+            coverage-cpp*.html
+          if-no-files-found: ignore
+
   nightly-fuzz:
     name: Nightly fuzzing (30 min, libFuzzer + ASan/UBSan)
     runs-on: ubuntu-24.04

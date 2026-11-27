@@ -150,6 +150,19 @@ if(REGENCE_SANITIZE)
     target_link_options(regence_core PUBLIC -fsanitize=${REGENCE_SANITIZE})
 endif()
 
+# Line coverage of the core (GCC/Clang --coverage, read by gcovr; docs/GUIDE.md §5.2.2). A separate build directory,
+# never for release binaries; PUBLIC so the engine, the unit tests and the self-test are all measured.
+option(REGENCE_COVERAGE "Instrument the core for line coverage (gcov)" OFF)
+if(REGENCE_COVERAGE)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        message(FATAL_ERROR "REGENCE_COVERAGE needs GCC or Clang")
+    endif()
+    # Atomic counters: the search runs on a worker thread next to the protocol thread, and plain counters race
+    # (gcov then reports negative hit counts, GCC bug 68080).
+    target_compile_options(regence_core PUBLIC --coverage -fprofile-update=atomic)
+    target_link_options(regence_core PUBLIC --coverage)
+endif()
+
 # MinGW: embed libstdc++ / libgcc / libwinpthread so the .exe has no DLL
 # dependencies and starts cleanly from Python subprocesses.
 if(MINGW OR (WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))
