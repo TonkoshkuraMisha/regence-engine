@@ -52,6 +52,11 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 - Releases are published by CI from a tag `v*` after every job passed (`tools.release`): engine archives for Windows
   and Linux, wheel, sdist, `SHA256SUMS.txt`, notes from this file; `vX.Y.Z-rc.N` tags make pre-releases.
 
+### Repository
+
+- `.clang-format` (core, fuzz and C++ tests formatted once, bench unchanged), pre-commit hooks (ruff, clang-format,
+  whitespace, LF) run by CI, Dependabot for Actions and `uv.lock`, `CONTRIBUTING.md`, `SECURITY.md`.
+
 ### Robustness
 
 - Standard UCI compliance (`fastchess --compliance` 40/40, 500 GUI-style games with pondering), Chess960, input

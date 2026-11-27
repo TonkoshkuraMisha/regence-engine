@@ -17,7 +17,7 @@ struct BookMove {
 };
 
 class Book {
-   public:
+public:
     static constexpr std::size_t MAX_BANDS = 16;
 
     // Reads and validates a book file. On failure the book is left empty and `error` says why.
@@ -34,7 +34,7 @@ class Book {
     // Legal book moves of `board` in `band`, most frequent first (ties: move code order).
     [[nodiscard]] std::vector<BookMove> moves(const chess::Board& board, int band) const;
 
-   private:
+private:
     struct Entry {
         std::uint64_t key;
         std::uint16_t code;

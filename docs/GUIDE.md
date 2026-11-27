@@ -278,6 +278,7 @@ uv run pytest -v
 | `test_cli.py` | командная строка `regence-coach`: все партии файла, теги отчёта, итоговая фраза, одна сторона в stdout, английские комментарии, коды ошибок |
 | `test_report.py` | итог разобранной партии: формула точности, подсчёт ошибок, ACPL, поворотные моменты, номера ходов при старте с хода чёрных, русские фразы, теги PGN |
 | `test_pgn.py` | команда `replay` (SAN/UCI, рокировки, превращения, взятие на проходе, исходы, ошибки), чтение и запись PGN, разбор партии коучем |
+| `test_repo_hygiene.py` | порядок в репозитории: pre-commit с точными версиями (ruff как в `uv.lock`), `.clang-format`, задача CI и Dependabot, `CONTRIBUTING.md` и `SECURITY.md` |
 | `test_wheel.py` | платформенный wheel (`tools.wheel`): имя и теги, бит исполнения, `RECORD` с хэшами, воспроизводимость, отказы; поиск встроенного движка в SDK; установка в чистый venv и разбор PGN без переменных окружения (`slow`) |
 | `test_release.py` | выпуск по тегу (`tools.release`): тег и три версии, дата в CHANGELOG, пробные релизы, заметки, состав архивов, бит исполнения, `SHA256SUMS.txt`, воспроизводимость, условия задачи CI |
 | `test_protocol_version.py` | версия протокола: ответ `protocol`, запись версии в клиенте, отказ при другой мажорной версии и при движке без команды |
@@ -530,7 +531,8 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 | Linux ASan + UBSan (GCC) | `bench` под санитайзерами равен последнему `Bench:` в истории, затем pytest без `slow` и `timing` |
 | Fuzzing (libFuzzer + ASan/UBSan, Clang) | фаззинг JSON-парсера (2 мин) и обработчика команд (4 мин) |
 | clang-tidy 23.1.4 | статический анализ `core/src` и `fuzz/` |
-| Release (tag v*) | только для тега `v*` и только если все пять задач выше зелёные: проверка версий и CHANGELOG, архивы, `SHA256SUMS.txt`, GitHub-релиз (§9) |
+| Pre-commit (format, whitespace, line endings) | `pre-commit run --all-files`: ruff, clang-format 23.1.5, пробелы в конце строк, конец файла, LF |
+| Release (tag v*) | только для тега `v*` и только если все шесть задач выше зелёные: проверка версий и CHANGELOG, архивы, `SHA256SUMS.txt`, GitHub-релиз (§9) |
 
 Готовые бинарники, платформенные wheel (движок внутри) и sdist каждого run'а доступны как артефакты `regence-windows` и `regence-linux` на странице run'а в GitHub Actions.
 

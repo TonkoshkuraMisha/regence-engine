@@ -15,8 +15,7 @@ constexpr std::string_view MAGIC = "RGNBOOK1";
 constexpr std::size_t ENTRY_SIZE = 16;
 constexpr std::uint16_t MAX_PROMOTION = 4;
 
-template <typename T>
-T read_le(std::string_view bytes, std::size_t pos) {
+template <typename T> T read_le(std::string_view bytes, std::size_t pos) {
     std::uint64_t v = 0;
     for (std::size_t i = 0; i < sizeof(T); ++i)
         v |= static_cast<std::uint64_t>(static_cast<unsigned char>(bytes[pos + i])) << (8 * i);
@@ -44,9 +43,7 @@ std::uint64_t book_key(const Board& board) {
 std::string book_code_uci(std::uint16_t code) {
     const int promo = code >> 12;
     if (promo > MAX_PROMOTION) return "";
-    auto square = [](int sq) {
-        return std::string{static_cast<char>('a' + sq % 8), static_cast<char>('1' + sq / 8)};
-    };
+    auto square = [](int sq) { return std::string{static_cast<char>('a' + sq % 8), static_cast<char>('1' + sq / 8)}; };
     std::string s = square(code & 63) + square((code >> 6) & 63);
     if (promo) s += "nbrq"[promo - 1];
     return s;

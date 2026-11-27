@@ -91,17 +91,66 @@ void watchdog(std::uint64_t timeout_s) {
 
 // Tokens that reach deeper parser states than random bytes do.
 const char* const DICTIONARY[] = {
-    "{",       "}",          "[",         "]",         "\"",        ":",         ",",       "\\u",     "\\uD83D",
-    "\\uDE00", "true",       "false",     "null",      "-0",        "1e308",     "1e-400",  "9223372036854775808",
-    "\n",      "position ",  "startpos",  "fen ",      " moves ",   "e2e4 ",     "e1g1 ",   "e1h1 ",   "a7a8q ",
-    "go ",     "setoption name ", " value ", "UCI_Chess960", "Move Overhead", "Threads", "Ponder", "true",
-    "set_personality json ", "{\"weights\":{\"mobility\":", "\"bot\":{", "eval_json ", "see ", "ponderhit",
-    "stop",    "isready",    "ucinewgame", "8/8/8/8/8/8/8/8 w - - 0 1", "HFhf", "KQkq", " w ", " b ", "-",
-    "depth ",  "movetime ",  "nodes ",    "wtime ",    "searchmoves ", "mate ", "multipv ",
+    "{",
+    "}",
+    "[",
+    "]",
+    "\"",
+    ":",
+    ",",
+    "\\u",
+    "\\uD83D",
+    "\\uDE00",
+    "true",
+    "false",
+    "null",
+    "-0",
+    "1e308",
+    "1e-400",
+    "9223372036854775808",
+    "\n",
+    "position ",
+    "startpos",
+    "fen ",
+    " moves ",
+    "e2e4 ",
+    "e1g1 ",
+    "e1h1 ",
+    "a7a8q ",
+    "go ",
+    "setoption name ",
+    " value ",
+    "UCI_Chess960",
+    "Move Overhead",
+    "Threads",
+    "Ponder",
+    "true",
+    "set_personality json ",
+    "{\"weights\":{\"mobility\":",
+    "\"bot\":{",
+    "eval_json ",
+    "see ",
+    "ponderhit",
+    "stop",
+    "isready",
+    "ucinewgame",
+    "8/8/8/8/8/8/8/8 w - - 0 1",
+    "HFhf",
+    "KQkq",
+    " w ",
+    " b ",
+    "-",
+    "depth ",
+    "movetime ",
+    "nodes ",
+    "wtime ",
+    "searchmoves ",
+    "mate ",
+    "multipv ",
 };
 
 class Mutator {
-   public:
+public:
     Mutator(std::uint64_t seed, std::size_t max_len) : rng_(seed), max_len_(max_len) {}
 
     Bytes mutate(const std::vector<Bytes>& corpus) {
@@ -112,7 +161,7 @@ class Mutator {
         return b;
     }
 
-   private:
+private:
     std::size_t pick(std::size_t n) { return n == 0 ? 0 : std::uniform_int_distribution<std::size_t>(0, n - 1)(rng_); }
 
     void step(Bytes& b, const std::vector<Bytes>& corpus) {

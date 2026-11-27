@@ -224,7 +224,7 @@ def test_ci_releases_only_from_a_green_tag_run() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "tags: ['v*']" in workflow
     job = workflow.split("\n  release:\n", 1)[1]
-    assert "needs: [windows-mingw, linux-gcc, sanitizers, fuzz, clang-tidy]" in job
+    assert "needs: [windows-mingw, linux-gcc, sanitizers, fuzz, clang-tidy, pre-commit]" in job
     assert "if: startsWith(github.ref, 'refs/tags/v')" in job
     assert "python -m tools.release check" in job
     assert "gh release create" in job

@@ -209,8 +209,7 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
     // Depends only on the pawn bitboards. A traced call always computes it (the feature counts are not
     // cached); the search path reads the cache on an exact match.
     PawnCache::Entry* pawn_entry = pawns != nullptr ? &pawns->slot(bb[0][PAWN], bb[1][PAWN]) : nullptr;
-    const bool pawn_hit =
-        pawn_entry != nullptr && pawn_entry->white == bb[0][PAWN] && pawn_entry->black == bb[1][PAWN];
+    const bool pawn_hit = pawn_entry != nullptr && pawn_entry->white == bb[0][PAWN] && pawn_entry->black == bb[1][PAWN];
     if (pawn_hit) {
         T[T_PAWNS][0] += pawn_entry->score[0];
         T[T_PAWNS][1] += pawn_entry->score[1];
@@ -290,8 +289,8 @@ int Evaluator::evaluate_impl(const Board& board, const Personality& pers, Color 
                 const int rr = relative_rank(c, sq);
                 const int f = sq & 7;
                 if (pt == KNIGHT || pt == BISHOP) {
-                    const bool outpost = rr >= 3 && rr <= 5 && (pawn_att[c] & bit(sq)) &&
-                                         (E & MASKS.adj_front[c][sq]) == 0;
+                    const bool outpost =
+                        rr >= 3 && rr <= 5 && (pawn_att[c] & bit(sq)) && (E & MASKS.adj_front[c][sq]) == 0;
                     if (outpost) {
                         add(T_SPACE, c, pt == KNIGHT ? P_KNIGHT_OUTPOST : P_BISHOP_OUTPOST, 1);
                         F[F_OUTPOSTS][c]++;

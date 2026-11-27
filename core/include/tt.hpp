@@ -23,7 +23,7 @@ struct TTEntry {
 };
 
 class TranspositionTable {
-   public:
+public:
     explicit TranspositionTable(std::size_t mb = 16) { resize(mb); }
 
     void resize(std::size_t mb) {
@@ -76,7 +76,7 @@ class TranspositionTable {
         return static_cast<int>(used * std::size_t{1000} / n);
     }
 
-   private:
+private:
     [[nodiscard]] std::size_t index(std::uint64_t key) const {
 #if defined(_MSC_VER) && !defined(__clang__)
         return static_cast<std::size_t>(__umulh(key, static_cast<std::uint64_t>(table_.size())));

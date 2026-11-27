@@ -23,14 +23,12 @@ inline constexpr int MATE_BOUND = MATE_SCORE - MAX_PLY;
 
 [[nodiscard]] inline bool is_mate_score(int s) { return s >= MATE_BOUND || s <= -MATE_BOUND; }
 // Moves (not plies) to mate; positive when the side to move mates.
-[[nodiscard]] inline int mate_in_moves(int s) {
-    return s > 0 ? (MATE_SCORE - s + 1) / 2 : -(MATE_SCORE + s) / 2;
-}
+[[nodiscard]] inline int mate_in_moves(int s) { return s > 0 ? (MATE_SCORE - s + 1) / 2 : -(MATE_SCORE + s) / 2; }
 
 struct SearchLimits {
-    int depth = 0;               // 0 == unlimited (bounded by MAX_DEPTH)
-    std::int64_t movetime = 0;   // ms
-    std::uint64_t nodes = 0;     // 0 == unlimited
+    int depth = 0;              // 0 == unlimited (bounded by MAX_DEPTH)
+    std::int64_t movetime = 0;  // ms
+    std::uint64_t nodes = 0;    // 0 == unlimited
     std::int64_t wtime = -1, btime = -1, winc = 0, binc = 0;
     int movestogo = 0;
     bool infinite = false;
@@ -79,14 +77,14 @@ struct SearchFeatures {
 };
 
 class Searcher {
-   public:
+public:
     static constexpr int MAX_DEPTH = 64;
     static constexpr int ASPIRATION_DELTA = 25;
     static constexpr int ASPIRATION_MIN_DEPTH = 5;
     static constexpr int ASPIRATION_MAX_FAILS = 3;
     static constexpr int TM_MAX_STABILITY = 5;
-    static constexpr int SE_MIN_DEPTH = 8;        // singular extensions (ARCHITECTURE.md §4)
-    static constexpr int SE_MAX_DOUBLE = 6;       // double extensions allowed along one line
+    static constexpr int SE_MIN_DEPTH = 8;   // singular extensions (ARCHITECTURE.md §4)
+    static constexpr int SE_MAX_DOUBLE = 6;  // double extensions allowed along one line
 
     // `hash_mb`: initial transposition-table size (set_hash changes it later).
     explicit Searcher(std::size_t hash_mb = 16);
@@ -129,7 +127,7 @@ class Searcher {
     // Static exchange evaluation of `move` (centipawns gained by the mover).
     static int see(const chess::Board& board, chess::Move move);
 
-   private:
+private:
     int negamax(int alpha, int beta, int depth, int ply, bool null_allowed);
     int qsearch(int alpha, int beta, int ply);
     void search_root(int depth, int alpha, int beta, const std::vector<chess::Move>& excluded, RootLine& out);

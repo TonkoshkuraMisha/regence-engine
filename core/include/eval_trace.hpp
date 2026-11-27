@@ -53,12 +53,29 @@ enum Feature : std::uint8_t {
     FEATURE_NB
 };
 
-inline constexpr std::array<const char*, FEATURE_NB> FEATURE_NAMES = {
-    "pawns",          "knights",          "bishops",       "rooks",         "queens",
-    "bishop_pair",    "passed_pawns",     "doubled_pawns", "isolated_pawns", "backward_pawns",
-    "connected_pawns", "mobility",        "king_shield",   "king_open_files", "king_attackers",
-    "king_attack_units", "hanging_pieces", "threatened_pieces", "outposts",   "rook_open_files",
-    "rook_semiopen_files", "rooks_on_seventh", "space"};
+inline constexpr std::array<const char*, FEATURE_NB> FEATURE_NAMES = {"pawns",
+                                                                      "knights",
+                                                                      "bishops",
+                                                                      "rooks",
+                                                                      "queens",
+                                                                      "bishop_pair",
+                                                                      "passed_pawns",
+                                                                      "doubled_pawns",
+                                                                      "isolated_pawns",
+                                                                      "backward_pawns",
+                                                                      "connected_pawns",
+                                                                      "mobility",
+                                                                      "king_shield",
+                                                                      "king_open_files",
+                                                                      "king_attackers",
+                                                                      "king_attack_units",
+                                                                      "hanging_pieces",
+                                                                      "threatened_pieces",
+                                                                      "outposts",
+                                                                      "rook_open_files",
+                                                                      "rook_semiopen_files",
+                                                                      "rooks_on_seventh",
+                                                                      "space"};
 
 struct Score {
     int mg = 0;
@@ -88,9 +105,7 @@ inline constexpr int MAX_PHASE = 24;
 
 // Linear interpolation between midgame and endgame. Integer division truncates
 // toward zero, so taper(-s) == -taper(s): colour-symmetric by construction.
-constexpr int taper(const Score& s, int phase) {
-    return (s.mg * phase + s.eg * (MAX_PHASE - phase)) / MAX_PHASE;
-}
+constexpr int taper(const Score& s, int phase) { return (s.mg * phase + s.eg * (MAX_PHASE - phase)) / MAX_PHASE; }
 
 // Scales a score by a percentage (100 == unchanged). Symmetric under negation.
 constexpr Score scale_pct(const Score& s, int pct) { return {s.mg * pct / 100, s.eg * pct / 100}; }
@@ -124,9 +139,8 @@ struct EvalTrace {
             s += '"';
             s += TERM_NAMES[t];
             s += "\":{\"white\":{\"mg\":" + std::to_string(terms[t][0].mg) +
-                 ",\"eg\":" + std::to_string(terms[t][0].eg) + "},\"black\":{\"mg\":" +
-                 std::to_string(terms[t][1].mg) + ",\"eg\":" + std::to_string(terms[t][1].eg) +
-                 "},\"cp\":" + std::to_string(cp[t]) + "}";
+                 ",\"eg\":" + std::to_string(terms[t][0].eg) + "},\"black\":{\"mg\":" + std::to_string(terms[t][1].mg) +
+                 ",\"eg\":" + std::to_string(terms[t][1].eg) + "},\"cp\":" + std::to_string(cp[t]) + "}";
         }
         s += "},\"features\":{";
         for (int c = 0; c < 2; ++c) {

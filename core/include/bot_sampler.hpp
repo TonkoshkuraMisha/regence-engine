@@ -14,7 +14,7 @@ namespace regence {
 
 // SplitMix64 (public domain; Steele, Lea, Flood 2014).
 class BotRng {
-   public:
+public:
     explicit BotRng(std::uint64_t seed = 0) : state_(seed) {}
     void seed(std::uint64_t s) { state_ = s; }
     std::uint64_t next() {
@@ -27,7 +27,7 @@ class BotRng {
     // (x >> 11) * 2^-53: a double in [0, 1).
     double uniform() { return static_cast<double>(next() >> 11U) * 0x1.0p-53; }
 
-   private:
+private:
     std::uint64_t state_;
 };
 

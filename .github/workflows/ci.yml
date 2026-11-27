@@ -194,6 +194,22 @@ jobs:
             LICENSE
             THIRD_PARTY_NOTICES.md
 
+  pre-commit:
+    name: Pre-commit (format, whitespace, line endings)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.12"
+
+      - name: Sync Python environment
+        run: uv sync --locked
+
+      - name: Run every hook on every file
+        run: uv run pre-commit run --all-files --show-diff-on-failure
+
   sanitizers:
     # Functional tests against an AddressSanitizer + UndefinedBehaviorSanitizer engine. Wall-clock tests
     # (marker `timing`) and the long stress/soak runs (`slow`) are left to the Release jobs.
@@ -311,7 +327,7 @@ jobs:
     # Only for a tag vX.Y.Z (or vX.Y.Z-rc.N), only after every other job passed, from this run's artifacts.
     name: Release (tag v*)
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows-mingw, linux-gcc, sanitizers, fuzz, clang-tidy]
+    needs: [windows-mingw, linux-gcc, sanitizers, fuzz, clang-tidy, pre-commit]
     runs-on: ubuntu-24.04
     permissions:
       contents: write      # create the GitHub release

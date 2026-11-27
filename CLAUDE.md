@@ -52,6 +52,7 @@ uv run ruff check .            # lint   (use --fix while iterating)
 uv run ruff format --check .   # format (use `uv run ruff format .` to apply)
 uv run mypy regence_sdk tests tools  # strict type check
 uv run pytest -v               # tests (needs the compiled engine)
+uv run pre-commit run --all-files   # ruff, clang-format 23.1.5, whitespace, LF (`uv run pre-commit install` once)
 ```
 
 Useful engine one-liners (piped stdin; EOF waits for finite searches to finish):
@@ -170,6 +171,8 @@ tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py 
 fuzz/                     fuzz_json.cpp fuzz_uci.cpp fuzz_book.cpp (libFuzzer entry points), standalone_main.cpp,
                           corpus/{json,uci,book}
 .clang-tidy               static-analysis checks (pinned clang-tidy 23.1.4)
+.clang-format .pre-commit-config.yaml   C++ style and the pre-commit hooks (CI job Pre-commit); .github/dependabot.yml
+CONTRIBUTING.md SECURITY.md  contributor rules in short, vulnerability reporting
 docs/GUIDE.md             user guide (Russian): how it works, build, use, test, measure, release, deploy
 LICENSE, THIRD_PARTY_NOTICES.md   MIT licence; chess-library notice and GCC runtime notes (shipped in the wheel)
 .github/workflows/ci.yml  Windows (MSYS2 UCRT64 GCC) + Linux CI running all gates; ASan/UBSan, libFuzzer, clang-tidy

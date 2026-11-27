@@ -20,7 +20,7 @@
 namespace {
 
 class NullBuffer : public std::streambuf {
-   protected:
+protected:
     int_type overflow(int_type c) override { return traits_type::not_eof(c); }
     std::streamsize xsputn(const char*, std::streamsize n) override { return n; }
 };
@@ -43,8 +43,8 @@ std::string tame(const std::string& line) {
     const auto w = words(line);
     if (w.empty()) return line;
     const std::string cmd = lower(w[0]);
-    if (cmd == "quit" || cmd == "perft" || cmd == "divide" || cmd == "bench" || cmd == "analyse" ||
-        cmd == "analyze" || cmd == "analyze_move" || cmd == "explain")
+    if (cmd == "quit" || cmd == "perft" || cmd == "divide" || cmd == "bench" || cmd == "analyse" || cmd == "analyze" ||
+        cmd == "analyze_move" || cmd == "explain")
         return {};
     if (cmd == "setoption" && lower(line).find("hash") != std::string::npos) return {};
     if (cmd == "go") {

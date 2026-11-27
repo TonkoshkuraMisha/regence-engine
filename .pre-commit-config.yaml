@@ -1,0 +1,28 @@
+# Install once: `uv run pre-commit install`. Run everything: `uv run pre-commit run --all-files` (CI does the same).
+# Versions match the toolchain: ruff is the one in uv.lock, clang-format the one used to format core/.
+exclude: ^(fuzz/corpus/|tests/data/|regence_sdk/books/|core/src/eval_params_default\.inc$|\.idea/)
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=5000]
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.5
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v23.1.5
+    hooks:
+      - id: clang-format
+        types_or: [c++]

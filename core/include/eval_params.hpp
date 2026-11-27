@@ -19,17 +19,17 @@ struct ParamGroup {
 
 // Offsets of the groups in EvalParams::v, in the order of ARCHITECTURE.md §10.2.
 enum ParamOffset : std::int16_t {
-    P_MATERIAL = 0,                                // 5: pawn .. queen
-    P_PSQT = P_MATERIAL + 5,                       // 6 x 64: piece type * 64 + table square (a8 = 0)
-    P_BISHOP_PAIR = P_PSQT + 6 * 64,               // 1
-    P_DOUBLED = P_BISHOP_PAIR + 1,                 // 1
-    P_ISOLATED = P_DOUBLED + 1,                    // 1
-    P_BACKWARD = P_ISOLATED + 1,                   // 1
-    P_CONNECTED = P_BACKWARD + 1,                  // 8: relative rank
-    P_PASSED = P_CONNECTED + 8,                    // 8: relative rank
-    P_MOBILITY = P_PASSED + 8,                     // 4: knight .. queen
-    P_KING_SHIELD = P_MOBILITY + 4,                // 1
-    P_KING_MISSING_SHIELD = P_KING_SHIELD + 1,     // 1
+    P_MATERIAL = 0,                             // 5: pawn .. queen
+    P_PSQT = P_MATERIAL + 5,                    // 6 x 64: piece type * 64 + table square (a8 = 0)
+    P_BISHOP_PAIR = P_PSQT + 6 * 64,            // 1
+    P_DOUBLED = P_BISHOP_PAIR + 1,              // 1
+    P_ISOLATED = P_DOUBLED + 1,                 // 1
+    P_BACKWARD = P_ISOLATED + 1,                // 1
+    P_CONNECTED = P_BACKWARD + 1,               // 8: relative rank
+    P_PASSED = P_CONNECTED + 8,                 // 8: relative rank
+    P_MOBILITY = P_PASSED + 8,                  // 4: knight .. queen
+    P_KING_SHIELD = P_MOBILITY + 4,             // 1
+    P_KING_MISSING_SHIELD = P_KING_SHIELD + 1,  // 1
     P_KING_SEMIOPEN_FILE = P_KING_MISSING_SHIELD + 1,
     P_KING_OPEN_FILE = P_KING_SEMIOPEN_FILE + 1,
     P_THREAT_BY_PAWN = P_KING_OPEN_FILE + 1,

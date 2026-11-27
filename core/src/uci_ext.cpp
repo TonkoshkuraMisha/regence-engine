@@ -87,8 +87,8 @@ std::string fmt_double(double v) {
 Move parse_uci_move(const Board& board, const std::string& text) {
     const auto file = [](char c) { return c >= 'a' && c <= 'h'; };
     const auto rank = [](char c) { return c >= '1' && c <= '8'; };
-    const bool shape = (text.size() == 4 || text.size() == 5) && file(text[0]) && rank(text[1]) &&
-                       file(text[2]) && rank(text[3]) &&
+    const bool shape = (text.size() == 4 || text.size() == 5) && file(text[0]) && rank(text[1]) && file(text[2]) &&
+                       rank(text[3]) &&
                        (text.size() == 4 || std::string_view("qrbn").find(text[4]) != std::string_view::npos);
     if (!shape) return Move::NO_MOVE;
     return uci::uciToMove(board, text);
@@ -153,11 +153,16 @@ std::string outcome_json(const Board& b) {
 
 // The switches of SearchFeatures by name (ARCHITECTURE.md §4, "Feature switches").
 constexpr std::pair<std::string_view, bool SearchFeatures::*> FEATURE_SWITCHES[] = {
-    {"rfp", &SearchFeatures::rfp},         {"nmp", &SearchFeatures::nmp},
-    {"iir", &SearchFeatures::iir},         {"se", &SearchFeatures::se},
-    {"lmp", &SearchFeatures::lmp},         {"futility", &SearchFeatures::futility},
-    {"see_pruning", &SearchFeatures::see_pruning}, {"lmr", &SearchFeatures::lmr},
-    {"correction", &SearchFeatures::correction},   {"aspiration", &SearchFeatures::aspiration},
+    {"rfp", &SearchFeatures::rfp},
+    {"nmp", &SearchFeatures::nmp},
+    {"iir", &SearchFeatures::iir},
+    {"se", &SearchFeatures::se},
+    {"lmp", &SearchFeatures::lmp},
+    {"futility", &SearchFeatures::futility},
+    {"see_pruning", &SearchFeatures::see_pruning},
+    {"lmr", &SearchFeatures::lmr},
+    {"correction", &SearchFeatures::correction},
+    {"aspiration", &SearchFeatures::aspiration},
 };
 
 // Applies a SearchFeatures value ("all,-nmp,+se", ...) to `f`; false with `err` on the first bad token (`f` is then
@@ -167,7 +172,8 @@ bool parse_search_features(const std::string& value, SearchFeatures& f, std::str
     std::size_t pos = 0;
     while (true) {
         const std::size_t comma = value.find(',', pos);
-        const std::string token = lower(value.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos));
+        const std::string token =
+            lower(value.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos));
         if (token == "all" || token == "none") {
             for (const auto& sw : FEATURE_SWITCHES) next.*(sw.second) = token == "all";
         } else {
@@ -268,8 +274,7 @@ bool en_passant_consistent(const Board& b) {
     if (ep.rank() != sixth) return false;
     const Square pushed(ep.index() - up);  // where the opponent's pawn stands now
     const Square origin(ep.index() + up);  // where it came from
-    return b.at(ep) == Piece::NONE && b.at(origin) == Piece::NONE &&
-           b.at(pushed) == Piece(PieceType::PAWN, ~mover);
+    return b.at(ep) == Piece::NONE && b.at(origin) == Piece::NONE && b.at(pushed) == Piece(PieceType::PAWN, ~mover);
 }
 
 // True when the castling field uses only the letters of standard FEN, X-FEN and Shredder-FEN.
@@ -295,8 +300,8 @@ bool castling_rights_consistent(const Board& b, bool chess960) {
             const File file = rights.getRookFile(c, side);
             if (file == File::NO_FILE || king.rank() != back) return false;
             if (b.at(Square(file, back)) != Piece(PieceType::ROOK, c)) return false;
-            if (!chess960 && (king.file() != File::FILE_E ||
-                              file != (side == Side::KING_SIDE ? File::FILE_H : File::FILE_A)))
+            if (!chess960 &&
+                (king.file() != File::FILE_E || file != (side == Side::KING_SIDE ? File::FILE_H : File::FILE_A)))
                 return false;
         }
     }
@@ -403,8 +408,7 @@ double complexity_score(int legal_moves, int captures, int checks, bool in_check
 // ---------------------------------------------------------------------------
 // UciEngine
 // ---------------------------------------------------------------------------
-UciEngine::UciEngine(std::size_t hash_mb)
-    : board_(constants::STARTPOS), searcher_(hash_mb), hash_mb_(hash_mb) {
+UciEngine::UciEngine(std::size_t hash_mb) : board_(constants::STARTPOS), searcher_(hash_mb), hash_mb_(hash_mb) {
     searcher_.set_personality(personality_);
     reseed();
 }
@@ -689,9 +693,14 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
         return;
     }
 
-    static const std::pair<const char*, int> weight_names[] = {
-        {"w_material", T_MATERIAL}, {"w_psqt", T_PSQT},     {"w_pawnstructure", T_PAWNS}, {"w_mobility", T_MOBILITY},
-        {"w_kingsafety", T_KING_SAFETY}, {"w_threats", T_THREATS}, {"w_space", T_SPACE},   {"w_tempo", T_TEMPO}};
+    static const std::pair<const char*, int> weight_names[] = {{"w_material", T_MATERIAL},
+                                                               {"w_psqt", T_PSQT},
+                                                               {"w_pawnstructure", T_PAWNS},
+                                                               {"w_mobility", T_MOBILITY},
+                                                               {"w_kingsafety", T_KING_SAFETY},
+                                                               {"w_threats", T_THREATS},
+                                                               {"w_space", T_SPACE},
+                                                               {"w_tempo", T_TEMPO}};
     for (const auto& [n, term] : weight_names) {
         if (key == n) {
             personality_.weights[term] = pct(v);
@@ -727,8 +736,7 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
 
 // Reads `startpos` or `fen <FEN>` from t[i...] into `b` (validated like `position`, §6.1) and leaves `i` on the
 // token after it. Emits `error {"command":<command>}` and returns false on a bad start position.
-bool UciEngine::read_start_position(const std::vector<std::string>& t, const char* command, std::size_t& i,
-                                    Board& b) {
+bool UciEngine::read_start_position(const std::vector<std::string>& t, const char* command, std::size_t& i, Board& b) {
     if (t.size() <= i) {
         emit_error(command, "expected 'startpos' or 'fen'");
         return false;
@@ -908,9 +916,8 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
                 const RootLine& l = r.lines[k];
                 std::string s = "info depth " + std::to_string(l.depth) + " seldepth " + std::to_string(l.seldepth) +
                                 " multipv " + std::to_string(k + 1) + " score " + uci_score(l.score) + " nodes " +
-                                std::to_string(r.nodes) + " nps " + std::to_string(r.nodes * 1000 / ms) +
-                                " hashfull " + std::to_string(r.hashfull) + " time " + std::to_string(r.time_ms) +
-                                " pv";
+                                std::to_string(r.nodes) + " nps " + std::to_string(r.nodes * 1000 / ms) + " hashfull " +
+                                std::to_string(r.hashfull) + " time " + std::to_string(r.time_ms) + " pv";
                 for (const Move& m : l.pv) s += " " + move_str(m);
                 emit(s);
             }
@@ -934,7 +941,8 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
             // One draw per bot move, also with a single candidate, so the stream matches the SDK's (§5.5).
             double complexity = 0.0;
             (void)complexity_json(root, res, complexity);
-            const double temp = effective_temperature(personality_.base_temperature, personality_.target_elo, complexity);
+            const double temp =
+                effective_temperature(personality_.base_temperature, personality_.target_elo, complexity);
             const double cap = blunder_cap(personality_.target_elo, complexity);
             std::vector<int> scores;
             scores.reserve(res.lines.size());
@@ -994,8 +1002,9 @@ void UciEngine::cmd_book(const std::vector<std::string>& t) {
     std::string list;
     for (const BookMove& m : book_.moves(board_, band)) {
         if (!list.empty()) list += ',';
-        list += "{\"move\":" + json_string(move_str(m.move)) + ",\"san\":" + json_string(uci::moveToSan(board_, m.move)) +
-                ",\"count\":" + std::to_string(m.count) + "}";
+        list += "{\"move\":" + json_string(move_str(m.move)) +
+                ",\"san\":" + json_string(uci::moveToSan(board_, m.move)) + ",\"count\":" + std::to_string(m.count) +
+                "}";
         total += m.count;
     }
     emit("book {\"loaded\":true,\"band\":" + std::to_string(book_.bounds()[static_cast<std::size_t>(band)]) +
@@ -1004,8 +1013,7 @@ void UciEngine::cmd_book(const std::vector<std::string>& t) {
 
 namespace {
 
-template <typename T>
-bool parse_number(const std::string& s, T& out) {
+template <typename T> bool parse_number(const std::string& s, T& out) {
     const char* end = s.data() + s.size();
     const auto [ptr, ec] = std::from_chars(s.data(), end, out);
     return ec == std::errc() && ptr == end;
@@ -1049,8 +1057,9 @@ void UciEngine::cmd_bot_sample(const std::vector<std::string>& t) {
         long long t0 = 0;
         double complexity = 0.0;
         if (t.size() < 13 || lower(t[5]) != "elo" || !parse_int(t[6], elo) || elo < 400 || elo > 3200 ||
-            lower(t[7]) != "temperature" || !parse_int(t[8], t0) || t0 < 0 || t0 > 1000 || lower(t[9]) != "complexity" ||
-            !parse_number(t[10], complexity) || !(complexity >= 0.0 && complexity <= 1.0) || lower(t[11]) != "scores") {
+            lower(t[7]) != "temperature" || !parse_int(t[8], t0) || t0 < 0 || t0 > 1000 ||
+            lower(t[9]) != "complexity" || !parse_number(t[10], complexity) ||
+            !(complexity >= 0.0 && complexity <= 1.0) || lower(t[11]) != "scores") {
             emit_error("bot_sample", usage);
             return;
         }
@@ -1063,8 +1072,9 @@ void UciEngine::cmd_bot_sample(const std::vector<std::string>& t) {
             }
             scores.push_back(static_cast<int>(v));
         }
-        weights = boltzmann_weights(scores, effective_temperature(static_cast<int>(t0), static_cast<int>(elo), complexity),
-                                    blunder_cap(static_cast<int>(elo), complexity));
+        weights =
+            boltzmann_weights(scores, effective_temperature(static_cast<int>(t0), static_cast<int>(elo), complexity),
+                              blunder_cap(static_cast<int>(elo), complexity));
     }
     if (weights.empty() || weights.size() > MAX_ITEMS ||
         std::none_of(weights.begin(), weights.end(), [](double w) { return w > 0.0; })) {
@@ -1084,8 +1094,8 @@ void UciEngine::cmd_bot_sample(const std::vector<std::string>& t) {
 }
 
 std::string UciEngine::line_json(const Board& root, const RootLine& line, bool with_traces) const {
-    std::string s = "{\"move\":" + json_string(move_str(line.move)) + ",\"san\":" +
-                    json_string(uci::moveToSan(root, line.move)) + "," + score_json(line.score) +
+    std::string s = "{\"move\":" + json_string(move_str(line.move)) +
+                    ",\"san\":" + json_string(uci::moveToSan(root, line.move)) + "," + score_json(line.score) +
                     ",\"normalized_cp\":" + std::to_string(normalized_cp(line.score)) +
                     ",\"depth\":" + std::to_string(line.depth) + ",\"pv\":[";
     Board b = root;
@@ -1124,13 +1134,13 @@ std::string UciEngine::complexity_json(const Board& root, const SearchResult& re
     const bool has_gap = res.lines.size() >= 2;
     const int gap = has_gap ? normalized_cp(res.lines[0].score) - normalized_cp(res.lines[1].score) : 0;
     const bool in_check = root.inCheck();
-    complexity_out = complexity_score(static_cast<int>(legal.size()), captures, checks, in_check, hanging,
-                                      attack_units, gap, has_gap);
+    complexity_out = complexity_score(static_cast<int>(legal.size()), captures, checks, in_check, hanging, attack_units,
+                                      gap, has_gap);
     return "{\"legal_moves\":" + std::to_string(legal.size()) + ",\"captures\":" + std::to_string(captures) +
            ",\"checks\":" + std::to_string(checks) + ",\"in_check\":" + (in_check ? "true" : "false") +
            ",\"hanging\":" + std::to_string(hanging) + ",\"king_attack_units\":" + std::to_string(attack_units) +
-           ",\"best_gap_cp\":" + (has_gap ? std::to_string(gap) : "null") + ",\"score\":" +
-           fmt_double(complexity_out) + "}";
+           ",\"best_gap_cp\":" + (has_gap ? std::to_string(gap) : "null") + ",\"score\":" + fmt_double(complexity_out) +
+           "}";
 }
 
 void UciEngine::cmd_analyse(const std::vector<std::string>& t) {
@@ -1149,12 +1159,13 @@ void UciEngine::cmd_analyse(const std::vector<std::string>& t) {
         const SearchResult res = searcher_.search(root, lim);
         double complexity = 0.0;
         const std::string cx = complexity_json(root, res, complexity);
-        std::string s = "analysis {\"fen\":" + json_string(root.getFen()) + ",\"side_to_move\":\"" +
-                        (root.sideToMove() == Color::WHITE ? "white" : "black") +
-                        "\",\"personality\":" + json_string(personality_.name) + ",\"depth\":" + std::to_string(res.depth) +
-                        ",\"seldepth\":" + std::to_string(res.seldepth) + ",\"nodes\":" + std::to_string(res.nodes) +
-                        ",\"time_ms\":" + std::to_string(res.time_ms) + ",\"complexity\":" + cx +
-                        ",\"root_trace\":" + searcher_.evaluator().trace(root).to_json(root.getFen()) + ",\"candidates\":[";
+        std::string s =
+            "analysis {\"fen\":" + json_string(root.getFen()) + ",\"side_to_move\":\"" +
+            (root.sideToMove() == Color::WHITE ? "white" : "black") +
+            "\",\"personality\":" + json_string(personality_.name) + ",\"depth\":" + std::to_string(res.depth) +
+            ",\"seldepth\":" + std::to_string(res.seldepth) + ",\"nodes\":" + std::to_string(res.nodes) +
+            ",\"time_ms\":" + std::to_string(res.time_ms) + ",\"complexity\":" + cx +
+            ",\"root_trace\":" + searcher_.evaluator().trace(root).to_json(root.getFen()) + ",\"candidates\":[";
         for (std::size_t i = 0; i < res.lines.size(); ++i) {
             if (i) s += ',';
             s += line_json(root, res.lines[i], traces);
@@ -1216,8 +1227,9 @@ void UciEngine::cmd_explain(const std::vector<std::string>& t) {
         const std::string s =
             "explain {\"fen\":" + json_string(root.getFen()) + ",\"side_to_move\":\"" +
             (root.sideToMove() == Color::WHITE ? "white" : "black") + "\",\"depth\":" + std::to_string(best_res.depth) +
-            ",\"legal_moves\":" + std::to_string(legal_count) + ",\"is_best\":" + (best.move == user ? "true" : "false") +
-            ",\"delta_cp\":" + std::to_string(delta) + ",\"root_trace\":" + searcher_.evaluator().trace(root).to_json(root.getFen()) +
+            ",\"legal_moves\":" + std::to_string(legal_count) +
+            ",\"is_best\":" + (best.move == user ? "true" : "false") + ",\"delta_cp\":" + std::to_string(delta) +
+            ",\"root_trace\":" + searcher_.evaluator().trace(root).to_json(root.getFen()) +
             ",\"best\":" + line_json(root, best, true) + ",\"user\":" + line_json(root, user_line, true) + "}";
         emit(s);
     });
@@ -1330,7 +1342,8 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
                             ",\"terms\":{";
         for (int term = 0; term < TERM_NB; ++term) {
             if (term) delta += ',';
-            delta += json_string(TERM_NAMES[term]) + ":" + std::to_string(sigma * (played_tr.cp[term] - best_tr.cp[term]));
+            delta +=
+                json_string(TERM_NAMES[term]) + ":" + std::to_string(sigma * (played_tr.cp[term] - best_tr.cp[term]));
         }
         delta += "}}";
 
@@ -1678,8 +1691,8 @@ void UciEngine::cmd_bench(const std::vector<std::string>& t) {
             return;
         }
         emit("bench {\"depth\":" + std::to_string(depth) + ",\"positions\":" + std::to_string(positions.size()) +
-             ",\"nodes\":" + std::to_string(total) + ",\"time_ms\":" + std::to_string(ms) + ",\"nps\":" +
-             std::to_string(total * 1000 / static_cast<std::uint64_t>(std::max<long long>(1, ms))) +
+             ",\"nodes\":" + std::to_string(total) + ",\"time_ms\":" + std::to_string(ms) +
+             ",\"nps\":" + std::to_string(total * 1000 / static_cast<std::uint64_t>(std::max<long long>(1, ms))) +
              ",\"per_position\":[" + per + "]}");
     });
 }
@@ -1708,7 +1721,8 @@ void UciEngine::cmd_perft(const std::vector<std::string>& t, bool divide) {
     } else {
         total = perft(b, static_cast<int>(depth));
     }
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+    const auto ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
     std::string s = std::string(divide ? "divide" : "perft") + " {\"depth\":" + std::to_string(depth) +
                     ",\"nodes\":" + std::to_string(total) + ",\"time_ms\":" + std::to_string(ms) +
                     ",\"nps\":" + std::to_string(total * 1000 / static_cast<std::uint64_t>(std::max<long long>(1, ms)));

@@ -21,7 +21,7 @@ namespace regence {
 // (no hash collisions). The value is the raw, unweighted score per colour, so it is independent of the
 // personality. One cache per searching thread; allocated once, never during search.
 class PawnCache {
-   public:
+public:
     static constexpr std::size_t ENTRIES = std::size_t{1} << 14;  // 32 bytes each: 512 KiB
 
     struct Entry {
@@ -40,14 +40,14 @@ class PawnCache {
     }
     void clear() { std::fill(entries_.begin(), entries_.end(), Entry{}); }
 
-   private:
+private:
     std::vector<Entry> entries_;
 };
 
 // The evaluation with its own tunable parameters (ARCHITECTURE.md §10.2): every engine (searcher) owns one, so
 // several engines with different parameters can live in one process.
 class Evaluator {
-   public:
+public:
     explicit Evaluator(const EvalParams& params = default_params()) : params_(params) {}
 
     // Evaluates `board` from the side-to-move's perspective (centipawns).
@@ -78,7 +78,7 @@ class Evaluator {
     // Neutral White-POV evaluation of `board` (EvalTrace::total) with the coefficient of every parameter.
     int coefficients(const chess::Board& board, EvalCoeffs& out) const;
 
-   private:
+private:
     int evaluate_impl(const chess::Board& board, const Personality& pers, chess::Color engine, EvalTrace* out,
                       PawnCache* pawns, EvalCoeffs* co) const;
 

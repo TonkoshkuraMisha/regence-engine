@@ -51,7 +51,7 @@ inline constexpr long long DEFAULT_MOVE_OVERHEAD_MS = 10;
 inline constexpr long long MAX_MOVE_OVERHEAD_MS = 5000;
 
 class UciEngine {
-   public:
+public:
     // `hash_mb`: the transposition table size before any `setoption name Hash` (the fuzz target uses 1 MB).
     explicit UciEngine(std::size_t hash_mb = DEFAULT_HASH_MB);
     ~UciEngine();
@@ -62,7 +62,7 @@ class UciEngine {
     // Handles one command line. Returns false when the engine should exit.
     bool handle(const std::string& line);
 
-   private:
+private:
     void cmd_uci();
     void cmd_setoption(const std::vector<std::string>& tokens);
     void cmd_position(const std::vector<std::string>& tokens);

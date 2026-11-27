@@ -33,7 +33,7 @@ const char* Value::type_name() const {
 namespace {
 
 class Parser {
-   public:
+public:
     Parser(std::string_view text, ParseError& error) : s_(text), err_(error) {}
 
     std::optional<Value> document() {
@@ -45,7 +45,7 @@ class Parser {
         return v;
     }
 
-   private:
+private:
     std::string_view s_;
     ParseError& err_;
     std::size_t pos_ = 0;

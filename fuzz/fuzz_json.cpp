@@ -26,8 +26,7 @@ void check(const regence::json::Value& v, int depth) {
     switch (v.type) {
         case Value::Type::Number:
             if (v.fits_int64 && !v.integral) fail();
-            if (v.fits_int64 && std::fabs(v.number) < 9007199254740992.0 &&
-                static_cast<double>(v.integer) != v.number)
+            if (v.fits_int64 && std::fabs(v.number) < 9007199254740992.0 && static_cast<double>(v.integer) != v.number)
                 fail();
             break;
         case Value::Type::Array:
