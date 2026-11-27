@@ -26,6 +26,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+WINDOWS_WHEEL_PLATFORM = "win_amd64"
+LINUX_WHEEL_PLATFORM = "manylinux_2_28_x86_64"
 _TAG = re.compile(r"v(?P<version>\d+\.\d+\.\d+)(?P<pre>-(?:rc|alpha|beta)\.?\d+)?")
 _ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 _SYSTEM = """\
@@ -140,12 +142,16 @@ def _write_tar_gz(target: Path, folder: str, files: list[tuple[str, Path]], exec
         gz.write(raw.getvalue())
 
 
-def _python_dist(linux: Path, version: str) -> list[Path]:
-    dist = linux / "dist"
-    wheels = sorted(dist.glob("*.whl"))
-    if len(wheels) != 1 or not wheels[0].name.startswith(f"regence_engine-{version}-"):
-        raise ReleaseError(f"expected one regence_engine-{version} wheel in {dist}, found {[w.name for w in wheels]}")
-    return [wheels[0], _require(dist / f"regence_engine-{version}.tar.gz")]
+def _platform_wheel(artifact: Path, version: str, platform: str) -> Path:
+    """The one platform wheel (engine inside) that a CI job's `dist/` must hold."""
+    dist = artifact / "dist"
+    wheels = sorted(dist.glob(f"regence_engine-{version}-py3-none-{platform}.whl"))
+    if len(wheels) != 1:
+        raise ReleaseError(
+            f"expected one regence_engine-{version} wheel for {platform} in {dist}, "
+            f"found {[w.name for w in sorted(dist.glob('*.whl'))]}"
+        )
+    return wheels[0]
 
 
 def package(info: ReleaseInfo, *, windows: Path, linux: Path, out: Path) -> list[Path]:
@@ -155,7 +161,11 @@ def package(info: ReleaseInfo, *, windows: Path, linux: Path, out: Path) -> list
     lin_name = f"regence_engine-{info.label}-linux-x86_64"
     win_files = _bundle(windows, "regence_engine.exe")
     lin_files = _bundle(linux, "regence_engine")
-    python = _python_dist(linux, info.version)  # pure-Python wheel: the Linux job's copy is the one shipped
+    python = [
+        _platform_wheel(windows, info.version, WINDOWS_WHEEL_PLATFORM),
+        _platform_wheel(linux, info.version, LINUX_WHEEL_PLATFORM),
+        _require(linux / "dist" / f"regence_engine-{info.version}.tar.gz"),  # the sdist: the Linux job's copy
+    ]
     _write_zip(out / f"{win_name}.zip", win_name, win_files)
     _write_tar_gz(out / f"{lin_name}.tar.gz", lin_name, lin_files, "regence_engine")
     files = [out / f"{win_name}.zip", out / f"{lin_name}.tar.gz"]

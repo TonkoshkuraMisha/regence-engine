@@ -87,9 +87,23 @@ jobs:
           ./build-fuzz/bin/fuzz_uci.exe -runs=30000 -seed=1 fuzz/corpus/uci
           ./build-fuzz/bin/fuzz_book.exe -runs=500000 -seed=1 fuzz/corpus/book
 
-      - name: Build wheel and sdist
+      - name: Build the platform wheel (engine inside) and sdist
         shell: pwsh
-        run: uv build
+        run: |
+          uv build
+          $pure = (Get-ChildItem dist/*-py3-none-any.whl).FullName
+          uv run python -m tools.wheel $pure build/bin/regence_engine.exe win_amd64 -o dist --remove-pure
+
+      - name: Wheel smoke test (fresh venv, no environment variables, coach a PGN)
+        shell: pwsh
+        run: |
+          Remove-Item Env:REGENCE_ENGINE_PATH -ErrorAction SilentlyContinue
+          uv venv --python 3.12 "$env:RUNNER_TEMP/wheelenv"
+          $py = "$env:RUNNER_TEMP/wheelenv/Scripts/python.exe"
+          uv pip install --python $py (Get-ChildItem dist/*-win_amd64.whl).FullName
+          Set-Location $env:RUNNER_TEMP
+          & "$env:RUNNER_TEMP/wheelenv/Scripts/regence-coach.exe" "$env:GITHUB_WORKSPACE/tests/data/fastchess_games.pgn" --depth 6 -o coached.pgn
+          if ($LASTEXITCODE -ne 0) { throw "regence-coach failed" }
 
       - uses: actions/upload-artifact@v7
         with:
@@ -158,8 +172,18 @@ jobs:
           uv run mypy regence_sdk tests tools
           uv run pytest -v
 
-      - name: Build wheel and sdist
-        run: uv build
+      - name: Build the platform wheel (engine inside) and sdist
+        run: |
+          uv build
+          uv run python -m tools.wheel dist/*-py3-none-any.whl build/bin/regence_engine manylinux_2_28_x86_64 -o dist --remove-pure
+
+      - name: Wheel smoke test (fresh venv, no environment variables, coach a PGN)
+        run: |
+          unset REGENCE_ENGINE_PATH
+          uv venv --python "$UV_PYTHON" "$RUNNER_TEMP/wheelenv"
+          uv pip install --python "$RUNNER_TEMP/wheelenv/bin/python" dist/*-manylinux_2_28_x86_64.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/wheelenv/bin/regence-coach" "$GITHUB_WORKSPACE/tests/data/fastchess_games.pgn" --depth 6 -o coached.pgn
 
       - uses: actions/upload-artifact@v7
         with:

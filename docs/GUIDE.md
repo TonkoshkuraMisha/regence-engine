@@ -278,6 +278,7 @@ uv run pytest -v
 | `test_cli.py` | командная строка `regence-coach`: все партии файла, теги отчёта, итоговая фраза, одна сторона в stdout, английские комментарии, коды ошибок |
 | `test_report.py` | итог разобранной партии: формула точности, подсчёт ошибок, ACPL, поворотные моменты, номера ходов при старте с хода чёрных, русские фразы, теги PGN |
 | `test_pgn.py` | команда `replay` (SAN/UCI, рокировки, превращения, взятие на проходе, исходы, ошибки), чтение и запись PGN, разбор партии коучем |
+| `test_wheel.py` | платформенный wheel (`tools.wheel`): имя и теги, бит исполнения, `RECORD` с хэшами, воспроизводимость, отказы; поиск встроенного движка в SDK; установка в чистый venv и разбор PGN без переменных окружения (`slow`) |
 | `test_release.py` | выпуск по тегу (`tools.release`): тег и три версии, дата в CHANGELOG, пробные релизы, заметки, состав архивов, бит исполнения, `SHA256SUMS.txt`, воспроизводимость, условия задачи CI |
 | `test_protocol_version.py` | версия протокола: ответ `protocol`, запись версии в клиенте, отказ при другой мажорной версии и при движке без команды |
 | `test_campaign.py` | файлы кампаний SPRT, учёт чанков, вердикт по всем чанкам, пины таблиц 3–5 фигур |
@@ -524,20 +525,20 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 
 | Задача | Что проверяет |
 |---|---|
-| Windows (MinGW-w64 GCC, static) | портируемая сборка, только системные DLL, ruff, mypy, весь pytest, короткий фаззинг, wheel и sdist |
-| Linux (manylinux_2_28, GCC 14) | то же на Linux; бинарник зависит только от glibc ≤ 2.28 |
+| Windows (MinGW-w64 GCC, static) | портируемая сборка, только системные DLL, ruff, mypy, весь pytest, короткий фаззинг, платформенный wheel с движком (`win_amd64`) и sdist, проверка wheel в чистом venv |
+| Linux (manylinux_2_28, GCC 14) | то же на Linux; бинарник зависит только от glibc ≤ 2.28; платформенный wheel `manylinux_2_28_x86_64` |
 | Linux ASan + UBSan (GCC) | `bench` под санитайзерами равен последнему `Bench:` в истории, затем pytest без `slow` и `timing` |
 | Fuzzing (libFuzzer + ASan/UBSan, Clang) | фаззинг JSON-парсера (2 мин) и обработчика команд (4 мин) |
 | clang-tidy 23.1.4 | статический анализ `core/src` и `fuzz/` |
 | Release (tag v*) | только для тега `v*` и только если все пять задач выше зелёные: проверка версий и CHANGELOG, архивы, `SHA256SUMS.txt`, GitHub-релиз (§9) |
 
-Готовые бинарники, wheel и sdist каждого run'а доступны как артефакты `regence-windows` и `regence-linux` на странице run'а в GitHub Actions.
+Готовые бинарники, платформенные wheel (движок внутри) и sdist каждого run'а доступны как артефакты `regence-windows` и `regence-linux` на странице run'а в GitHub Actions.
 
 ## 9. Как выпустить версию
 
 Релиз публикует CI по тегу, из артефактов того же зелёного run'а; локальные сборки в релиз не попадают.
 
-1. **Номер версии**: единый источник — файл `VERSION` (одна строка `X.Y.Z`); из него CMake берёт версию проекта и строку `id name` движка. Рядом с ним нужно вручную поднять `pyproject.toml` (`version`) и `regence_sdk/__init__.py` (`__version__`) — пока сборка пакета не читает `VERSION` сама (это задача колёс с движком). Тест `test_versions_are_consistent` и `tools.release check` не дадут закоммитить или выпустить частично обновлённую версию.
+1. **Номер версии**: единый источник — файл `VERSION` (одна строка `X.Y.Z`); из него CMake берёт версию проекта и строку `id name` движка. Рядом с ним нужно вручную поднять `pyproject.toml` (`version`) и `regence_sdk/__init__.py` (`__version__`): сборщик `uv_build` не умеет брать версию из файла. Тест `test_versions_are_consistent` и `tools.release check` не дадут закоммитить или выпустить частично обновлённую версию.
 2. **README**: актуальный рейтинг (свежий gauntlet) и команда для его воспроизведения.
    **CHANGELOG.md**: у раздела версии дата вместо «unreleased», `## [X.Y.Z] — ГГГГ-ММ-ДД`; этот раздел становится заметками к релизу.
 3. Проверить локально: `uv run python -m tools.release check vX.Y.Z`. Команда называет каждое несовпадение версий и раздел CHANGELOG без даты.
@@ -547,7 +548,7 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 Дальше всё делает CI. Тег запускает все задачи заново; задача `Release (tag v*)` стартует, только если все они зелёные, и:
 
 - ещё раз выполняет `tools.release check` (тег, три версии, дата в CHANGELOG);
-- собирает `regence_engine-X.Y.Z-windows-x86_64.zip` и `regence_engine-X.Y.Z-linux-x86_64.tar.gz` (бинарник + `LICENSE` + `THIRD_PARTY_NOTICES.md`; в архиве Linux у бинарника стоит бит исполнения), копирует wheel и sdist, считает `SHA256SUMS.txt`. Архивы воспроизводимы: при тех же файлах те же контрольные суммы;
+- собирает `regence_engine-X.Y.Z-windows-x86_64.zip` и `regence_engine-X.Y.Z-linux-x86_64.tar.gz` (бинарник + `LICENSE` + `THIRD_PARTY_NOTICES.md`; в архиве Linux у бинарника стоит бит исполнения), копирует оба платформенных wheel (`win_amd64`, `manylinux_2_28_x86_64`) и sdist, считает `SHA256SUMS.txt`. Архивы воспроизводимы: при тех же файлах те же контрольные суммы;
 - пишет заметки: раздел версии из `CHANGELOG.md` и требования к системе (`tools.release notes`);
 - для публичного репозитория добавляет подписанное происхождение сборки (`actions/attest-build-provenance`; у приватного репозитория без GitHub Enterprise шаг пропускается);
 - создаёт релиз `gh release create vX.Y.Z` с этими файлами.
@@ -560,6 +561,8 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 
 Требования к системе у релизных бинарников: процессор x86-64 с AVX2; Windows 10+; Linux с glibc ≥ 2.28 (Ubuntu 20.04+, Debian 10+, RHEL 8+). Для более старых систем — сборка из исходников.
 
+**Wheel с движком.** `uv build` даёт чистый Python-wheel (`py3-none-any`), а `tools.wheel` (`uv run python -m tools.wheel <wheel> <движок> <платформа> -o dist [--remove-pure]`) добавляет в него портируемый бинарник `regence_sdk/bin/regence_engine[.exe]` и меняет тег на `py3-none-win_amd64` или `py3-none-manylinux_2_28_x86_64`. Берётся тот самый бинарник, который задача CI уже собрала и проверила (статические библиотеки, glibc ≤ 2.28), поэтому второй сборки нет. Результат воспроизводим. `EngineClient` ищет движок так: явный путь, `REGENCE_ENGINE_PATH`, движок из wheel, `build/bin/`. Задачи CI ставят wheel в чистый venv без переменных окружения и разбирают PGN через `regence-coach`.
+
 ## 10. Как развернуть в продакшене
 
 Готового сервера или Docker-образа в проекте нет: продукт — это движок и Python-библиотека, которые встраиваются в ваше приложение.
@@ -567,9 +570,9 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 **Установка на сервер:**
 
 ```bash
-pip install regence_engine-X.Y.Z-py3-none-any.whl     # или uv add
+pip install regence_engine-X.Y.Z-py3-none-manylinux_2_28_x86_64.whl     # или uv add; движок уже внутри
+# свой движок (например, сборка под ваш процессор) подключается переменной:
 export REGENCE_ENGINE_PATH=/opt/regence/regence_engine
-chmod +x /opt/regence/regence_engine
 ```
 
 **Рекомендации для сервиса (коуч или боты для пользователей):**

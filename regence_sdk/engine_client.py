@@ -59,6 +59,7 @@ NEUTRAL_PERSONALITY: dict[str, Any] = {
 PROTOCOL_VERSION = 1  # major version of the wire protocol this SDK speaks (ARCHITECTURE §6.2)
 PROTOCOL_COMMAND = "protocol"
 _BINARY_NAME = "regence_engine.exe" if sys.platform == "win32" else "regence_engine"
+BUNDLED_ENGINE = Path(__file__).parent / "bin" / _BINARY_NAME  # present in the platform wheels (tools/wheel.py)
 
 
 class EngineError(RuntimeError):
@@ -79,12 +80,13 @@ class EngineNotFoundError(EngineError):
 
 
 def find_engine_binary(explicit: str | os.PathLike[str] | None = None) -> Path:
-    """Locates the engine: explicit path, ``$REGENCE_ENGINE_PATH``, then ``build/bin``."""
+    """Locates the engine: explicit path, ``$REGENCE_ENGINE_PATH``, the engine bundled in the wheel, ``build/bin``."""
     candidates: list[Path] = []
     if explicit is not None:
         candidates.append(Path(explicit))
     if env := os.environ.get(ENGINE_PATH_ENV):
         candidates.append(Path(env))
+    candidates.append(BUNDLED_ENGINE)
     repo_root = Path(__file__).resolve().parent.parent
     candidates.append(repo_root / "build" / "bin" / _BINARY_NAME)
     candidates.append(Path.cwd() / "build" / "bin" / _BINARY_NAME)

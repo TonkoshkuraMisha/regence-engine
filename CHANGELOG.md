@@ -40,6 +40,8 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 
 ### SDK
 
+- Platform wheels with the engine inside (`win_amd64`, `manylinux_2_28_x86_64`, `tools.wheel`): `pip install` and
+  `regence-coach` work with no setup; `REGENCE_ENGINE_PATH` still overrides the bundled engine.
 - Engine command `protocol` (`protocol {"version":1}`); `EngineClient.start()` refuses an engine with another
   protocol major version or without the command, naming both versions.
 - A read that does not complete (timeout, cancellation, engine exit) kills the engine and poisons the client, so a late

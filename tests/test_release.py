@@ -111,11 +111,15 @@ def test_prerelease_notes_say_so(tmp_path: Path) -> None:
     assert notes.splitlines()[0].startswith("**Pre-release")
 
 
+WIN_WHEEL = "regence_engine-1.4.0-py3-none-win_amd64.whl"
+LIN_WHEEL = "regence_engine-1.4.0-py3-none-manylinux_2_28_x86_64.whl"
+
+
 def _artifact(root: Path, binary: str, content: bytes, wheel: bytes) -> Path:
     (root / "build" / "bin").mkdir(parents=True)
     (root / "build" / "bin" / binary).write_bytes(content)
     (root / "dist").mkdir()
-    (root / "dist" / "regence_engine-1.4.0-py3-none-any.whl").write_bytes(wheel)
+    (root / "dist" / (WIN_WHEEL if binary.endswith(".exe") else LIN_WHEEL)).write_bytes(wheel)
     (root / "dist" / "regence_engine-1.4.0.tar.gz").write_bytes(b"sdist")
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         (root / name).write_text(name, "utf-8")
@@ -136,7 +140,8 @@ def test_package_builds_archives_and_checksums(tmp_path: Path) -> None:
     assert names == [
         "SHA256SUMS.txt",
         "regence_engine-1.4.0-linux-x86_64.tar.gz",
-        "regence_engine-1.4.0-py3-none-any.whl",
+        "regence_engine-1.4.0-py3-none-manylinux_2_28_x86_64.whl",
+        "regence_engine-1.4.0-py3-none-win_amd64.whl",
         "regence_engine-1.4.0-windows-x86_64.zip",
         "regence_engine-1.4.0.tar.gz",
     ]
@@ -153,8 +158,9 @@ def test_package_builds_archives_and_checksums(tmp_path: Path) -> None:
         extracted = t.extractfile(member)
         assert extracted is not None
         assert extracted.read() == b"\x7fELF engine"
-    # The pure-Python wheel and the sdist come from the Linux job.
-    assert (out / "regence_engine-1.4.0-py3-none-any.whl").read_bytes() == b"wheel-l"
+    # One platform wheel per job (the engine inside); the sdist comes from the Linux job.
+    assert (out / WIN_WHEEL).read_bytes() == b"wheel-w"
+    assert (out / LIN_WHEEL).read_bytes() == b"wheel-l"
 
 
 def test_checksums_match_the_files_in_sha256sum_format(tmp_path: Path) -> None:
@@ -188,9 +194,7 @@ def test_prerelease_archives_carry_the_tag(tmp_path: Path) -> None:
 def test_package_refuses_a_wheel_of_another_version(tmp_path: Path) -> None:
     win = _artifact(tmp_path / "win", "regence_engine.exe", b"MZ", b"w")
     lin = _artifact(tmp_path / "lin", "regence_engine", b"ELF", b"w")
-    shutil.move(
-        lin / "dist" / "regence_engine-1.4.0-py3-none-any.whl", lin / "dist" / "regence_engine-1.3.0-py3-none-any.whl"
-    )
+    shutil.move(lin / "dist" / LIN_WHEEL, lin / "dist" / LIN_WHEEL.replace("1.4.0", "1.3.0"))
     info = release.ReleaseInfo(tag="v1.4.0", version="1.4.0", prerelease=False)
     with pytest.raises(release.ReleaseError, match="wheel"):
         release.package(info, windows=win, linux=lin, out=tmp_path / "out")
@@ -224,3 +228,12 @@ def test_ci_releases_only_from_a_green_tag_run() -> None:
     assert "if: startsWith(github.ref, 'refs/tags/v')" in job
     assert "python -m tools.release check" in job
     assert "gh release create" in job
+
+
+def test_package_refuses_a_job_without_its_platform_wheel(tmp_path: Path) -> None:
+    win = _artifact(tmp_path / "win", "regence_engine.exe", b"MZ", b"w")
+    lin = _artifact(tmp_path / "lin", "regence_engine", b"ELF", b"w")
+    (win / "dist" / WIN_WHEEL).unlink()
+    info = release.ReleaseInfo(tag="v1.4.0", version="1.4.0", prerelease=False)
+    with pytest.raises(release.ReleaseError, match="win_amd64"):
+        release.package(info, windows=win, linux=lin, out=tmp_path / "out")

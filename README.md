@@ -39,7 +39,7 @@ The binary is `build/bin/regence_engine.exe` (Windows) or `build/bin/regence_eng
 uv sync          # creates .venv with the SDK and the development tools
 ```
 
-`EngineClient()` finds the engine in this order: an explicit path argument, the `REGENCE_ENGINE_PATH` environment variable, then `build/bin/` of this repository. When the SDK is installed as a wheel elsewhere, pass the path or set `REGENCE_ENGINE_PATH`.
+`EngineClient()` finds the engine in this order: an explicit path argument, the `REGENCE_ENGINE_PATH` environment variable, the engine bundled in the platform wheel (`regence_sdk/bin/`), then `build/bin/` of this repository. The release wheels (`win_amd64`, `manylinux_2_28_x86_64`) carry the engine, so `pip install <wheel>` followed by `regence-coach game.pgn` works with no setup; pass the path or set `REGENCE_ENGINE_PATH` to use another engine.
 
 ## Quick start: coach
 
@@ -186,7 +186,7 @@ uv run mypy regence_sdk tests tools  # strict type checking
 uv run pytest -v               # 400+ tests, about 1 minute (needs the built engine)
 uv run pytest -m "not slow"    # skip the stress, soak and statistical tests
 uv run pytest -m "not timing"  # skip wall-clock checks (for sanitizer or Debug engines)
-uv build                       # wheel + sdist of the SDK into dist/
+uv build                       # pure-Python wheel + sdist into dist/ (tools.wheel adds the engine, see docs/GUIDE.md §9)
 ```
 
 Contributor and agent rules (toolchain, coding standards, TDD workflow) are in [`CLAUDE.md`](CLAUDE.md).

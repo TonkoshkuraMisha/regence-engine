@@ -26,3 +26,6 @@ dist/
 
 # IDE
 .idea/
+
+# Engine copied into the platform wheel (tools/wheel.py)
+regence_sdk/bin/
