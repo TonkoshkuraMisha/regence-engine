@@ -132,31 +132,28 @@ gives the same move on every platform, but other moves than the same seed gave i
 
 ## Playing strength
 
-Latest measurement: **about 2937 on the CCRL Blitz scale (95 % interval 2907–2967)**, on 2026-11-20 for commit
-`6da70ab` (bench 247,731), in a 1,200-game gauntlet against three Stash releases with published CCRL Blitz ratings
-(ARCHITECTURE.md §9.4):
+Latest measurement: **about 2971 on the CCRL Blitz scale (95 % interval 2937–3006)**, on 2026-11-27 for the
+release candidate `811f75a` (bench 500,127, the search 0.2.0 ships), in an 800-game gauntlet against two Stash releases with published CCRL
+Blitz ratings (ARCHITECTURE.md §9.4):
 
 | Anchor | CCRL Blitz | Games | Regence score |
 |---|---|---|---|
-| Stash 19 | 2472 | 400 | 93.0 % |
-| Stash 21 | 2713 | 400 | 80.9 % |
-| Stash 25 | 2932 | 400 | 48.4 % |
+| Stash 21 | 2713 | 400 | 81.0 % |
+| Stash 25 | 2932 | 400 | 56.1 % |
 
 Time control 10 s + 0.1 s, `Hash=16`, one thread each, balanced `noob_3moves.epd` openings played with both colours.
-Fit: σ_stat 10.9, σ_anchor 10.6. Stash 19 is outside the informative score range [10 %, 90 %] and is flagged.
-Version 0.1.1 measured about 2750 (2728–2779) in the same kind of gauntlet.
-
-Release 0.2.0 is stronger than `6da70ab`: two later search changes passed self-play SPRTs at 8 s + 0.08 s —
-time management **+16.9 Elo** (95 %: +7.2 … +26.6) and singular extensions **+39.4 Elo** (+24.0 … +54.9). Self-play
-Elo is not the CCRL scale and the two gains do not simply add up, so the number above is kept until the gauntlet of
-the release commit is played; it will replace this paragraph.
+Fit: σ_stat 12.2, σ_anchor 12.7; both anchors are inside the informative score range [10 %, 90 %]. Stash 19 (2472),
+used before, was left out: the previous measurement already scored 93 % against it. Earlier measurements in the same
+kind of gauntlet: about 2937 (2907–2967) for `6da70ab` on 2026-11-20, before time management and singular
+extensions; version 0.1.1 about 2750 (2728–2779). At the long time control 40 s + 0.4 s, 0.2.0 scored +217 Elo
+(95 %: +192 … +245) against 0.1.1 in 400 self-play games.
 
 Read these numbers with their caveats. CCRL Blitz is played at 2'+1" on CCRL hardware, this gauntlet at a much
 shorter time control on one desktop machine. All anchors come from one engine family, so their rating errors are
 correlated and the interval is a lower bound on the real uncertainty. Reproduce with:
 
 ```powershell
-uv run python -m tools.match gauntlet --engine 6da70ab --expect-bench 247731 --pairs 200 --anchors stash-19,stash-21,stash-25
+uv run python -m tools.match gauntlet --engine 811f75a --expect-bench 500127 --pairs 200 --anchors stash-21,stash-25
 ```
 
 ## Protocol summary

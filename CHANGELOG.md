@@ -4,7 +4,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 versions follow semantic versioning: a change of the protocol or a schema is a major version (minor before 1.0),
 a new command, option or tool is a minor version, a fix is a patch.
 
-## [0.2.0] — unreleased (waiting for the long-time-control check and the release gauntlet)
+## [0.2.0] — unreleased (long-time-control check and release gauntlet passed; waiting for the tag)
 
 The strength release: the search of 0.1.1 plus milestones M7–M9, and the first parts of M10–M12.
 
@@ -13,8 +13,8 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 - Bench signature **500,127** (0.1.1: 1,221,316). Self-play SPRTs at 8 s + 0.08 s against 0.1.1 and between the
   steps: histories +29.6 Elo, pruning (IIR, improving, futility, SEE pruning) +97.7, correction history +13.4
   (together +155.5 Elo against 0.1.1, 95 %: +129.2 … +183.6), then time management +16.9 and singular extensions
-  +39.4. Rating on the CCRL Blitz scale: about 2937 (2907–2967) for `6da70ab`, before the last two; the gauntlet of
-  the release commit replaces it (README).
+  +39.4. Rating on the CCRL Blitz scale: about **2971** (2937–3006) for the release candidate `811f75a` (gauntlet against Stash 21
+  and 25, README); 0.1.1 measured about 2750. Long time control 40 s + 0.4 s: +217 Elo against 0.1.1 (400 games).
 - Search: pawn-structure cache, histories (gravity, continuation 1/2, capture, counter-move, history-adjusted LMR),
   IIR, improving flag, futility and SEE pruning, correction history, singular/double/negative extensions with
   multi-cut, time management by best-move stability and score drop, instant play of a forced move.
