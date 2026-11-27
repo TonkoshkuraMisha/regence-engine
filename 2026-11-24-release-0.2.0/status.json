@@ -1,6 +1,6 @@
 {
   "campaign": "2026-11-24-release-0.2.0",
-  "updated": "2026-11-27 08:06:28 +0200",
+  "updated": "2026-11-27 08:28:02 +0200",
   "running": "release-gauntlet",
   "concurrency": 8,
   "platform": "win32",
@@ -40,38 +40,41 @@
       "title": "Release 0.2.0: CCRL Blitz-scale rating against Stash 21 and 25 (Stash 19 was uninformative at 93 %)",
       "kind": "gauntlet",
       "state": "running",
-      "games": 0,
+      "games": 400,
       "unpaired_games": 0,
-      "chunks": 0,
-      "min_pairs": 0,
+      "chunks": 1,
+      "min_pairs": 100,
       "anchors": {
         "stash-21": {
           "rating": 2713.0,
           "pentanomial": [
-            0,
-            0,
-            0,
-            0,
-            0
+            2,
+            2,
+            18,
+            25,
+            53
           ],
-          "score": null
+          "score": 0.8125
         },
         "stash-25": {
           "rating": 2932.0,
           "pentanomial": [
-            0,
-            0,
-            0,
-            0,
-            0
+            7,
+            21,
+            28,
+            22,
+            22
           ],
-          "score": null
+          "score": 0.5775
         }
       },
-      "rating": null,
-      "rating_95": null,
-      "sigma_stat": null,
-      "sigma_anchor": null,
+      "rating": 2979.3515578518754,
+      "rating_95": [
+        2937.704541169428,
+        3020.998574534323
+      ],
+      "sigma_stat": 17.193005778845233,
+      "sigma_anchor": 12.486591149533384,
       "flagged": []
     }
   ]
