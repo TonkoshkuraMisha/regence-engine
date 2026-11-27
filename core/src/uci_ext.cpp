@@ -536,6 +536,12 @@ bool UciEngine::handle(const std::string& line) {
         cmd_book(t);
     } else if (cmd == "bot_sample") {
         cmd_bot_sample(t);
+    } else if (cmd == "protocol") {
+        if (t.size() != 1) {
+            emit_error("protocol", "usage: protocol");
+        } else {
+            emit("protocol {\"version\":" + std::to_string(PROTOCOL_VERSION) + "}");
+        }
     } else if (cmd == "allocs") {
         emit("allocs {\"count\":" + std::to_string(allocation_count()) + "}");
     } else if (cmd == "d") {

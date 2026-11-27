@@ -296,6 +296,7 @@ book of §5.6; an empty value or `<empty>` unloads it; a file that cannot be rea
 |---|---|
 | `perft <d>` | `perft {"depth":d,"nodes":n,"time_ms":t,"nps":r}` |
 | `divide <d>` (alias: `go perft <d>`) | `divide {"depth":d,"nodes":n,"time_ms":t,"nps":r,"moves":{"e2e4":n,...}}` |
+| `protocol` | `protocol {"version":N}`: the major version of this wire protocol (now 1). It changes when a reply loses or renames a field or a command changes meaning; new commands, options and fields do not change it. `EngineClient.start()` sends it right after `uciok` and raises `EngineError` naming both versions when the engine's differs from the SDK's, or when the engine does not know the command (an engine older than the protocol version). Extra parameters → `error {"command":"protocol",...}` |
 | `d` | `fen <FEN>` |
 | `see <uci>` | `see {"move":uci,"value":cp}`: static exchange evaluation of a legal move (mover's gain) |
 | `replay [quiet] (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after,"check":b[,"quiet":b]},...],"outcome":o}`: replays a game without touching the current position (below) |

@@ -56,6 +56,8 @@ NEUTRAL_PERSONALITY: dict[str, Any] = {
     "contempt": 0,
     "bot": {"enabled": False, "target_elo": 3200, "temperature": 0, "multipv": 6, "seed": 0},
 }
+PROTOCOL_VERSION = 1  # major version of the wire protocol this SDK speaks (ARCHITECTURE §6.2)
+PROTOCOL_COMMAND = "protocol"
 _BINARY_NAME = "regence_engine.exe" if sys.platform == "win32" else "regence_engine"
 
 
@@ -150,6 +152,7 @@ class EngineClient:
         self.startup_timeout = startup_timeout
         self.command_timeout = command_timeout
         self.name: str | None = None
+        self.protocol_version: int | None = None
         self.options: dict[str, str] = {}
         self._proc: asyncio.subprocess.Process | None = None
         self._lock = asyncio.Lock()
@@ -180,6 +183,11 @@ class EngineClient:
                     name = rest.split(" type ", 1)[0]
                     default = rest.split(" default ", 1)[1].split(" ")[0] if " default " in rest else ""
                     self.options[name] = default
+        try:
+            await self._check_protocol()
+        except EngineError:
+            await self.quit()
+            raise
         await self.set_option("Hash", self.hash_mb)
         if self.book_path is not None:
             try:
@@ -306,6 +314,30 @@ class EngineClient:
     async def _position_locked(self, fen: str | None, moves: Iterable[str] | None) -> None:
         await self._send(self._position_command(fen, moves))
         await self._sync_locked()
+
+    async def _check_protocol(self) -> None:
+        async with self._lock:
+            await self._send(PROTOCOL_COMMAND)
+            lines = await self._read_until(
+                lambda ln: ln.startswith(("protocol ", "info string unknown command")), self.startup_timeout
+            )
+        if not lines[-1].startswith("protocol "):
+            raise EngineError(
+                f"{self.name or self.path} does not report a protocol version (too old); "
+                f"this SDK expects protocol version {PROTOCOL_VERSION}"
+            )
+        self.protocol_version = int(json.loads(lines[-1][len("protocol ") :])["version"])
+        if self.protocol_version != PROTOCOL_VERSION:
+            raise EngineError(
+                f"{self.name or self.path} speaks protocol version {self.protocol_version}, "
+                f"this SDK expects {PROTOCOL_VERSION}"
+            )
+
+    async def protocol(self) -> int:
+        """The wire protocol major version the engine reports."""
+        async with self._lock:
+            data = await self._json_command(PROTOCOL_COMMAND, "protocol", self.startup_timeout)
+        return int(data["version"])
 
     async def _json_command(self, command: str, keyword: str, wait_s: float | None = None) -> dict[str, Any]:
         await self._send(command)
