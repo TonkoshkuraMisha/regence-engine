@@ -1,28 +1,31 @@
 {
   "campaign": "2026-11-24-release-0.2.0",
-  "updated": "2026-11-27 06:41:11 +0200",
-  "running": "ltc-nonreg",
+  "updated": "2026-11-27 08:05:25 +0200",
+  "running": null,
   "concurrency": 8,
   "platform": "win32",
   "jobs": [
     {
       "id": "ltc-nonreg",
       "title": "Release 0.2.0: long time control 40+0.4, 0.2.0 vs 0.1.1, non-regression",
-      "state": "running",
-      "verdict": null,
-      "games": 0,
+      "state": "done",
+      "verdict": "H1",
+      "games": 400,
       "unpaired_games": 0,
-      "chunks": 0,
+      "chunks": 1,
       "pentanomial": [
         0,
-        0,
-        0,
-        0,
-        0
+        8,
+        25,
+        104,
+        63
       ],
-      "elo": null,
-      "elo_95": null,
-      "llr": 0.0,
+      "elo": 217.34815295276988,
+      "elo_95": [
+        191.71500482991314,
+        245.27266730873674
+      ],
+      "llr": 11.008782580230466,
       "llr_bounds": [
         -2.9444389791664403,
         2.9444389791664403
