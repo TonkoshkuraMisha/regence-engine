@@ -54,7 +54,7 @@ jobs:
           if (-not ($out -contains "uciok") -or -not ($out -contains "readyok")) { throw "handshake failed" }
           if (-not ($out | Select-String -SimpleMatch '"nodes":4865609')) { throw "perft 5 mismatch" }
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.12"
 
@@ -200,7 +200,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.12"
 
@@ -245,7 +245,7 @@ jobs:
           echo "$out" | grep -q "^bench {\"depth\":10,\"positions\":8,\"nodes\":$expected," \
             || { echo "bench differs from Bench: $expected"; exit 1; }
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.12"
 
@@ -313,7 +313,7 @@ jobs:
       - name: Install Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.12"
 
@@ -336,7 +336,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.12"
 
