@@ -79,6 +79,33 @@ target_link_libraries(regence_engine PRIVATE regence_core)
 add_executable(regence_selftest tests/cpp/evaluator_instances.cpp)
 target_link_libraries(regence_selftest PRIVATE regence_core)
 
+# C++ unit tests (tests/cpp/unit_*.cpp, doctest, run by tests/test_cpp_unit.py). doctest (MIT, single header
+# doctest/doctest.h) is pinned to the commit of release v2.5.3, fetched with git like chess-library (the CMake of
+# WinLibs has no CA bundle for HTTPS downloads); a test dependency, never shipped. SOURCE_SUBDIR names a directory
+# without CMakeLists.txt, so only the header is used and doctest's own build is not configured.
+option(REGENCE_UNIT_TESTS "Build the C++ unit tests (regence_unit, doctest)" ON)
+if(REGENCE_UNIT_TESTS)
+    FetchContent_Declare(
+        doctest
+        GIT_REPOSITORY https://github.com/doctest/doctest.git
+        GIT_TAG        2d0a9359a60c51affe2a9bebb1be1dca47868151
+        GIT_SHALLOW    FALSE
+        SOURCE_SUBDIR  header-only
+    )
+    FetchContent_MakeAvailable(doctest)
+    add_executable(regence_unit
+        tests/cpp/unit_main.cpp
+        tests/cpp/unit_json_writer.cpp
+        tests/cpp/unit_parse.cpp
+        tests/cpp/unit_engine.cpp
+        tests/cpp/unit_bot.cpp
+    )
+    target_link_libraries(regence_unit PRIVATE regence_core)
+    target_include_directories(regence_unit SYSTEM PRIVATE ${doctest_SOURCE_DIR}/doctest)
+    # The shipped opening book, for the book lookup tests.
+    target_compile_definitions(regence_unit PRIVATE REGENCE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 set(REGENCE_MSVC "$<CXX_COMPILER_ID:MSVC>")
 set(REGENCE_GCC_CLANG "$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>>")
 set(REGENCE_RELEASE "$<CONFIG:Release>")
@@ -109,6 +136,9 @@ foreach(target regence_core regence_engine)
         target_compile_definitions(${target} PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
     endif()
 endforeach()
+if(REGENCE_UNIT_TESTS)
+    target_compile_options(regence_unit PRIVATE ${REGENCE_COMPILE_OPTIONS})  # warning-free like the core
+endif()
 
 if(REGENCE_SANITIZE)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -125,6 +155,9 @@ endif()
 if(MINGW OR (WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"))
     target_link_options(regence_engine PRIVATE -static)
     target_link_options(regence_selftest PRIVATE -static)
+    if(REGENCE_UNIT_TESTS)
+        target_link_options(regence_unit PRIVATE -static)
+    endif()
 elseif(REGENCE_PORTABLE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     # Distributed Linux builds: embed the C++ runtime so only glibc is needed at run time
     # (fully static glibc is discouraged: NSS/locale problems). See CLAUDE.md §3.

@@ -71,7 +71,8 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++
 cmake --build build
 ```
 
-Бинарник: `build/bin/regence_engine.exe` (Windows) или `build/bin/regence_engine` (Linux). Рядом собирается `regence_selftest`: самопроверка ядра как библиотеки на C++ (её запускает `tests/test_cpp_selftest.py`). Библиотека ходов chess-library скачивается CMake автоматически на закреплённом коммите.
+Бинарник: `build/bin/regence_engine.exe` (Windows) или `build/bin/regence_engine` (Linux). Рядом собираются `regence_selftest` (самопроверка ядра как библиотеки, её запускает `tests/test_cpp_selftest.py`) и `regence_unit` (юнит-тесты ядра на doctest, их запускает `tests/test_cpp_unit.py`; можно запустить и напрямую: `.uildin
+egence_unit.exe`). Библиотека ходов chess-library скачивается CMake автоматически на закреплённом коммите.
 
 CMake-опции:
 
@@ -79,6 +80,7 @@ CMake-опции:
 |---|---|---|
 | `REGENCE_PORTABLE` | `OFF` | `ON` собирает под x86-64-v3 (любой процессор с AVX2, примерно с 2015 года) вместо `-march=native`. **Только так собираются бинарники для других машин и релизов.** Локальная сборка без неё может содержать AVX-512 и не запуститься на другом процессоре. |
 | `REGENCE_SANITIZE` | пусто | Например `address,undefined`: сборка с ASan/UBSan для поиска ошибок памяти. Только для CI и отладки. |
+| `REGENCE_UNIT_TESTS` | `ON` | Собирает `regence_unit`: юнит-тесты ядра на C++ (doctest, `tests/cpp/unit_*.cpp`; их запускает `tests/test_cpp_unit.py`). doctest скачивается через git на закреплённом коммите. `OFF` — сборка без тестов и без загрузки doctest. |
 | `REGENCE_FUZZ` | `OFF` | Собирает цели фаззинга из `fuzz/` (отдельная папка сборки, см. §5.5). |
 | `REGENCE_LIBFUZZER` | `OFF` | Линкует цели фаззинга с libFuzzer (только Clang, так делает CI); без неё используется свой драйвер `fuzz/standalone_main.cpp`, который работает и с MinGW. |
 
@@ -286,6 +288,7 @@ uv run pytest -v
 | `test_campaign.py` | файлы кампаний SPRT, учёт чанков, вердикт по всем чанкам, пины таблиц 3–5 фигур |
 | `test_book.py` | дебютная книга: ключ позиции и коды ходов, формат файла и отказ от испорченных файлов, отбор партий Lichess, подсчёт по уровням, `BookFile` и `book` в движке, ходы бота из книги пропорционально частоте и с зерном, бот SDK из книги |
 | `test_humanlike.py` | похожесть бота на человека: распределение бота совпадает с выбором в SDK, оценка Брайера, выборка позиций с зерном и лимитом на уровень, пропуск вынужденных ходов, отчёт и командная строка |
+| `test_cpp_unit.py` | юнит-тесты ядра на C++ (`regence_unit`, doctest): JSON-писатель, разбор команд, ходов UCI/SAN и FEN, особенности поиска, `set_personality`, SEE, симметрия оценки, замещение в TT, perft, дебютная книга, сэмплер бота, `analyze_move` |
 | `test_cpp_selftest.py` | ядро как библиотека: у каждого оценщика и поиска свои параметры оценки, два поиска с разными параметрами работают параллельно и не мешают друг другу (`regence_selftest`) |
 | `test_docs.py` | этот документ упоминает все опции, команды и задачи CI |
 

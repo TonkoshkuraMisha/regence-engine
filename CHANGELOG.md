@@ -56,6 +56,9 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 
 ### Repository
 
+- Core code layout: the protocol handlers are split by command group, the coaching analyses are plain C++
+  functions returning structs, all JSON replies go through one typed writer (byte-identical output); C++ unit tests
+  (`regence_unit`, doctest) run in every pytest job.
 - `.clang-format` (core, fuzz and C++ tests formatted once, bench unchanged), pre-commit hooks (ruff, clang-format,
   whitespace, LF) run by CI (ruff runs from `uv.lock`, so a Dependabot bump stays green), Dependabot for Actions and
   `uv.lock`, `CONTRIBUTING.md`, `SECURITY.md`.

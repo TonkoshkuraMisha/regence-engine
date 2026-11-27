@@ -31,6 +31,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## doctest (C++ unit tests only)
+
+- Source: <https://github.com/doctest/doctest>, pinned to commit `2d0a9359a60c51affe2a9bebb1be1dca47868151`
+  (release v2.5.3), fetched by CMake `FetchContent` when `REGENCE_UNIT_TESTS` is on
+- Licence: MIT, Copyright (c) 2016-2023 Viktor Kirilov
+- Used only by the test binary `regence_unit`; nothing of it is linked into the engine or shipped.
+
 ## GCC runtime (MinGW-w64 builds)
 
 Static MinGW-w64 builds embed `libstdc++` and `libgcc` (GPLv3 with the **GCC Runtime Library Exception**, which permits distributing the compiled program under any licence) and `winpthreads` (MIT/BSD-style licence of the MinGW-w64 project).
