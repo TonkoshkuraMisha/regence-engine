@@ -1,0 +1,46 @@
+{
+  "id": "release-gauntlet",
+  "title": "Release 0.2.0: CCRL Blitz-scale rating against Stash 21 and 25 (Stash 19 was uninformative at 93 %)",
+  "kind": "gauntlet",
+  "state": "done",
+  "games": 800,
+  "unpaired_games": 0,
+  "chunks": 2,
+  "min_pairs": 200,
+  "anchors": {
+    "stash-21": {
+      "rating": 2713.0,
+      "pentanomial": [
+        4,
+        10,
+        32,
+        42,
+        112
+      ],
+      "score": 0.81
+    },
+    "stash-25": {
+      "rating": 2932.0,
+      "pentanomial": [
+        18,
+        36,
+        64,
+        43,
+        39
+      ],
+      "score": 0.56125
+    }
+  },
+  "rating": 2971.344020831186,
+  "rating_95": [
+    2936.7110052777566,
+    3005.977036384615
+  ],
+  "sigma_stat": 12.235545274447219,
+  "sigma_anchor": 12.748665848388885,
+  "flagged": [],
+  "engine": "811f75a68bb9518b6baf7fdf5403716b13d928cc",
+  "options": [],
+  "tc": "10+0.1",
+  "bench": 500127
+}
