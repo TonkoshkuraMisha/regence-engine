@@ -57,12 +57,13 @@ class ReleaseInfo:
 def read_versions(root: Path) -> dict[str, str]:
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     sdk = re.search(r'^__version__ = "([^"]+)"', (root / "regence_sdk" / "__init__.py").read_text("utf-8"), re.M)
-    engine = re.search(
-        r'ENGINE_NAME = "Regence ([^"]+)"', (root / "core" / "include" / "uci_ext.hpp").read_text("utf-8")
-    )
-    if sdk is None or engine is None:
-        raise ReleaseError("cannot read regence_sdk.__version__ or ENGINE_NAME")
-    return {"pyproject.toml": str(project), "regence_sdk.__version__": sdk.group(1), "ENGINE_NAME": engine.group(1)}
+    if sdk is None:
+        raise ReleaseError("cannot read regence_sdk.__version__")
+    return {
+        "VERSION": (root / "VERSION").read_text(encoding="utf-8").strip(),
+        "pyproject.toml": str(project),
+        "regence_sdk.__version__": sdk.group(1),
+    }
 
 
 def _section_header(changelog: str, version: str) -> re.Match[str] | None:

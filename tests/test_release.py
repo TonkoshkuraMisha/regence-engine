@@ -37,19 +37,16 @@ def _repo(
     tmp_path: Path, *, py: str = "1.4.0", sdk: str = "1.4.0", eng: str = "1.4.0", date: str = "2026-11-30"
 ) -> Path:
     (tmp_path / "regence_sdk").mkdir()
-    (tmp_path / "core" / "include").mkdir(parents=True)
     (tmp_path / "pyproject.toml").write_text(f'[project]\nname = "regence-engine"\nversion = "{py}"\n', "utf-8")
     (tmp_path / "regence_sdk" / "__init__.py").write_text(f'__version__ = "{sdk}"\n', "utf-8")
-    (tmp_path / "core" / "include" / "uci_ext.hpp").write_text(
-        f'inline constexpr const char* ENGINE_NAME = "Regence {eng}";\n', "utf-8"
-    )
+    (tmp_path / "VERSION").write_text(f"{eng}\n", "utf-8")
     (tmp_path / "CHANGELOG.md").write_text(CHANGELOG.format(date=date), "utf-8")
     return tmp_path
 
 
 def test_real_repository_versions_agree() -> None:
     versions = release.read_versions(ROOT)
-    assert set(versions) == {"pyproject.toml", "regence_sdk.__version__", "ENGINE_NAME"}
+    assert set(versions) == {"VERSION", "pyproject.toml", "regence_sdk.__version__"}
     assert len(set(versions.values())) == 1
 
 
@@ -74,7 +71,7 @@ def test_check_names_every_mismatching_version(tmp_path: Path) -> None:
     with pytest.raises(release.ReleaseError) as err:
         release.check(_repo(tmp_path, sdk="1.3.9", eng="1.4.1"), "v1.4.0")
     assert "regence_sdk.__version__ = 1.3.9" in str(err.value)
-    assert "ENGINE_NAME = 1.4.1" in str(err.value)
+    assert "VERSION = 1.4.1" in str(err.value)
     assert "pyproject.toml" not in str(err.value)
 
 

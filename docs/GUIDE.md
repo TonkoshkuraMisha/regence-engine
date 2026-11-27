@@ -537,7 +537,7 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 
 Релиз публикует CI по тегу, из артефактов того же зелёного run'а; локальные сборки в релиз не попадают.
 
-1. **Номер версии** в трёх местах: `pyproject.toml` (`version`), `regence_sdk/__init__.py` (`__version__`) и `ENGINE_NAME` в `core/include/uci_ext.hpp` (строка `id name`). Тест `test_versions_are_consistent` не даст закоммитить частично обновлённую версию.
+1. **Номер версии**: единый источник — файл `VERSION` (одна строка `X.Y.Z`); из него CMake берёт версию проекта и строку `id name` движка. Рядом с ним нужно вручную поднять `pyproject.toml` (`version`) и `regence_sdk/__init__.py` (`__version__`) — пока сборка пакета не читает `VERSION` сама (это задача колёс с движком). Тест `test_versions_are_consistent` и `tools.release check` не дадут закоммитить или выпустить частично обновлённую версию.
 2. **README**: актуальный рейтинг (свежий gauntlet) и команда для его воспроизведения.
    **CHANGELOG.md**: у раздела версии дата вместо «unreleased», `## [X.Y.Z] — ГГГГ-ММ-ДД`; этот раздел становится заметками к релизу.
 3. Проверить локально: `uv run python -m tools.release check vX.Y.Z`. Команда называет каждое несовпадение версий и раздел CHANGELOG без даты.

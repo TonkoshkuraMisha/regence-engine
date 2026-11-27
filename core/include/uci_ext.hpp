@@ -38,7 +38,10 @@
 
 namespace regence {
 
-inline constexpr const char* ENGINE_NAME = "Regence 0.2.0";
+#ifndef REGENCE_VERSION
+#error "REGENCE_VERSION is defined by CMake from the VERSION file"
+#endif
+inline constexpr const char* ENGINE_NAME = "Regence " REGENCE_VERSION;
 inline constexpr int PROTOCOL_VERSION = 1;  // wire protocol major version (ARCHITECTURE §6.2)
 inline constexpr const char* ENGINE_AUTHOR = "Regence Engine Authors";
 inline constexpr std::size_t DEFAULT_HASH_MB = 16;

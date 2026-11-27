@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(regence_engine VERSION 0.1.0 LANGUAGES CXX)
+# The single version source is the VERSION file (pyproject.toml and regence_sdk.__version__ are checked against it).
+file(STRINGS VERSION REGENCE_VERSION_STRING LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS VERSION)
+if(NOT REGENCE_VERSION_STRING MATCHES "^[0-9]+\.[0-9]+\.[0-9]+$")
+    message(FATAL_ERROR "VERSION must hold X.Y.Z, found '${REGENCE_VERSION_STRING}'")
+endif()
+
+project(regence_engine VERSION ${REGENCE_VERSION_STRING} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,6 +60,7 @@ target_include_directories(regence_core SYSTEM PUBLIC
 )
 
 find_package(Threads REQUIRED)
+target_compile_definitions(regence_core PUBLIC REGENCE_VERSION="${REGENCE_VERSION_STRING}")
 target_link_libraries(regence_core PUBLIC Threads::Threads)
 
 add_executable(regence_engine core/src/main.cpp)
