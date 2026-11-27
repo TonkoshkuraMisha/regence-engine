@@ -155,10 +155,12 @@ Additional rules:
 CMakeLists.txt            C++20 build (FetchContent chess-library, static MinGW, bin/ output)
 pyproject.toml            uv project, ruff/mypy/pytest config
 core/include/             eval_trace.hpp eval_params.hpp evaluator.hpp personality.hpp tt.hpp search.hpp uci_ext.hpp book.hpp
-                          bot_sampler.hpp
-                          json.hpp diagnostics.hpp
-core/src/                 evaluator.cpp eval_params_default.inc (generated) search.cpp uci_ext.cpp main.cpp json.cpp diagnostics.cpp
-                          book.cpp
+                          bot_sampler.hpp analysis.hpp (analyses as structs) uci_parse.hpp (input parsing)
+                          personality_json.hpp json.hpp (reader) json_writer.hpp (typed writer) diagnostics.hpp
+core/src/                 evaluator.cpp eval_params_default.inc (generated) search.cpp main.cpp json.cpp json_writer.cpp
+                          diagnostics.cpp book.cpp analysis.cpp uci_parse.cpp personality_json.cpp
+                          UciEngine by command group: uci_ext.cpp (loop, dispatch, setoption, go) uci_position.cpp
+                          uci_analysis.cpp uci_bot.cpp uci_tools.cpp
 regence_sdk/              schemas.py engine_client.py coach_interpreter.py coach_texts.py bot_selector.py fen.py pgn.py
                           report.py cli.py
                           personalities/*.json, books/human.rgbook (human opening book, when built)

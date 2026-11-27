@@ -20,19 +20,25 @@
 // UCI_LimitStrength + UCI_Elo (the bot model), UCI_Chess960.
 // Failures answer with: error {"command": ..., "message": ...}
 
+// The handlers live in several units: uci_ext.cpp (dispatch, options, go), uci_position.cpp (position, replay),
+// uci_analysis.cpp (analyse, analyze_move, explain), uci_bot.cpp (set_personality, book, bot_sample) and
+// uci_tools.cpp (evaluation, perft, see, bench). Parsing is in uci_parse.hpp, the analyses in analysis.hpp and the
+// JSON writer in json_writer.hpp.
+
 #include <atomic>
+#include <cstdint>
+#include <functional>
 #include <istream>
 #include <mutex>
-#include <random>
-
-#include "bot_sampler.hpp"
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <chess.hpp>
 
+#include "analysis.hpp"
 #include "book.hpp"
+#include "bot_sampler.hpp"
 #include "personality.hpp"
 #include "search.hpp"
 
@@ -91,14 +97,8 @@ private:
     void emit_error(const std::string& command, const std::string& message);
     void reseed();
 
-    [[nodiscard]] std::string line_json(const chess::Board& root, const RootLine& line, bool with_traces) const;
-    [[nodiscard]] std::string complexity_json(const chess::Board& root, const SearchResult& result,
-                                              double& complexity_out) const;
-    [[nodiscard]] std::string personality_json() const;
     // UCI text of a move: king-takes-rook castling when UCI_Chess960 is on, e1g1-style otherwise.
     [[nodiscard]] std::string move_str(const chess::Move& m) const;
-    // Plays `pv` from `root`, extends it by quiescence to a quiet leaf (worker thread only).
-    [[nodiscard]] chess::Board quiet_leaf(const chess::Board& root, const std::vector<chess::Move>& pv);
 
     chess::Board board_;
     Searcher searcher_;
@@ -117,12 +117,7 @@ private:
     BotRng rng_;  // the bot's stream (§5.5): one draw per bot move
 };
 
-// Shared helpers (exposed for reuse/testing).
-std::uint64_t perft(chess::Board& board, int depth);
-// Bounded centipawn score used by the Boltzmann sampler (mates -> +-2000).
-int normalized_cp(int score);
-// Position complexity C in [0, 1] (ARCHITECTURE.md §5.2).
-double complexity_score(int legal_moves, int captures, int checks, bool in_check, int hanging, int king_attack_units,
-                        int best_gap_cp, bool has_gap);
+// Leaf count of the legal move tree to `depth` (exposed for reuse and testing).
+[[nodiscard]] std::uint64_t perft(chess::Board& board, int depth);
 
 }  // namespace regence

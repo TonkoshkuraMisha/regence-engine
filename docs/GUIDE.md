@@ -635,7 +635,9 @@ export REGENCE_ENGINE_PATH=/opt/regence/regence_engine
 ## 12. Где что лежит
 
 ```
-core/include, core/src   движок на C++20: оценка, поиск, TT, UCI и расширения, JSON-парсер
+core/include, core/src   движок на C++20: оценка, поиск, TT, JSON-парсер и JSON-писатель; анализы коуча (`analysis.cpp`) и разбор
+                         команд (`uci_parse.cpp`); протокол по группам команд: `uci_ext.cpp` (цикл, `setoption`, `go`),
+                         `uci_position.cpp`, `uci_analysis.cpp`, `uci_bot.cpp`, `uci_tools.cpp`
 regence_sdk/             Python SDK: клиент, схемы, коуч, боты, пресеты личностей
 tests/                   pytest
 tools/                   SPRT, кампании SPRT (`campaign.py`, `campaigns/*.json`), gauntlet, сборка коммитов, GUI-партии с пондерингом,
