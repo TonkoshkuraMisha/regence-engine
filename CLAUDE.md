@@ -161,7 +161,7 @@ core/src/                 evaluator.cpp eval_params_default.inc (generated) sear
                           diagnostics.cpp book.cpp analysis.cpp uci_parse.cpp personality_json.cpp
                           UciEngine by command group: uci_ext.cpp (loop, dispatch, setoption, go) uci_position.cpp
                           uci_analysis.cpp uci_bot.cpp uci_tools.cpp
-regence_sdk/              schemas.py engine_client.py coach_interpreter.py coach_texts.py bot_selector.py fen.py pgn.py
+regence_sdk/              schemas.py engine_client.py engine_pool.py coach_interpreter.py coach_texts.py bot_selector.py fen.py pgn.py
                           report.py cli.py
                           personalities/*.json, books/human.rgbook (human opening book, when built)
 tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval_trace.py test_search.py
@@ -170,6 +170,7 @@ tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval
                           test_pgn.py test_dataset.py test_eval_params.py test_tune.py test_search_features.py test_report.py test_cli.py
                           test_book.py test_humanlike.py test_cpp_selftest.py test_release.py test_coachbench.py
                           test_cpp_unit.py test_properties.py (Hypothesis) test_mutate.py test_nightly.py (-m nightly)
+                          test_request_ids.py test_engine_pool.py test_protocol_version.py test_wheel.py
                           (+ cpp/: evaluator_instances.cpp = regence_selftest, unit_*.cpp = regence_unit (doctest);
                           raw_engine.py: line-level engine access for protocol tests)
                           (+ data/fastchess_games.pgn)

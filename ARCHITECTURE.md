@@ -434,6 +434,16 @@ Every known deviation from this spec has been closed; the list records where eac
 
 - `EngineClient`: `start/quit/__aenter__/__aexit__`, `is_ready`, `new_game`, `set_option(s)`, `set_position`, `go`, `go_infinite` + `stop`, `eval_json`, `analyze_move`, `set_personality`, `perft`, `restart`. One `asyncio.Lock`; a timeout on every read; `kill()` on shutdown failure.
   - **Pipe integrity.** A command whose answer was not fully read leaves the engine's late lines in the pipe, and the next command would read them as its own answer. So a read that does not complete (timeout, cancellation of the awaiting task, engine exit) **poisons** the client: the engine process is killed at once, `running` becomes False, the failing call raises `EngineError` (the cancellation is re-raised as is), and every later command raises `EngineError` naming the original cause without touching the pipe. An `error {...}` line or an invalid payload does not poison: the line was read whole and the pipe is in step. `restart()` (also allowed on a healthy client) closes the process and starts a fresh one with the constructor settings (hash, book); options and personality set afterwards are not replayed, the caller sets them again.
+- `EnginePool(size, *, path, max_waiting, health_timeout, hash_mb, command_timeout, book)`: *size* engine
+  processes for concurrent work (a coaching server, batch analysis). `async with pool.acquire() as client:` lends
+  one client exclusively; `await pool.run(job)` is the same for `job(client)`. Before a client is lent it is
+  checked: a client that is not `running` (poisoned or exited) or does not answer `isready` within
+  *health_timeout* seconds is replaced by `restart()` (`pool.restarts` counts these), so a hung or crashed engine
+  costs the one request that met it, never the next one. The client always goes back to the pool, also when the
+  job raised. **Backpressure:** at most *max_waiting* callers (default 4 × *size*) wait for a free client; the
+  next one gets `EnginePoolFull` (an `EngineError`) at once instead of queueing without bound. `close()` (or
+  leaving `async with pool`) quits every engine; a closed pool raises `EngineError`. A lent client's options and
+  personality are the caller's business: the pool does not reset them (use `new_game()`/`reset_profile()`).
 - `CoachInterpreter.interpret(raw: AnalyzeMoveResult) → MoveExplanation`: classification from expected-score loss $\Delta W = W(E_{best}) - W(E_{played})$ (clamped at 0, $E$ = `normalized_cp`) with $W(cp) = 50 + 50\,(2/(1+e^{-0.00368208\,cp}) - 1)$.
   - Bands (percentage points): **best** if `is_best` or `delta_cp == 0`; else **excellent** ΔW < 2; **good** 2 ≤ ΔW < 10; **inaccuracy** 10 ≤ ΔW < 20; **mistake** 20 ≤ ΔW < 30; **blunder** ΔW ≥ 30. (The earlier draft's "good < 5" left 5–10 unassigned; it is folded into *good*.)
   - Mate overrides, applied first: the played move allows a forced mate against the mover (`played.mate < 0`) while the best move does not ⇒ **blunder**. The best move mates (`best.mate > 0`) and the played move does not ⇒ **blunder** if `played.normalized_cp < 300`, else **mistake** (a missed mate in a won position).

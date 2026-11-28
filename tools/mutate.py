@@ -204,6 +204,22 @@ MUTANTS: tuple[Mutant, ...] = (
         ("tests/test_request_ids.py",),
         "the engine forgets the request id in its replies",
     ),
+    Mutant(
+        "pool-restart",
+        "regence_sdk/engine_pool.py",
+        "                pass  # the read poisoned the client: replace the process below",
+        "                return client",
+        ("tests/test_engine_pool.py",),
+        "the pool lends an engine that did not answer the health check",
+    ),
+    Mutant(
+        "pool-backpressure",
+        "regence_sdk/engine_pool.py",
+        "        if self._idle.empty() and self.waiting >= self.max_waiting:",
+        "        if self._idle.empty() and self.waiting > self.max_waiting:",
+        ("tests/test_engine_pool.py",),
+        "one caller more than max_waiting is queued",
+    ),
 )
 
 

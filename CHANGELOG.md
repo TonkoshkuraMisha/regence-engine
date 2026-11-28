@@ -44,6 +44,8 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 
 ### SDK
 
+- `EnginePool`: several engine processes for concurrent work, health check before lending, restart of a hung or
+  crashed engine, `EnginePoolFull` when too many callers wait.
 - Request ids (protocol 1.1): `id <n> <command>` makes every JSON reply of that command start with `"id":n`;
   `protocol` reports `"minor":1`. The SDK numbers its JSON requests with such engines and kills the engine when a
   reply carries another id (a pipe out of step). Engines and clients that do not use ids are unaffected.

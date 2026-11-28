@@ -10,6 +10,7 @@ from .engine_client import (
     EngineNotFoundError,
     find_engine_binary,
 )
+from .engine_pool import EnginePool, EnginePoolFull
 from .pgn import CoachedGame, PgnError, PgnGame, PgnMove, coach_game, parse_pgn, replay_game, write_pgn
 from .report import GameReport, KeyMoment, SideReport, game_report, move_accuracy, report_tags
 from .schemas import (
@@ -62,6 +63,8 @@ __all__ = [
     "EngineError",
     "EngineExplain",
     "EngineNotFoundError",
+    "EnginePool",
+    "EnginePoolFull",
     "EvalCoeffs",
     "EvalParamGroup",
     "EvalParameters",
