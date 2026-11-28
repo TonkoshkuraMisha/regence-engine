@@ -28,6 +28,11 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
   discovered attack and check, double check, removal of the defender, deflection, attraction, trapped piece, mate,
   back-rank and smothered mate, each with its ply, side, move and squares. SDK: `EngineClient.motifs`, `Motif`,
   `AnalyzeMoveResult.motifs` (`None` from older engines).
+- The coach names the tactic: `MoveExplanation.tactics` holds the motif the played move allowed and the one the
+  best move had (fork, hanging piece, skewer, discovered attack and check, double check, attraction, back-rank and
+  smothered mate), with the move, squares, pieces and a sentence in Russian or English; that sentence is the
+  second sentence of the summary when no mate is involved. `tools.motifbench` measures the motifs against the
+  Lichess puzzle themes.
 - English coaching texts (`CoachInterpreter(language="en")`, `regence-coach --lang en`); Russian stays the default.
 - Game coaching from PGN: `regence-coach` command line, `parse_pgn`, `coach_game`, `write_pgn`, game report with
   accuracy, ACPL and key moments; engine command `replay`.

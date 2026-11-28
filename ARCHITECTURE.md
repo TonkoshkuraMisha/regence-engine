@@ -469,8 +469,9 @@ defended. Only the first 12 plies of a line are examined.
 | `back_rank_mate` | `mate` with the E king on E's first rank, given by a rook or queen of S on that rank that is not next to the king, and every square on E's second rank at most one file from the king occupied by an E piece | none | E king, mating piece |
 | `smothered_mate` | `mate` by a knight with every square next to the E king occupied by an E piece | none | E king, knight |
 
-`Motif = {"motif":name,"ply":k,"side":"white|black","move":uci,"san":SAN,"squares":[sq...]}` (`side` = S,
-`move` = mₖ). Where `squares` lists several targets or checkers, they are ordered by square index as seen from S
+`Motif = {"motif":name,"ply":k,"side":"white|black","move":uci,"san":SAN,"squares":[sq...],"pieces":[p...]}`
+(`side` = S, `move` = mₖ; `pieces[i]` is the FEN letter of the piece on `squares[i]` in Pₖ₊₁, `null` for an empty
+square; for `hanging_piece` and the defender D of `removal_of_defender` it is the piece mₖ captured there). Where `squares` lists several targets or checkers, they are ordered by square index as seen from S
 (a1 = S's own left corner, so the colour mirror of a line has the mirrored squares in the same order). A list is
 ordered by ply, then by the table's order; one ply has each motif at most once. A mate at ply k by the
 side whose first move in the line is ply f (0 or 1) is a mate in (k − f) / 2 + 1 moves (the coach derives *mate in
@@ -500,6 +501,19 @@ threat of the position before the move (null-move search).
   - Root causes (`insights`): the `delta_trace` terms with a loss of at least 15 cp (tempo excluded), most negative first, at most 3, each explained in Russian from leaf feature differences (pieces lost or not won, hanging/threatened pieces, pawn-shield and open files, king attack units, isolated/doubled/backward/passed pawns, mobility, outposts, open files, space). Mate insights come first.
   - The motif is **tactical** when a mate is involved, or when material + threats account for ≥ 50 % of the summed losses (negative delta_trace terms, tempo excluded: the leaf tempo flips with the parity of the PV length); **positional** otherwise; **none** for the best move.
   - `summary` is one or two Russian sentences: the classification, the loss in pawns versus the best move, and the main root cause.
+  - **Tactics** (M16, from `analyze_move.motifs`, §6.7; empty with an engine below protocol 1.2): `tactics` lists at
+    most one *allowed* and one *missed* `TacticInsight = {motif, kind: "allowed"|"missed", ply, move, san, squares,
+    pieces, message}`, allowed first, for a move classified inaccuracy, mistake or blunder. The coach names only the
+    motifs whose precision against the Lichess tags is at least 50 % (§11.4): `hanging_piece`, `fork`, `skewer`,
+    `discovered_attack`, `discovered_check`, `double_check`, `attraction`, `back_rank_mate`, `smothered_mate`
+    (a mate itself is the mate insight above). *Allowed*: the first such motif of the played line made by the
+    opponent at ply 1 or 3 (the two replies to the played move; mate patterns at any ply). *Missed*: the first such
+    motif of the best line made by the mover at ply 0 or 2, unless the played line has the same motif made by the
+    mover. "First" orders by ply, then by the table of §6.7. The message names the move, the squares and the
+    pieces (`coach_texts.py`, both languages). When no mate is involved and `tactics` is not empty, the second
+    sentence of `summary` is the first tactic's message instead of the first insight's: the motif comes first, the
+    `delta_trace` domains stay in `insights` as supporting detail. The classification, `motif` (tactical /
+    positional) and `insights` do not change, so the M15 metrics (§11.2) do not either.
   - Language: `CoachInterpreter(language="ru" | "en")`, Russian by default. The language changes only the words: the
     classification, motif, root causes and their order are the same. Every phrase lives in `regence_sdk/coach_texts.py`
     (`RussianTexts`, `EnglishTexts`, one method per phrase, the `CoachTexts` protocol). English writes pawns with a

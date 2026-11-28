@@ -214,6 +214,9 @@ class Motif(_Model):
     move: str
     san: str
     squares: list[str] = Field(description="The squares of the motif, as listed per motif in §6.7")
+    pieces: list[str | None] = Field(
+        description="FEN letter of the piece on each square after the move (the captured one where the move took)"
+    )
 
 
 class MotifLines(_Model):
@@ -417,6 +420,19 @@ class CoachingInsight(_Model):
     message: str = Field(description="Russian explanation")
 
 
+class TacticInsight(_Model):
+    """A tactical motif the coach names (ARCHITECTURE.md §7, M16)."""
+
+    motif: MotifName
+    kind: Literal["allowed", "missed"] = Field(description="allowed by the played move, or missed by it")
+    ply: int = Field(ge=0, description="Ply of the motif in its line (played line for allowed, best for missed)")
+    move: str
+    san: str
+    squares: list[str]
+    pieces: list[str | None]
+    message: str
+
+
 class MoveExplanation(_Model):
     """Coaching verdict for one move (ARCHITECTURE.md §7); all text is in Russian."""
 
@@ -437,6 +453,7 @@ class MoveExplanation(_Model):
     best_mate: int | None
     term_deltas: dict[str, int] = Field(description="delta_trace.terms: mover POV, played leaf - best leaf")
     insights: list[CoachingInsight]
+    tactics: list[TacticInsight] = Field(default_factory=list, description="M16 motifs, allowed first")
     summary: str
     best_line_san: list[str]
     played_line_san: list[str]

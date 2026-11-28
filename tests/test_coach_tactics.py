@@ -1,0 +1,114 @@
+"""The coach names tactics (ARCHITECTURE §7, M16): allowed and missed motifs, their texts, the summary."""
+
+from __future__ import annotations
+
+import pytest
+
+from regence_sdk import CoachInterpreter, EngineClient, MoveClassification, MoveExplanation
+from regence_sdk.coach_interpreter import COACH_MOTIFS
+from regence_sdk.coach_texts import CoachTexts, EnglishTexts, RussianTexts, TacticKind
+from regence_sdk.schemas import MOTIF_NAMES
+
+DEPTH = 8
+ALLOWS_FORK = "r3k3/7p/8/1N6/8/8/8/4K3 b - - 0 1"  # ...h6?? Nc7+
+MISSES_FORK = "r3k3/7p/8/1N6/8/8/8/4K3 w - - 0 1"  # Ke2?? instead of Nc7+
+MISSES_SKEWER = "8/8/8/8/4k1q1/8/8/R3K3 w - - 0 1"  # Kd2?? instead of Ra4+
+HANGS_QUEEN = "rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3"  # 3...Qe4+?? 4.Nxe4
+BACK_RANK = "6k1/5ppp/8/8/8/8/r7/R5K1 b - - 0 1"  # ...Rb2?? Ra8+ Rb8 Rxb8#
+
+
+async def _explain(engine: EngineClient, fen: str, move: str, language: str = "ru") -> MoveExplanation:
+    await engine.new_game()  # analyses may depend on the hash history (GUIDE §11): start clean
+    raw = await engine.analyze_move(move, fen, depth=DEPTH, multipv=3)
+    return CoachInterpreter(language="en" if language == "en" else "ru").interpret(raw)
+
+
+async def test_allowed_fork_comes_first_in_the_summary(engine: EngineClient) -> None:
+    e = await _explain(engine, ALLOWS_FORK, "h7h6")
+    assert e.classification == MoveClassification.BLUNDER
+    assert [(t.motif, t.kind, t.ply, t.san, t.squares, t.pieces) for t in e.tactics] == [
+        ("fork", "allowed", 1, "Nc7+", ["c7", "a8", "e8"], ["N", "r", "k"])
+    ]
+    message = "Соперник отвечает вилкой конём: Nc7+ бьёт сразу по ладье на a8 и королю на e8."
+    assert e.tactics[0].message == message
+    assert e.summary.endswith(message)
+    assert e.summary.startswith("h6 — грубая ошибка: на ")
+    # The evaluation domains stay as the supporting detail.
+    assert e.insights
+    assert e.insights[0].term == "material"
+
+
+async def test_missed_fork_and_missed_skewer(engine: EngineClient) -> None:
+    fork = await _explain(engine, MISSES_FORK, "e1e2")
+    assert [(t.motif, t.kind, t.ply) for t in fork.tactics] == [("fork", "missed", 0)]
+    assert fork.tactics[0].message == "Была вилка конём: Nc7+ с ударом сразу по ладье на a8 и королю на e8."
+    skewer = await _explain(engine, MISSES_SKEWER, "e1d2")
+    assert [(t.motif, t.kind) for t in skewer.tactics] == [("skewer", "missed")]
+    assert skewer.tactics[0].message == (
+        "Был сквозной удар Ra4+: после ухода короля с e4 можно было забрать ферзя на g4."
+    )
+
+
+async def test_hanging_queen_names_the_piece(engine: EngineClient) -> None:
+    e = await _explain(engine, HANGS_QUEEN, "d5e4")
+    assert [(t.motif, t.kind, t.squares, t.pieces) for t in e.tactics] == [("hanging_piece", "allowed", ["e4"], ["q"])]
+    assert e.summary.endswith("Соперник забирает ферзя на e4 без размена: Nxe4.")
+    en = await _explain(engine, HANGS_QUEEN, "d5e4", "en")
+    assert en.summary.endswith("Your opponent wins the queen on e4 for nothing: Nxe4.")
+
+
+async def test_a_mate_keeps_the_mate_sentence_and_the_pattern_is_listed(engine: EngineClient) -> None:
+    e = await _explain(engine, BACK_RANK, "a2b2")
+    assert e.tactics[0].motif == "back_rank_mate"
+    assert e.tactics[0].kind == "allowed"
+    assert e.tactics[0].message == "Соперник ставит мат по последней горизонтали: Rxb8#."
+    assert e.summary == "Rb2 — грубая ошибка. После Rb2 соперник ставит мат в 2 хода: Ra8+ Rb8 Rxb8#."
+
+
+async def test_good_and_best_moves_have_no_tactics(engine: EngineClient) -> None:
+    good = await _explain(engine, "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", "e7e5")
+    assert good.classification.severity < MoveClassification.INACCURACY.severity
+    assert good.tactics == []
+    best = await _explain(engine, MISSES_FORK, "b5c7")
+    assert best.classification == MoveClassification.BEST
+    assert best.tactics == []
+
+
+async def test_an_engine_without_motifs_gives_no_tactics(engine: EngineClient) -> None:
+    raw = await engine.analyze_move("h7h6", ALLOWS_FORK, depth=DEPTH, multipv=3)
+    old = raw.model_copy(update={"motifs": None})  # as from an engine below protocol 1.2
+    e = CoachInterpreter().interpret(old)
+    assert e.tactics == []
+    assert e.summary == CoachInterpreter().interpret(raw).summary.split(". ")[0] + ". " + e.insights[0].message
+
+
+def test_the_coach_names_only_reliable_motifs() -> None:
+    assert set(MOTIF_NAMES) >= COACH_MOTIFS
+    # Below 50 % precision against the Lichess tags (ARCHITECTURE §11.4): not named.
+    assert not COACH_MOTIFS & {"pin", "removal_of_defender", "deflection", "trapped_piece", "mate"}
+
+
+@pytest.mark.parametrize("kind", ["allowed", "missed"])
+def test_every_tactic_phrase_in_both_languages(kind: str) -> None:
+    languages: list[tuple[CoachTexts, bool]] = [(RussianTexts(), True), (EnglishTexts(), False)]
+    for texts, russian in languages:
+        k: TacticKind = "allowed" if kind == "allowed" else "missed"
+        phrases = [
+            texts.tactic_hanging(k, "Nxe4", "queen", "e4"),
+            texts.tactic_fork(k, "Nc7+", "knight", [("rook", "a8"), ("king", "e8")]),
+            texts.tactic_skewer(k, "Ra4+", ("king", "e4"), ("queen", "g4")),
+            texts.tactic_discovered(k, "Nf5", ("rook", "d1"), ("queen", "d8")),
+            texts.tactic_discovered_check(k, "Nc5+"),
+            texts.tactic_double_check(k, "Nf6+"),
+            texts.tactic_attraction(k, "Rh8+", "h8", "king"),
+            texts.tactic_back_rank_mate(k, "Ra8#"),
+            texts.tactic_smothered_mate(k, "Nf7#"),
+        ]
+        for text in phrases:
+            assert text.endswith("."), text
+            cyrillic = any("а" <= c.lower() <= "я" or c in "ёЁ" for c in text)
+            assert cyrillic == russian, text
+    ru = RussianTexts()
+    # Feminine pieces take "вашу", masculine "вашего".
+    assert "вашу ладью" in ru.tactic_attraction("allowed", "Bxh7", "h7", "rook")
+    assert "вашего короля" in ru.tactic_attraction("allowed", "Rh8+", "h8", "king")

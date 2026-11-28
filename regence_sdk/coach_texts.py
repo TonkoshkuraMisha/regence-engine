@@ -15,6 +15,9 @@ from .schemas import MoveClassification
 Language = Literal["ru", "en"]
 LANGUAGES: tuple[Language, ...] = ("ru", "en")
 PawnWeakness = Literal["isolated_pawns", "doubled_pawns", "backward_pawns"]
+# Tactics (M16): whether the played move allowed the motif or the best move had it; piece names by type.
+TacticKind = Literal["allowed", "missed"]
+PieceName = Literal["king", "queen", "rook", "bishop", "knight", "pawn", "piece"]
 
 # --------------------------------------------------------------------------- Russian helpers
 # Accusative forms (one / few / many) for "вы теряете ..." and "забирает ...".
@@ -26,6 +29,18 @@ PIECE_FORMS_RU: dict[str, tuple[str, str, str]] = {
     "pawns": ("пешку", "пешки", "пешек"),
 }
 MOVE_FORMS_RU = ("ход", "хода", "ходов")
+# One piece in the cases the tactic phrases need: nominative, genitive, dative, accusative, instrumental.
+PIECE_CASES_RU: dict[PieceName, tuple[str, str, str, str, str]] = {
+    "king": ("король", "короля", "королю", "короля", "королём"),
+    "queen": ("ферзь", "ферзя", "ферзю", "ферзя", "ферзём"),
+    "rook": ("ладья", "ладьи", "ладье", "ладью", "ладьёй"),
+    "bishop": ("слон", "слона", "слону", "слона", "слоном"),
+    "knight": ("конь", "коня", "коню", "коня", "конём"),
+    "pawn": ("пешка", "пешки", "пешке", "пешку", "пешкой"),
+    "piece": ("фигура", "фигуры", "фигуре", "фигуру", "фигурой"),
+}
+_GEN, _DAT, _ACC, _INS = 1, 2, 3, 4
+_FEMININE_RU: frozenset[PieceName] = frozenset({"rook", "pawn", "piece"})
 PAWN_FORMS_RU = ("пешку", "пешки", "пешек")
 
 
@@ -142,6 +157,22 @@ class CoachTexts(Protocol):
     def summary_head_mate(self, p: str, cls: MoveClassification) -> str: ...
     def summary_head(self, p: str, cls: MoveClassification, delta_cp: int, b: str) -> str: ...
     def summary_fallback(self, b: str) -> str: ...
+    # tactics (M16): `san` is the motif's move, squares are coordinates such as "e4"
+    def tactic_hanging(self, kind: TacticKind, san: str, piece: PieceName, square: str) -> str: ...
+    def tactic_fork(
+        self, kind: TacticKind, san: str, piece: PieceName, targets: list[tuple[PieceName, str]]
+    ) -> str: ...
+    def tactic_skewer(
+        self, kind: TacticKind, san: str, front: tuple[PieceName, str], back: tuple[PieceName, str]
+    ) -> str: ...
+    def tactic_discovered(
+        self, kind: TacticKind, san: str, source: tuple[PieceName, str], target: tuple[PieceName, str]
+    ) -> str: ...
+    def tactic_discovered_check(self, kind: TacticKind, san: str) -> str: ...
+    def tactic_double_check(self, kind: TacticKind, san: str) -> str: ...
+    def tactic_attraction(self, kind: TacticKind, san: str, square: str, lured: PieceName) -> str: ...
+    def tactic_back_rank_mate(self, kind: TacticKind, san: str) -> str: ...
+    def tactic_smothered_mate(self, kind: TacticKind, san: str) -> str: ...
     # game report
     def side_name(self, side: Literal["white", "black"]) -> str: ...
     def report_side(
@@ -270,6 +301,55 @@ class RussianTexts:
 
     def summary_fallback(self, b: str) -> str:
         return f"Ход {b} сохраняет лучшую позицию."
+
+    def tactic_hanging(self, kind: TacticKind, san: str, piece: PieceName, square: str) -> str:
+        what = f"{PIECE_CASES_RU[piece][_ACC]} на {square} без размена: {san}."
+        return f"Соперник забирает {what}" if kind == "allowed" else f"Можно было забрать {what}"
+
+    def tactic_fork(self, kind: TacticKind, san: str, piece: PieceName, targets: list[tuple[PieceName, str]]) -> str:
+        hit = join_ru([f"{PIECE_CASES_RU[p][_DAT]} на {sq}" for p, sq in targets])
+        by = PIECE_CASES_RU[piece][_INS]
+        if kind == "allowed":
+            return f"Соперник отвечает вилкой {by}: {san} бьёт сразу по {hit}."
+        return f"Была вилка {by}: {san} с ударом сразу по {hit}."
+
+    def tactic_skewer(
+        self, kind: TacticKind, san: str, front: tuple[PieceName, str], back: tuple[PieceName, str]
+    ) -> str:
+        away = f"после ухода {PIECE_CASES_RU[front[0]][_GEN]} с {front[1]}"
+        lost = f"{PIECE_CASES_RU[back[0]][_ACC]} на {back[1]}"
+        if kind == "allowed":
+            return f"Соперник отвечает сквозным ударом {san}: {away} вы теряете {lost}."
+        return f"Был сквозной удар {san}: {away} можно было забрать {lost}."
+
+    def tactic_discovered(
+        self, kind: TacticKind, san: str, source: tuple[PieceName, str], target: tuple[PieceName, str]
+    ) -> str:
+        hit = f"{PIECE_CASES_RU[source[0]][_GEN]} с {source[1]} по {PIECE_CASES_RU[target[0]][_DAT]} на {target[1]}"
+        if kind == "allowed":
+            return f"Соперник отвечает вскрытым нападением {san}: открывается удар {hit}."
+        return f"Было вскрытое нападение {san}: открывался удар {hit}."
+
+    def tactic_discovered_check(self, kind: TacticKind, san: str) -> str:
+        return f"Соперник отвечает вскрытым шахом {san}." if kind == "allowed" else f"Был вскрытый шах {san}."
+
+    def tactic_double_check(self, kind: TacticKind, san: str) -> str:
+        return f"Соперник отвечает двойным шахом {san}." if kind == "allowed" else f"Был двойной шах {san}."
+
+    def tactic_attraction(self, kind: TacticKind, san: str, square: str, lured: PieceName) -> str:
+        whom = PIECE_CASES_RU[lured][_ACC]
+        if kind == "allowed":
+            yours = "вашу" if lured in _FEMININE_RU else "вашего"
+            return f"Соперник жертвует на {square} ({san}) и завлекает туда {yours} {whom}."
+        return f"Была завлекающая жертва {san}: она выводила {whom} соперника на {square} под удар."
+
+    def tactic_back_rank_mate(self, kind: TacticKind, san: str) -> str:
+        if kind == "allowed":
+            return f"Соперник ставит мат по последней горизонтали: {san}."
+        return f"Был мат по последней горизонтали: {san}."
+
+    def tactic_smothered_mate(self, kind: TacticKind, san: str) -> str:
+        return f"Соперник ставит спёртый мат: {san}." if kind == "allowed" else f"Был спёртый мат: {san}."
 
     def side_name(self, side: Literal["white", "black"]) -> str:
         return "Белые" if side == "white" else "Чёрные"
@@ -404,6 +484,65 @@ class EnglishTexts:
 
     def summary_fallback(self, b: str) -> str:
         return f"{b} keeps the better position."
+
+    def tactic_hanging(self, kind: TacticKind, san: str, piece: PieceName, square: str) -> str:
+        if kind == "allowed":
+            return f"Your opponent wins the {piece} on {square} for nothing: {san}."
+        return f"You could have won the {piece} on {square} for nothing: {san}."
+
+    def tactic_fork(self, kind: TacticKind, san: str, piece: PieceName, targets: list[tuple[PieceName, str]]) -> str:
+        hit = join_en([f"the {p} on {sq}" for p, sq in targets])
+        if kind == "allowed":
+            return f"Your opponent replies with a {piece} fork: {san} hits {hit}."
+        return f"There was a {piece} fork: {san} hits {hit}."
+
+    def tactic_skewer(
+        self, kind: TacticKind, san: str, front: tuple[PieceName, str], back: tuple[PieceName, str]
+    ) -> str:
+        if kind == "allowed":
+            return (
+                f"Your opponent replies with the skewer {san}: once your {front[0]} on {front[1]} moves, "
+                f"you lose the {back[0]} on {back[1]}."
+            )
+        return (
+            f"There was a skewer, {san}: once the {front[0]} on {front[1]} moved, "
+            f"the {back[0]} on {back[1]} could be taken."
+        )
+
+    def tactic_discovered(
+        self, kind: TacticKind, san: str, source: tuple[PieceName, str], target: tuple[PieceName, str]
+    ) -> str:
+        hit = f"the {source[0]} on {source[1]}"
+        if kind == "allowed":
+            return (
+                f"Your opponent replies with a discovered attack, {san}: {hit} now hits the {target[0]} on {target[1]}."
+            )
+        return f"There was a discovered attack, {san}: {hit} would hit the {target[0]} on {target[1]}."
+
+    def tactic_discovered_check(self, kind: TacticKind, san: str) -> str:
+        if kind == "allowed":
+            return f"Your opponent replies with a discovered check, {san}."
+        return f"There was a discovered check, {san}."
+
+    def tactic_double_check(self, kind: TacticKind, san: str) -> str:
+        if kind == "allowed":
+            return f"Your opponent replies with a double check, {san}."
+        return f"There was a double check, {san}."
+
+    def tactic_attraction(self, kind: TacticKind, san: str, square: str, lured: PieceName) -> str:
+        if kind == "allowed":
+            return f"Your opponent sacrifices on {square} ({san}) to lure your {lured} there."
+        return f"There was a decoy sacrifice, {san}, luring the opponent's {lured} to {square}."
+
+    def tactic_back_rank_mate(self, kind: TacticKind, san: str) -> str:
+        if kind == "allowed":
+            return f"Your opponent mates on the back rank: {san}."
+        return f"There was a back-rank mate: {san}."
+
+    def tactic_smothered_mate(self, kind: TacticKind, san: str) -> str:
+        if kind == "allowed":
+            return f"Your opponent gives a smothered mate: {san}."
+        return f"There was a smothered mate: {san}."
 
     def side_name(self, side: Literal["white", "black"]) -> str:
         return "White" if side == "white" else "Black"

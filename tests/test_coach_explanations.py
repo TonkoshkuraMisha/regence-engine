@@ -148,20 +148,26 @@ def test_mate_overrides() -> None:
 _CYRILLIC = re.compile(r"[а-яё]", re.IGNORECASE)
 
 
+_SQUARE = re.compile(r"\b[a-h][1-8]\b")
+
+
 def _assert_russian(text: str, sans: list[str]) -> None:
-    """Russian prose: Cyrillic present, and no Latin letters outside move notation."""
+    """Russian prose: Cyrillic present, and no Latin letters outside move notation and squares (e4)."""
     assert _CYRILLIC.search(text), text
     stripped = text
     for san in sorted(set(sans), key=len, reverse=True):
         stripped = stripped.replace(san, "")
+    stripped = _SQUARE.sub("", stripped)
     assert not re.search(r"[A-Za-z]", stripped), (text, stripped)
 
 
 def _assert_all_russian(e: MoveExplanation) -> None:
-    sans = [*e.best_line_san, *e.played_line_san, e.best_san, e.played_san]
+    sans = [*e.best_line_san, *e.played_line_san, e.best_san, e.played_san, *(t.san for t in e.tactics)]
     _assert_russian(e.summary, sans)
     for insight in e.insights:
         _assert_russian(insight.message, sans)
+    for tactic in e.tactics:
+        _assert_russian(tactic.message, sans)
 
 
 async def _explain(engine: EngineClient, fen: str, move: str) -> MoveExplanation:
@@ -306,6 +312,16 @@ _SAMPLE_ARGS: dict[str, object] = {
     "side": "white",
     "accuracy": 87,
     "errors": {MoveClassification.BLUNDER: 1, MoveClassification.INACCURACY: 2},
+    "kind": "allowed",
+    "san": "Nc7+",
+    "piece": "knight",
+    "square": "e4",
+    "targets": [("rook", "a8"), ("king", "e8")],
+    "front": ("king", "e4"),
+    "back": ("queen", "g4"),
+    "source": ("rook", "d1"),
+    "target": ("queen", "d8"),
+    "lured": "king",
 }
 _PHRASES = sorted(name for name in vars(CoachTexts) if not name.startswith("_") and callable(vars(CoachTexts)[name]))
 
@@ -343,7 +359,7 @@ def test_english_phrases_name_counts_and_moves() -> None:
 
 
 def _assert_english(e: MoveExplanation) -> None:
-    for text in [e.summary, *(i.message for i in e.insights)]:
+    for text in [e.summary, *(i.message for i in e.insights), *(t.message for t in e.tactics)]:
         assert not _CYRILLIC.search(text), text
 
 
@@ -352,9 +368,13 @@ async def test_english_explanations_on_real_positions(engine: EngineClient) -> N
         raw = await engine.analyze_move(move, fen, depth=DEPTH, multipv=3)
         ru, en = CoachInterpreter().interpret(raw), CoachInterpreter(language="en").interpret(raw)
         # The language changes only the words: verdict, motif and root causes are the same.
-        assert en.model_dump(exclude={"summary", "insights"}) == ru.model_dump(exclude={"summary", "insights"})
+        words = {"summary", "insights", "tactics"}
+        assert en.model_dump(exclude=words) == ru.model_dump(exclude=words)
         assert [(i.term, i.category, i.impact_cp) for i in en.insights] == [
             (i.term, i.category, i.impact_cp) for i in ru.insights
+        ]
+        assert [t.model_dump(exclude={"message"}) for t in en.tactics] == [
+            t.model_dump(exclude={"message"}) for t in ru.tactics
         ]
         _assert_english(en)
         return en

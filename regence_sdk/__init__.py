@@ -40,6 +40,7 @@ from .schemas import (
     PersonalityEcho,
     ReplayPly,
     ReplayResult,
+    TacticInsight,
 )
 
 __version__ = "0.2.0"
@@ -88,6 +89,7 @@ __all__ = [
     "ReplayPly",
     "ReplayResult",
     "SideReport",
+    "TacticInsight",
     "__version__",
     "available_profiles",
     "coach_game",

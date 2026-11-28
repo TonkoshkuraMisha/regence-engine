@@ -17,6 +17,7 @@ catalogue of meaningful mutants also avoids thousands of equivalent ones.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import subprocess
 import sys
 import time
@@ -260,6 +261,22 @@ MUTANTS: tuple[Mutant, ...] = (
         ("tests/test_motifs.py",),
         "analyze_move reports the best line's motifs for the played line",
     ),
+    Mutant(
+        "coach-tactic-first",
+        "regence_sdk/coach_interpreter.py",
+        "        if tactics and not _mate_involved(best, played):",
+        "        if False:",
+        ("tests/test_coach_tactics.py",),
+        "the summary names an evaluation domain instead of the tactic",
+    ),
+    Mutant(
+        "coach-missed-own-motif",
+        "regence_sdk/coach_interpreter.py",
+        "lambda m: m.side == mover and (m.ply in (0, 2)",
+        "lambda m: m.side != mover and (m.ply in (0, 2)",
+        ("tests/test_coach_tactics.py",),
+        "a motif of the opponent in the best line is called a missed chance",
+    ),
 )
 
 
@@ -289,6 +306,17 @@ def check_catalogue(mutants: Sequence[Mutant], root: Path = ROOT) -> None:
         raise CatalogueError(problems)
 
 
+def drop_bytecode(path: Path) -> None:
+    """Removes the cached bytecode of a Python source.
+
+    CPython trusts a .pyc whose recorded source size and mtime (whole seconds) match. A mutant of the same length
+    written and restored within one second would otherwise run as stale bytecode: the mutant's code after the
+    restore, or the original code while the mutant is in place.
+    """
+    if path.suffix == ".py":
+        Path(importlib.util.cache_from_source(str(path))).unlink(missing_ok=True)
+
+
 class Applied:
     """Context manager: the mutant is in the file while inside, the original bytes are back afterwards."""
 
@@ -303,10 +331,12 @@ class Applied:
         if text.count(self.mutant.old) != 1:
             raise CatalogueError([f"{self.mutant.id}: the text to replace does not occur exactly once"])
         self.path.write_bytes(text.replace(self.mutant.old, self.mutant.new).encode("utf-8"))
+        drop_bytecode(self.path)
         return self
 
     def __exit__(self, *exc: object) -> None:
         self.path.write_bytes(self.original)
+        drop_bytecode(self.path)
 
 
 def check_commands(mutant: Mutant, build_dir: Path) -> list[list[str]]:

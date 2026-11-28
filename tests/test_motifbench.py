@@ -62,7 +62,7 @@ def test_select_keeps_file_order_and_the_golden_set_filter() -> None:
 
 
 def _motif(name: MotifName, ply: int) -> Motif:
-    return Motif(motif=name, ply=ply, side="white", move="b5c7", san="Nc7+", squares=["c7"])
+    return Motif(motif=name, ply=ply, side="white", move="b5c7", san="Nc7+", squares=["c7"], pieces=["N"])
 
 
 def test_only_the_solvers_plies_count() -> None:

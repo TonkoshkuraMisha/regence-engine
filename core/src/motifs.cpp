@@ -239,7 +239,13 @@ private:
         m.ply = k;
         m.side = steps_[k].side;
         m.move = steps_[k].move;
-        for (const int sq : squares) m.squares.emplace_back(sq);
+        const Step& st = steps_[k];
+        for (const int sq : squares) {
+            m.squares.emplace_back(sq);
+            const bool taken = (kind == MotifKind::HANGING_PIECE || kind == MotifKind::REMOVAL_OF_DEFENDER) &&
+                               st.capture && sq == st.captured_sq;
+            m.pieces.push_back(taken ? st.before.at(Square(sq)) : st.after.at(Square(sq)));
+        }
         found_.push_back(std::move(m));
     }
 
@@ -566,6 +572,16 @@ void write_motifs(JsonWriter& w, const Board& start, const std::vector<Move>& li
             .key("squares")
             .begin_array();
         for (const Square& sq : m.squares) w.value(static_cast<std::string>(sq));
+        w.end_array().key("pieces").begin_array();
+        for (const Piece& p : m.pieces) {
+            if (p == Piece::NONE) {
+                w.null();
+                continue;
+            }
+            const char letter = "pnbrqk"[static_cast<int>(p.type())];
+            const std::string text(1, p.color() == Color::WHITE ? static_cast<char>(letter - 'a' + 'A') : letter);
+            w.value(text);
+        }
         w.end_array().end_object();
     }
     w.end_array();

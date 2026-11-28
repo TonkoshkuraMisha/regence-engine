@@ -7,7 +7,7 @@ centipawn floor, root causes ranked over ``delta_trace``, and feature-diff expla
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Literal
 
 from .coach_texts import (
@@ -17,6 +17,8 @@ from .coach_texts import (
     CoachTexts,
     Language,
     PawnWeakness,
+    PieceName,
+    TacticKind,
     coach_texts,
     format_pawns,
     join_ru,
@@ -25,17 +27,54 @@ from .coach_texts import (
 )
 from .engine_client import EngineClient
 from .schemas import (
+    MOTIF_NAMES,
     AnalyzeMoveResult,
     Candidate,
     CoachingInsight,
     EvalTrace,
+    Motif,
     MoveClassification,
     MoveExplanation,
     Side,
+    TacticInsight,
     opposite,
 )
 
 TACTICAL_TERMS = frozenset({"material", "threats"})
+# The motifs the coach names (ARCHITECTURE §7): precision against the Lichess tags at least 50 % (§11.4).
+COACH_MOTIFS = frozenset(
+    {
+        "hanging_piece",
+        "fork",
+        "skewer",
+        "discovered_attack",
+        "discovered_check",
+        "double_check",
+        "attraction",
+        "back_rank_mate",
+        "smothered_mate",
+    }
+)
+MATE_PATTERNS = frozenset({"back_rank_mate", "smothered_mate"})
+_PIECE_NAMES: dict[str, PieceName] = {
+    "k": "king",
+    "q": "queen",
+    "r": "rook",
+    "b": "bishop",
+    "n": "knight",
+    "p": "pawn",
+}
+
+
+def _piece(letter: str | None) -> PieceName:
+    return _PIECE_NAMES.get(letter.lower(), "piece") if letter else "piece"
+
+
+def _first(motifs: Iterable[Motif], keep: Callable[[Motif], bool]) -> Motif | None:
+    chosen = [m for m in motifs if m.motif in COACH_MOTIFS and keep(m)]
+    return min(chosen, key=lambda m: (m.ply, MOTIF_NAMES.index(m.motif)), default=None)
+
+
 __all__ = [
     "MOVE_FORMS_RU",
     "PAWN_FORMS_RU",
@@ -170,6 +209,7 @@ class CoachInterpreter:
         )
         deltas = dict(raw.delta_trace.terms)
         insights = [] if cls == MoveClassification.BEST else self._insights(raw, deltas)
+        tactics = self._tactics(raw, cls)
         return MoveExplanation(
             fen=raw.fen,
             side_to_move=raw.side_to_move,
@@ -188,7 +228,8 @@ class CoachInterpreter:
             best_mate=best.mate,
             term_deltas=deltas,
             insights=insights,
-            summary=self._summary(self.texts, raw, cls, insights),
+            tactics=tactics,
+            summary=self._summary(self.texts, raw, cls, insights, tactics),
             best_line_san=best.pv_san,
             played_line_san=played.pv_san,
         )
@@ -207,6 +248,61 @@ class CoachInterpreter:
             return "positional"
         tactical = sum(v for k, v in losses.items() if k in TACTICAL_TERMS)
         return "tactical" if tactical >= self.t.tactical_share * total else "positional"
+
+    # ------------------------------------------------------------------ tactics
+    def _tactics(self, raw: AnalyzeMoveResult, cls: MoveClassification) -> list[TacticInsight]:
+        if raw.motifs is None or cls.severity < MoveClassification.INACCURACY.severity:
+            return []
+        mover = raw.side_to_move
+        out: list[TacticInsight] = []
+        allowed = _first(raw.motifs.played, lambda m: m.side != mover and (m.ply in (1, 3) or m.motif in MATE_PATTERNS))
+        if allowed is not None:
+            out.append(self._tactic(allowed, "allowed", raw.played))
+        own = {m.motif for m in raw.motifs.played if m.side == mover}
+        missed = _first(
+            raw.motifs.best,
+            lambda m: m.side == mover and (m.ply in (0, 2) or m.motif in MATE_PATTERNS) and m.motif not in own,
+        )
+        if missed is not None:
+            out.append(self._tactic(missed, "missed", raw.best))
+        return out
+
+    def _tactic(self, m: Motif, kind: TacticKind, line: Candidate) -> TacticInsight:
+        return TacticInsight(
+            motif=m.motif,
+            kind=kind,
+            ply=m.ply,
+            move=m.move,
+            san=m.san,
+            squares=m.squares,
+            pieces=m.pieces,
+            message=self._tactic_message(m, kind, line),
+        )
+
+    def _tactic_message(self, m: Motif, kind: TacticKind, line: Candidate) -> str:
+        t, sq, pc = self.texts, m.squares, [_piece(p) for p in m.pieces]
+        if m.motif == "hanging_piece":
+            return t.tactic_hanging(kind, m.san, pc[0], sq[0])
+        if m.motif == "fork":
+            return t.tactic_fork(kind, m.san, pc[0], list(zip(pc[1:], sq[1:], strict=True)))
+        if m.motif == "skewer":
+            return t.tactic_skewer(kind, m.san, (pc[1], sq[1]), (pc[2], sq[2]))
+        if m.motif == "discovered_attack":
+            return t.tactic_discovered(kind, m.san, (pc[0], sq[0]), (pc[1], sq[1]))
+        if m.motif == "discovered_check":
+            return t.tactic_discovered_check(kind, m.san)
+        if m.motif == "double_check":
+            return t.tactic_double_check(kind, m.san)
+        if m.motif == "attraction":
+            # The piece that took the sacrifice: the SAN of the next move of the line names it (Kxh8, Qxf7).
+            reply = line.pv_san[m.ply + 1] if m.ply + 1 < len(line.pv_san) else ""
+            lured: PieceName = "king" if reply.startswith("K") else "queen" if reply.startswith("Q") else "piece"
+            return t.tactic_attraction(kind, m.san, sq[0], lured)
+        if m.motif == "back_rank_mate":
+            return t.tactic_back_rank_mate(kind, m.san)
+        if m.motif == "smothered_mate":
+            return t.tactic_smothered_mate(kind, m.san)
+        raise ValueError(f"the coach does not name the motif {m.motif}")
 
     # ------------------------------------------------------------------ insights
     def _insights(self, raw: AnalyzeMoveResult, deltas: dict[str, int]) -> list[CoachingInsight]:
@@ -334,7 +430,11 @@ class CoachInterpreter:
     # ------------------------------------------------------------------ summary
     @staticmethod
     def _summary(
-        texts: CoachTexts, raw: AnalyzeMoveResult, cls: MoveClassification, insights: list[CoachingInsight]
+        texts: CoachTexts,
+        raw: AnalyzeMoveResult,
+        cls: MoveClassification,
+        insights: list[CoachingInsight],
+        tactics: list[TacticInsight],
     ) -> str:
         best, played = raw.best, raw.played
         if cls == MoveClassification.BEST:
@@ -345,6 +445,8 @@ class CoachInterpreter:
             head = texts.summary_head_mate(played.san, cls)
         else:
             head = texts.summary_head(played.san, cls, raw.delta_cp, best.san)
+        if tactics and not _mate_involved(best, played):
+            return f"{head} {tactics[0].message}"
         if insights:
             return f"{head} {insights[0].message}"
         return f"{head} {texts.summary_fallback(best.san)}"

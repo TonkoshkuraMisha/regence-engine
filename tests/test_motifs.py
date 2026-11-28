@@ -18,6 +18,7 @@ FORK = {
     "move": "b5c7",
     "san": "Nc7+",
     "squares": ["c7", "a8", "e8"],
+    "pieces": ["N", "r", "k"],
 }
 # Black to move; Rb2 leaves the back rank to Ra8+ and Rxb8#.
 BACK_RANK_FEN = "6k1/5ppp/8/8/8/8/r7/R5K1 b - - 0 1"
@@ -36,7 +37,8 @@ async def test_motifs_command_reports_the_motifs_of_a_line(raw: RawEngine) -> No
     line, _ = await raw.expect("motifs ")
     assert line == (
         'motifs {"fen":"r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1","moves":["b5c7","e8e7","c7a8"],"quiet_moves":[],"motifs":['
-        '{"motif":"fork","ply":0,"side":"white","move":"b5c7","san":"Nc7+","squares":["c7","a8","e8"]}]}'
+        '{"motif":"fork","ply":0,"side":"white","move":"b5c7","san":"Nc7+","squares":["c7","a8","e8"],'
+        '"pieces":["N","r","k"]}]}'
     )
 
 
@@ -109,6 +111,7 @@ async def test_analyze_move_names_the_tactic_the_played_move_allows(engine: Engi
     assert {("mate", "white"), ("back_rank_mate", "white")} <= played
     mate = next(m for m in result.motifs.played if m.motif == "back_rank_mate")
     assert mate.squares == ["g8", "b8"]
+    assert mate.pieces == ["k", "R"]
     assert mate.san == "Rxb8#"
     # The motif's move is the move of its ply in the played line (the PV, then the quiescence extension).
     assert result.played.pv[mate.ply] == mate.move
@@ -149,3 +152,11 @@ def test_motif_names_are_exactly_the_spec_table() -> None:
     )
     with pytest.raises(ValueError, match="motif"):
         Motif.model_validate(FORK | {"motif": "zwischenzug"})
+
+
+async def test_pieces_name_the_captured_piece_and_empty_squares(engine: EngineClient) -> None:
+    hanging = await engine.motifs(["d1d5"], fen="4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1")
+    assert [(m.motif, m.squares, m.pieces) for m in hanging.motifs] == [("hanging_piece", ["d5"], ["n"])]
+    # Deflection: the sacrifice square holds the defender that took it, z (h5) the queen it no longer guards.
+    deflection = await engine.motifs(["a4e4", "f6e4", "e2h5"], fen="4k3/8/5n2/7q/R7/8/4B3/6K1 w - - 0 1")
+    assert [(m.squares, m.pieces) for m in deflection.motifs if m.motif == "deflection"] == [(["e4", "h5"], ["R", "q"])]

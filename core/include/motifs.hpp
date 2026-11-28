@@ -56,6 +56,8 @@ struct Motif {
     chess::Color side = chess::Color::WHITE;  // the side that made that move
     chess::Move move{};
     std::vector<chess::Square> squares;  // as listed per motif in §6.7
+    // The piece on each square after the move; for the captured piece of hanging_piece / removal_of_defender, it.
+    std::vector<chess::Piece> pieces;
 };
 
 // The motifs of `line` played from `start`, ordered by ply, then by kind. Every move must be legal.

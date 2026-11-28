@@ -3,6 +3,8 @@ the report (M14 nightly mutation testing). The full run itself is the nightly CI
 
 from __future__ import annotations
 
+import importlib.util
+import py_compile
 import sys
 from pathlib import Path
 
@@ -55,6 +57,22 @@ def test_applied_restores_the_exact_bytes_also_on_error(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError), Applied(m, tmp_path):
         raise RuntimeError("check crashed")
     assert path.read_bytes() == original
+
+
+def test_applied_drops_the_bytecode_of_a_python_mutant(tmp_path: Path) -> None:
+    # A same-length mutant restored within one second keeps size and mtime (in whole seconds): CPython would run
+    # the bytecode compiled from the mutant after the restore (found while adding the coach mutants).
+    path = tmp_path / "regence_sdk" / "x.py"
+    path.parent.mkdir()
+    path.write_text("def f(a, b):\n    return a == b\n", encoding="utf-8")
+    cached = Path(importlib.util.cache_from_source(str(path)))
+    m = Mutant("eq", "regence_sdk/x.py", "a == b", "a != b", ("tests/test_x.py",), "equality flipped")
+    py_compile.compile(str(path), cfile=str(cached))  # bytecode of the original
+    with Applied(m, tmp_path):
+        assert not cached.exists()
+        py_compile.compile(str(path), cfile=str(cached))  # what the mutant's check run leaves behind
+    assert not cached.exists()
+    assert path.read_text(encoding="utf-8").endswith("a == b\n")
 
 
 def test_check_commands_build_cpp_mutants_and_run_their_checks(tmp_path: Path) -> None:
