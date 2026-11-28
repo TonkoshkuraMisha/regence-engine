@@ -31,6 +31,7 @@ from .schemas import (
     EvalParameters,
     EvalTrace,
     InfoLine,
+    MotifsResult,
     PerftResult,
     PersonalityEcho,
     ReplayResult,
@@ -58,9 +59,10 @@ NEUTRAL_PERSONALITY: dict[str, Any] = {
 }
 PROTOCOL_VERSION = 1  # major version of the wire protocol this SDK speaks (ARCHITECTURE §6.2)
 PROTOCOL_COMMAND = "protocol"
-# Highest minor protocol version this SDK knows: 1 = request ids. The SDK numbers its JSON requests only when the
-# engine reports a minor version of at least 1, so 0.2.0 engines (no "minor") keep working.
-PROTOCOL_MINOR = 1
+# Highest minor protocol version this SDK knows: 1 = request ids, 2 = tactical motifs. The SDK numbers its JSON
+# requests only when the engine reports a minor version of at least 1, so 0.2.0 engines (no "minor") keep working;
+# `analyze_move` replies of engines below 1.2 have no motifs (AnalyzeMoveResult.motifs is None).
+PROTOCOL_MINOR = 2
 _BINARY_NAME = "regence_engine.exe" if sys.platform == "win32" else "regence_engine"
 BUNDLED_ENGINE = Path(__file__).parent / "bin" / _BINARY_NAME  # present in the platform wheels (tools/wheel.py)
 
@@ -640,6 +642,19 @@ class EngineClient:
         async with self._lock:
             data = await self._json_command(command, "replay")
         return ReplayResult.model_validate(data)
+
+    async def motifs(
+        self, line: Iterable[str], fen: str | None = None, moves: Iterable[str] | None = None
+    ) -> MotifsResult:
+        """Tactical motifs of ``line`` (UCI or SAN) played from the position ``fen`` + ``moves`` (ARCHITECTURE §6.7).
+
+        An illegal move raises :class:`EngineCommandError` naming its ply (counted from 1).
+        """
+        tokens = list(line)
+        async with self._lock:
+            await self._position_locked(fen, moves)
+            data = await self._json_command("motifs" + (" moves " + " ".join(tokens) if tokens else ""), "motifs")
+        return MotifsResult.model_validate(data)
 
     async def load_book(self, path: str | os.PathLike[str] | None) -> None:
         """Loads a human opening book file (``BookFile``); None unloads it. A bad file raises

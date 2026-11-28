@@ -54,6 +54,7 @@ add_library(regence_core STATIC
     core/src/uci_tools.cpp
     core/src/uci_parse.cpp
     core/src/analysis.cpp
+    core/src/motifs.cpp
     core/src/personality_json.cpp
     core/src/json_writer.cpp
     core/src/diagnostics.cpp
@@ -100,6 +101,7 @@ if(REGENCE_UNIT_TESTS)
         tests/cpp/unit_parse.cpp
         tests/cpp/unit_engine.cpp
         tests/cpp/unit_bot.cpp
+        tests/cpp/unit_motifs.cpp
     )
     target_link_libraries(regence_unit PRIVATE regence_core)
     target_include_directories(regence_unit SYSTEM PRIVATE ${doctest_SOURCE_DIR}/doctest)

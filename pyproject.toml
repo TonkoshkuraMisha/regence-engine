@@ -105,4 +105,4 @@ patch = ["subprocess"]
 skip_empty = true
 # Floor for `pytest --cov` (CI Linux job). First measurement 2026-11-27 on Windows: 77.6 % (SDK 94-100 %); 75 until
 # the first Linux measurement, then raised to it. Never lowered without the user's decision (CLAUDE.md §5).
-fail_under = 75
+fail_under = 78

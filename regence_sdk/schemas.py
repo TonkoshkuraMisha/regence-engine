@@ -170,6 +170,65 @@ class DeltaTrace(_Model):
         return v
 
 
+# Tactical motifs (ARCHITECTURE.md §6.7), in the order of the spec table.
+MOTIF_NAMES: tuple[str, ...] = (
+    "hanging_piece",
+    "fork",
+    "pin",
+    "skewer",
+    "discovered_attack",
+    "discovered_check",
+    "double_check",
+    "removal_of_defender",
+    "deflection",
+    "attraction",
+    "trapped_piece",
+    "mate",
+    "back_rank_mate",
+    "smothered_mate",
+)
+MotifName = Literal[
+    "hanging_piece",
+    "fork",
+    "pin",
+    "skewer",
+    "discovered_attack",
+    "discovered_check",
+    "double_check",
+    "removal_of_defender",
+    "deflection",
+    "attraction",
+    "trapped_piece",
+    "mate",
+    "back_rank_mate",
+    "smothered_mate",
+]
+
+
+class Motif(_Model):
+    """A tactical motif at one ply of a line (ARCHITECTURE.md §6.7)."""
+
+    motif: MotifName
+    ply: int = Field(ge=0, description="Index of the move in the line")
+    side: Side = Field(description="The side that made that move")
+    move: str
+    san: str
+    squares: list[str] = Field(description="The squares of the motif, as listed per motif in §6.7")
+
+
+class MotifLines(_Model):
+    best: list[Motif]
+    played: list[Motif]
+
+
+class MotifsResult(_Model):
+    """``motifs``: the motifs of a line played from the current position (ARCHITECTURE.md §6.2, §6.7)."""
+
+    fen: str
+    moves: list[str]
+    motifs: list[Motif]
+
+
 class AnalyzeMoveResult(_Model):
     """Reply to ``analyze_move`` (ARCHITECTURE.md §6.4)."""
 
@@ -191,6 +250,7 @@ class AnalyzeMoveResult(_Model):
     best_leaf_trace: EvalTrace
     played_leaf_trace: EvalTrace
     delta_trace: DeltaTrace
+    motifs: MotifLines | None = Field(default=None, description="Protocol 1.2; None from older engines")
 
 
 class BotSettings(_Model):

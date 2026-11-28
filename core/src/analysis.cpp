@@ -70,11 +70,18 @@ private:
     Personality saved_;
 };
 
-// Plays `pv` from `root` and extends it by quiescence to a quiet leaf.
-Board quiet_leaf(Searcher& searcher, const Board& root, const std::vector<Move>& pv) {
+// `pv` followed by the quiescence moves that lead from its end to a quiet leaf.
+std::vector<Move> quiet_line(Searcher& searcher, const Board& root, const std::vector<Move>& pv) {
     Board b = root;
     for (const Move& m : pv) b.makeMove(m);
-    for (const Move& m : searcher.quiescence_line(b)) b.makeMove(m);
+    std::vector<Move> line = pv;
+    for (const Move& m : searcher.quiescence_line(b)) line.push_back(m);
+    return line;
+}
+
+Board played_out(const Board& root, const std::vector<Move>& line) {
+    Board b = root;
+    for (const Move& m : line) b.makeMove(m);
     return b;
 }
 
@@ -169,9 +176,13 @@ std::optional<MoveAnalysis> analyze_move(Searcher& searcher, const Board& root, 
         a.time_ms =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
         a.is_best = a.best.move == played;
-        a.best_leaf = quiet_leaf(searcher, root, a.best.pv);
-        a.played_leaf = a.is_best ? a.best_leaf : quiet_leaf(searcher, root, a.played_line.pv);
+        a.best_moves = quiet_line(searcher, root, a.best.pv);
+        a.played_moves = a.is_best ? a.best_moves : quiet_line(searcher, root, a.played_line.pv);
     }
+    a.best_leaf = played_out(root, a.best_moves);
+    a.played_leaf = played_out(root, a.played_moves);
+    a.best_motifs = detect_motifs(root, a.best_moves);
+    a.played_motifs = a.is_best ? a.best_motifs : detect_motifs(root, a.played_moves);
     const Evaluator& ev = searcher.evaluator();
     a.best_trace = ev.trace(a.best_leaf);
     a.played_trace = ev.trace(a.played_leaf);
@@ -255,7 +266,11 @@ std::string move_analysis_json(const MoveAnalysis& a, const Evaluator& evaluator
     w.key("delta_trace").begin_object().field("perspective", side_name(a.root)).field("total", a.delta_total);
     w.key("terms").begin_object();
     for (std::size_t t = 0; t < a.delta_terms.size(); ++t) w.field(TERM_NAMES[t], a.delta_terms[t]);
-    w.end_object().end_object().end_object();
+    w.end_object().end_object().key("motifs").begin_object().key("best");
+    write_motifs(w, a.root, a.best_moves, a.best_motifs, chess960);
+    w.key("played");
+    write_motifs(w, a.root, a.played_moves, a.played_motifs, chess960);
+    w.end_object().end_object();
     return w.str();
 }
 

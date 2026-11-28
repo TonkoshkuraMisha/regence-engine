@@ -86,9 +86,12 @@ jobs:
       - name: Tests against the instrumented engine (wall-clock tests skipped)
         run: uv run pytest -m "not timing" --cov --cov-report=term --cov-report=xml:coverage-python.xml
 
+      # The evaluator's inner lambda runs about 4.4e9 times in this test run, above gcovr's 2^32 "suspicious hits"
+      # limit (meant for corrupted counters); the counts are real, so that check only warns.
       - name: Core line coverage (gcovr)
         run: |
           uvx --from gcovr==8.8 gcovr -r . --filter 'core/' --exclude 'core/src/eval_params_default.inc' \
+            --gcov-ignore-parse-errors=suspicious_hits.warn \
             --xml coverage-cpp.xml --html-details coverage-cpp.html --print-summary build
 
       - uses: actions/upload-artifact@v7

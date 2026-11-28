@@ -308,12 +308,13 @@ book of §5.6; an empty value or `<empty>` unloads it; a file that cannot be rea
 |---|---|
 | `perft <d>` | `perft {"depth":d,"nodes":n,"time_ms":t,"nps":r}` |
 | `divide <d>` (alias: `go perft <d>`) | `divide {"depth":d,"nodes":n,"time_ms":t,"nps":r,"moves":{"e2e4":n,...}}` |
-| `protocol` | `protocol {"version":N,"minor":m}`: the major version of this wire protocol (now 1) and its minor version (now 1). The major version changes when a reply loses or renames a field or a command changes meaning; new commands, options and fields raise only the minor version. Minor versions: 0 = no `minor` member (0.2.0 engines), 1 = request ids (above). `EngineClient.start()` sends it right after `uciok` and raises `EngineError` naming both versions when the engine's differs from the SDK's, or when the engine does not know the command (an engine older than the protocol version). Extra parameters → `error {"command":"protocol",...}` |
+| `protocol` | `protocol {"version":N,"minor":m}`: the major version of this wire protocol (now 1) and its minor version (now 2). The major version changes when a reply loses or renames a field or a command changes meaning; new commands, options and fields raise only the minor version. Minor versions: 0 = no `minor` member (0.2.0 engines), 1 = request ids (above), 2 = tactical motifs (`motifs` command and the `motifs` field of `analyze_move`, §6.7). `EngineClient.start()` sends it right after `uciok` and raises `EngineError` naming both versions when the engine's differs from the SDK's, or when the engine does not know the command (an engine older than the protocol version). Extra parameters → `error {"command":"protocol",...}` |
 | `d` | `fen <FEN>` |
 | `see <uci>` | `see {"move":uci,"value":cp}`: static exchange evaluation of a legal move (mover's gain) |
 | `replay [quiet] (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after,"check":b[,"quiet":b]},...],"outcome":o}`: replays a game without touching the current position (below) |
 | `book [elo <n>]` | `book {"loaded":b,"band":lo,"total":t,"moves":[{"move":uci,"san":s,"count":c},...]}`: the book moves of the current position for the band of *n* (default `TargetElo`), most frequent first (ties: move code order); `band` is the lower bound of that band, `null` with no book loaded (then `moves` is empty) |
 | `allocs` | `allocs {"count":n}`: global `operator new` calls since process start (diagnostic) |
+| `motifs [moves <m>...]` | `motifs {"fen":FEN,"moves":[uci...],"motifs":[Motif...]}`: the tactical motifs of a line played from the current position (§6.7); moves are UCI or SAN as in `replay`; the current position does not change. An illegal move → `error {"command":"motifs","message":"ply <n>: illegal move <m>"}` |
 | `bot_sample seed <s> draws <n> (weights <w>... \| elo <e> temperature <t0> complexity <c> scores <E>...)` | `bot_sample {"weights":[w,...],"draws":[{"u":u,"choice":i},...]}`: the bot sampler of §5.5 on given input, for parity tests (diagnostic). *s* 0..2⁶⁴−1 is used as is (0 is a valid seed here), *n* 1..1000, at most 256 weights or scores; with `scores` the weights come from §5.3 exactly as in a bot `go`. Weights and `u` are printed with 17 significant digits (exact round trip). Does not touch the bot's own stream |
 | `bench [depth <d>]` | `bench {"depth":d,"positions":8,"nodes":n,"time_ms":t,"nps":r,"per_position":[n1,...,n8]}` |
 
@@ -387,8 +388,12 @@ Output: `analyze_move <json>`:
  "played_leaf_trace":{EvalTrace},
  "delta_trace":{"perspective":"white|black","total":int,
                 "terms":{"material":int,"psqt":int,"pawn_structure":int,"mobility":int,
-                         "king_safety":int,"threats":int,"space_and_outposts":int,"tempo":int}}}
+                         "king_safety":int,"threats":int,"space_and_outposts":int,"tempo":int}},
+ "motifs":{"best":[Motif...],"played":[Motif...]}}
 ```
+
+`motifs` (protocol 1.2, §6.7): the motifs of the best line and of the played line, each line being the candidate's
+`pv` followed by the quiescence extension that leads to its quiet leaf (step 3). With `is_best` both lists are equal.
 
 `Candidate = {"move":uci,"san":SAN,"score_cp":int,"mate":int|null,"normalized_cp":int,"depth":int,"pv":[uci...],"pv_san":[SAN...]}` (side-to-move POV; a mate maps to `score_cp = ±(10000 − m)`).
 
@@ -430,6 +435,50 @@ Every known deviation from this spec has been closed; the list records where eac
 - ~~Complexity κ and weights~~: done in M4 (§5.2).
 - ~~Aspiration windows / board-history reservation~~: done in M3.
 
+### 6.7 Tactical motifs (M16)
+
+The coach names the tactic behind a move ("the knight fork on d4") instead of only the evaluation domains that
+moved. Motifs are found by pure analysis of a line of moves and of the positions along it
+(`core/src/motifs.cpp`); the evaluation and `EvalTrace` do not change (§3.4), and the detector runs only after a
+search, never inside it.
+
+**Notation.** A line is the moves m₀, m₁, … played from the position P₀; Pₖ is the position before mₖ, and the
+mover of mₖ is S (the attacker of that ply), E the other side. Piece values for comparisons: pawn 1, knight 3,
+bishop 3, rook 5, queen 9, king 100. A piece is *attacked* by a side when one of that side's pieces attacks its
+square in the current occupancy (pins and x-rays are not looked through); *defended* likewise by its own side.
+The *balance* of S in a position is S's material minus E's (pawn 100, knight and bishop 300, rook 500, queen 900).
+The line **confirms** a motif of ply k with threshold T when the line ends in checkmate of E, or the balance of S
+in the final position minus its balance in Pₖ is at least T. A *target* of a piece of S that has just moved is an
+E piece that it attacks and that is the king, or is worth more than the moved piece, or is not a pawn and not
+defended. Only the first 12 plies of a line are examined.
+
+| Motif | Rule at ply k (S makes mₖ, Pₖ₊₁ after it) | Confirmation | `squares` |
+|---|---|---|---|
+| `hanging_piece` | mₖ captures a knight, bishop, rook or queen of E that no E piece defended in Pₖ; when k > 0, E's last move left it so (in Pₖ₋₁ that square was not both attacked by S and undefended: a piece won by S's own fork or skewer is not "hanging") and mₖ₋₁ was not a capture on the same square (a recapture is an exchange) | T = 200 | captured piece |
+| `fork` | the moved piece has at least two targets in Pₖ₊₁ | T = 200 | moved piece, then the targets |
+| `pin` | in Pₖ₊₁ a bishop, rook or queen of S has on one of its rays first an E piece X (not the king) and right behind it an E piece Y that is the king or worth more than X, and this pin (same three squares) did not exist in Pₖ; or the moved piece attacks an E piece X that is pinned in this sense and is worth more than the moved piece or not defended | T = 100 | the pinning piece, X, Y |
+| `skewer` | the moved piece is a bishop, rook or queen; on one of its rays the first piece X and the piece right behind it Y belong to E, X is the king or worth more than Y, Y is not a pawn; and at ply k+2 the same piece captures on Y's square | (the capture) | moved piece, X, Y |
+| `discovered_attack` | another bishop, rook or queen L of S attacks an E piece X in Pₖ₊₁ through the square the moved piece left, it did not attack X in Pₖ, and X is the king, or worth more than L, or not a pawn and not defended | T = 200 | L, X, the square left |
+| `discovered_check` | `discovered_attack` whose X is the king | T = 100 | L, king, the square left |
+| `double_check` | the E king is attacked by two pieces of S in Pₖ₊₁ | none | the two checkers, king |
+| `removal_of_defender` | mₖ captures an E piece D; in Pₖ, D was the only defender of an E piece X (not the king); S captures on X's square at ply k+2 | T = 200 | D's square, X |
+| `deflection` | E answers mₖ by capturing on its destination (mₖ₊₁) with a piece D other than the king; D defended a square z ≠ that square in Pₖ₊₁ and no longer attacks it in Pₖ₊₂; mₖ₊₂ moves a piece of S to z and captures there, gives check or mates | T = 200 | the sacrifice square, z |
+| `attraction` | E answers mₖ by capturing on its destination with the king or the queen; mₖ₊₂ gives check to that king or attacks that queen | T = 200 | the sacrifice square |
+| `trapped_piece` | E is not in check in Pₖ₊₁ and has a knight, bishop, rook or queen X attacked by S such that its own square and every square X can legally move to are *lost*: attacked by an S piece worth less than X, or attacked by S and not defended by E (after X has moved there) | T = 200 | X |
+| `mate` | Pₖ₊₁ is checkmate (k is the last ply of the line) | none | E king, mating piece |
+| `back_rank_mate` | `mate` with the E king on E's first rank, a rook or queen of S on that rank giving the check, and every square on E's second rank at most one file from the king occupied by an E piece or attacked by S, at least one of them occupied | none | E king, mating piece |
+| `smothered_mate` | `mate` by a knight with every square next to the E king occupied by an E piece | none | E king, knight |
+
+`Motif = {"motif":name,"ply":k,"side":"white|black","move":uci,"san":SAN,"squares":[sq...]}` (`side` = S,
+`move` = mₖ). Where `squares` lists several targets or checkers, they are ordered by square index as seen from S
+(a1 = S's own left corner, so the colour mirror of a line has the mirrored squares in the same order). A list is
+ordered by ply, then by the table's order; one ply has each motif at most once. A mate at ply k by the
+side whose first move in the line is ply f (0 or 1) is a mate in (k − f) / 2 + 1 moves (the coach derives *mate in
+N* from it).
+
+Not detected yet (planned in M16): overloaded defender, interference, clearance, intermezzo, x-ray, and the
+threat of the position before the move (null-move search).
+
 ## 7. Python SDK contracts
 
 - `EngineClient`: `start/quit/__aenter__/__aexit__`, `is_ready`, `new_game`, `set_option(s)`, `set_position`, `go`, `go_infinite` + `stop`, `eval_json`, `analyze_move`, `set_personality`, `perft`, `restart`. One `asyncio.Lock`; a timeout on every read; `kill()` on shutdown failure.
@@ -457,6 +506,9 @@ Every known deviation from this spec has been closed; the list records where eac
     decimal point (`1.2 pawns`, `1.0 pawn`); Russian with a comma (`1,2 пешки`).
 - `BotSelector.decide(analysis) → BotDecision`: implements §5.2–5.4 exactly. Presets live in `regence_sdk/personalities/*.json`, validated by `BotProfile`.
 - `EngineClient.replay(moves, fen=None) → ReplayResult`: the `replay` command (§6.2).
+- `EngineClient.motifs(line, fen=None, moves=None) → MotifsResult`: the `motifs` command (§6.7) on the position
+  `fen` + `moves`. `Motif`, `MotifLines` and `MotifsResult` validate the engine's JSON exactly;
+  `AnalyzeMoveResult.motifs` is a `MotifLines`, or `None` from an engine below protocol 1.2.
 - Book (§5.6): `EngineClient(book=True)` loads the book shipped in `regence_sdk/books/human.rgbook` at start when
   that file exists (`book=False`: none, a `Path`: that file); `load_book(path | None)`, `book(fen=None, moves=None, *, elo=None) → BookResult`.
   `BotProfile.book` (default `true`): `BotSelector.choose_move` first asks `book(elo=target_elo)` for the position;

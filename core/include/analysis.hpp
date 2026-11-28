@@ -9,12 +9,14 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <chess.hpp>
 
 #include "eval_trace.hpp"
 #include "evaluator.hpp"
 #include "json_writer.hpp"
+#include "motifs.hpp"
 #include "search.hpp"
 
 namespace regence {
@@ -64,6 +66,11 @@ struct MoveAnalysis {
     int delta_cp = 0;  // max(0, normalized best - normalized played)
     chess::Board best_leaf;
     chess::Board played_leaf;
+    // Each line as examined for motifs: the PV, then the quiescence moves that lead to its quiet leaf (§6.7).
+    std::vector<chess::Move> best_moves;
+    std::vector<chess::Move> played_moves;
+    std::vector<Motif> best_motifs;
+    std::vector<Motif> played_motifs;
     EvalTrace best_trace;
     EvalTrace played_trace;
     // played_leaf_trace - best_leaf_trace from the side to move's point of view, per term and in total.

@@ -200,6 +200,8 @@ bool UciEngine::handle(const std::string& line) {
         cmd_explain(t);
     } else if (cmd == "analyze_move") {
         cmd_analyze_move(t);
+    } else if (cmd == "motifs") {
+        cmd_motifs(t);
     } else if (cmd == "set_personality") {
         cmd_set_personality(line);
     } else if (cmd == "eval_json" || cmd == "trace") {

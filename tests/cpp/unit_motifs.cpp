@@ -1,0 +1,186 @@
+// Tactical motifs (ARCHITECTURE.md §6.7, M16): one hand-built position per rule, the confirmation thresholds, the
+// cases each rule must not fire on, and colour symmetry.
+
+#include <doctest.h>
+
+#include <algorithm>
+#include <cctype>
+#include <string>
+#include <vector>
+
+#include <chess.hpp>
+
+#include "motifs.hpp"
+#include "uci_parse.hpp"
+
+using chess::Board;
+using chess::Move;
+using namespace regence;
+
+namespace {
+
+// The moves of `line` (UCI, separated by blanks) from `fen`; every one must be legal.
+std::vector<Move> moves_of(const std::string& fen, const std::string& line) {
+    Board b(fen);
+    std::vector<Move> moves;
+    for (const std::string& text : split(line)) {
+        const Move m = legal_uci_move(b, text);
+        REQUIRE_MESSAGE(m != Move::NO_MOVE, "illegal move " << text << " in " << b.getFen());
+        moves.push_back(m);
+        b.makeMove(m);
+    }
+    return moves;
+}
+
+std::string describe(const Motif& m) {
+    std::string s = std::string(MOTIF_NAMES[static_cast<std::size_t>(m.kind)]) + "@" + std::to_string(m.ply) + ":";
+    for (std::size_t i = 0; i < m.squares.size(); ++i) {
+        if (i > 0) s += ',';
+        s += static_cast<std::string>(m.squares[i]);
+    }
+    return s;
+}
+
+// Every motif of the line as "name@ply:sq,sq,...".
+std::vector<std::string> motifs_of(const std::string& fen, const std::string& line) {
+    std::vector<std::string> out;
+    for (const Motif& m : detect_motifs(Board(fen), moves_of(fen, line))) out.push_back(describe(m));
+    return out;
+}
+
+bool has(const std::vector<std::string>& motifs, const std::string& prefix) {
+    return std::any_of(motifs.begin(), motifs.end(), [&](const std::string& m) { return m.rfind(prefix, 0) == 0; });
+}
+
+// Colour mirror of a FEN and of a UCI move (ranks flipped, colours swapped).
+std::string mirror_fen(const std::string& fen) {
+    const std::vector<std::string> f = split(fen);
+    std::vector<std::string> ranks{""};
+    for (const char c : f[0]) {
+        if (c == '/')
+            ranks.emplace_back();
+        else
+            ranks.back() +=
+                static_cast<char>(std::isupper(static_cast<unsigned char>(c)) ? std::tolower(c) : std::toupper(c));
+    }
+    std::string board;
+    for (auto it = ranks.rbegin(); it != ranks.rend(); ++it) board += (board.empty() ? "" : "/") + *it;
+    return board + (f[1] == "w" ? " b " : " w ") + "- - 0 1";
+}
+
+// Ranks of the squares in `text` flipped; in a described motif only after its ':' (the ply stays).
+std::string mirror_squares(std::string text) {
+    const std::size_t colon = text.find(':');
+    for (std::size_t i = colon == std::string::npos ? 0 : colon; i < text.size(); ++i)
+        if (text[i] >= '1' && text[i] <= '8') text[i] = static_cast<char>('9' - (text[i] - '0'));
+    return text;
+}
+
+}  // namespace
+
+TEST_CASE("hanging piece: an undefended piece is taken, an exchange or a defended piece is not") {
+    CHECK(motifs_of("4k3/8/8/3n4/8/8/8/3RK3 w - - 0 1", "d1d5") == std::vector<std::string>{"hanging_piece@0:d5"});
+    // Defended by the e6 pawn: the rook is lost for the knight.
+    CHECK(motifs_of("4k3/8/4p3/3n4/8/8/8/3RK3 w - - 0 1", "d1d5 e6d5").empty());
+    // A recapture: black takes the defended bishop, white takes back the undefended knight.
+    CHECK_FALSE(has(motifs_of("4k3/8/8/3B4/8/2n5/8/3RK3 b - - 0 1", "c3d5 d1d5"), "hanging_piece"));
+}
+
+TEST_CASE("fork: two targets and the line wins material") {
+    const std::string fen = "r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1";
+    CHECK(motifs_of(fen, "b5c7 e8e7 c7a8") == std::vector<std::string>{"fork@0:c7,a8,e8"});
+    // The same move without the win of the rook in the line is not confirmed.
+    CHECK(motifs_of(fen, "b5c7").empty());
+}
+
+TEST_CASE("pin: a new pin, or an attack on a pinned piece, that wins material") {
+    CHECK(has(motifs_of("4k3/3q3p/8/8/P7/8/8/4KB2 w - - 0 1", "f1b5 h7h6 b5d7 e8d7"), "pin@0:b5,d7,e8"));
+    // The pin existed before the first move: no pin at ply 0.
+    CHECK_FALSE(has(motifs_of("4k3/3q3p/8/1B6/P7/8/8/4K3 w - - 0 1", "e1e2 h7h6 b5d7 e8d7"), "pin@0"));
+    // The pawn attacks the pinned knight.
+    CHECK(has(motifs_of("4k3/3n4/8/1B2P3/8/8/8/4K3 w - - 0 1", "e5e6 e8e7 e6d7"), "pin@0:b5,d7,e8"));
+}
+
+TEST_CASE("skewer: the front piece moves and the one behind it is taken") {
+    const std::vector<std::string> m = motifs_of("8/8/8/8/4k1q1/8/8/R3K3 w - - 0 1", "a1a4 e4e5 a4g4");
+    CHECK(has(m, "skewer@0:a4,e4,g4"));
+    CHECK(has(m, "hanging_piece@2:g4"));
+    // Without the capture behind the king there is no skewer.
+    CHECK_FALSE(has(motifs_of("8/8/8/8/4k1q1/8/8/R3K3 w - - 0 1", "a1a4 e4e5 a4a5"), "skewer"));
+}
+
+TEST_CASE("discovered attack and discovered check") {
+    CHECK(has(motifs_of("3q3k/8/8/8/3N4/8/8/2KR4 w - - 0 1", "d4f5 d8d1 c1d1"), "discovered_attack@0:d1,d8,d4"));
+    const std::vector<std::string> check = motifs_of("4k3/3q4/8/8/4N3/8/8/K3R3 w - - 0 1", "e4c5 e8d8 c5d7 d8d7");
+    CHECK(has(check, "discovered_attack@0:e1,e8,e4"));
+    CHECK(has(check, "discovered_check@0:e1,e8,e4"));
+    CHECK_FALSE(has(check, "double_check"));
+}
+
+TEST_CASE("double check needs no confirmation; the discovered check of the same move does") {
+    const std::vector<std::string> m = motifs_of("4k3/8/8/8/4N3/8/8/K3R3 w - - 0 1", "e4f6");
+    CHECK(has(m, "double_check@0:e1,f6,e8"));
+    CHECK_FALSE(has(m, "discovered_check"));
+}
+
+TEST_CASE("removal of the defender") {
+    const std::vector<std::string> m = motifs_of("4k3/2n5/8/B2r4/8/8/8/3RK3 w - - 0 1", "a5c7 e8e7 d1d5");
+    CHECK(has(m, "removal_of_defender@0:c7,d5"));
+    CHECK(has(m, "hanging_piece@0:c7"));
+}
+
+TEST_CASE("deflection: the defender takes the sacrifice and leaves the square it guarded") {
+    const std::vector<std::string> m = motifs_of("4k3/8/5n2/7q/R7/8/4B3/6K1 w - - 0 1", "a4e4 f6e4 e2h5");
+    CHECK(has(m, "deflection@0:e4,h5"));
+    CHECK(has(m, "hanging_piece@2:h5"));
+    CHECK_FALSE(has(m, "attraction"));
+}
+
+TEST_CASE("attraction: the king takes the sacrifice and is checked on its new square") {
+    const std::vector<std::string> m = motifs_of("3q2k1/8/8/4N3/8/8/8/6KR w - - 0 1", "h1h8 g8h8 e5f7 h8g8 f7d8");
+    CHECK(has(m, "attraction@0:h8"));
+    CHECK(has(m, "fork@2:f7,d8,h8"));
+    // The king is not a deflected defender.
+    CHECK_FALSE(has(m, "deflection"));
+}
+
+TEST_CASE("trapped piece: attacked, and every square it can reach is lost") {
+    CHECK(has(motifs_of("k7/8/8/8/8/8/8/5K1n w - - 0 1", "f1g2 a8b8 g2h1"), "trapped_piece@0:h1"));
+    // The bishop on e5 guards g3, so the knight has a way out.
+    CHECK_FALSE(has(motifs_of("k7/8/8/4b3/8/8/8/5K1n w - - 0 1", "f1g2 a8b8 g2h1"), "trapped_piece"));
+}
+
+TEST_CASE("mates: back-rank and smothered patterns") {
+    CHECK(motifs_of("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8") ==
+          std::vector<std::string>{"mate@0:g8,a8", "back_rank_mate@0:g8,a8"});
+    CHECK(motifs_of("6rk/6pp/7N/8/8/8/8/6K1 w - - 0 1", "h6f7") ==
+          std::vector<std::string>{"mate@0:h8,f7", "smothered_mate@0:h8,f7"});
+    // A rook mate along a file is not a back-rank mate.
+    CHECK(motifs_of("k7/2K5/8/8/8/8/8/7R w - - 0 1", "h1a1") == std::vector<std::string>{"mate@0:a8,a1"});
+}
+
+TEST_CASE("motifs are colour symmetric") {
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1", "b5c7 e8e7 c7a8"},
+        {"4k3/3q4/8/8/4N3/8/8/K3R3 w - - 0 1", "e4c5 e8d8 c5d7 d8d7"},
+        {"3q2k1/8/8/4N3/8/8/8/6KR w - - 0 1", "h1h8 g8h8 e5f7 h8g8 f7d8"},
+        {"6rk/6pp/7N/8/8/8/8/6K1 w - - 0 1", "h6f7"},
+        {"4k3/8/5n2/7q/R7/8/4B3/6K1 w - - 0 1", "a4e4 f6e4 e2h5"},
+    };
+    for (const auto& [fen, line] : cases) {
+        std::vector<std::string> mirrored;
+        for (const std::string& m : motifs_of(fen, line)) mirrored.push_back(mirror_squares(m));
+        CHECK(motifs_of(mirror_fen(fen), mirror_squares(line)) == mirrored);
+    }
+}
+
+TEST_CASE("only the first plies are examined and an empty line has no motifs") {
+    CHECK(detect_motifs(Board("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"), {}).empty());
+    // A mate after more than MOTIF_MAX_PLIES plies is not reported.
+    const std::string fen = "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1";
+    std::string shuffle;
+    for (int i = 0; i < MOTIF_MAX_PLIES / 4; ++i) shuffle += "g1h1 g8h8 h1g1 h8g8 ";
+    CHECK(motifs_of(fen, shuffle + "a1a8").empty());
+    CHECK(motifs_of(fen, "g1h1 g8h8 h1g1 h8g8 a1a8") ==
+          std::vector<std::string>{"mate@4:g8,a8", "back_rank_mate@4:g8,a8"});
+}

@@ -1,10 +1,11 @@
 #include "uci_ext.hpp"
 
 // Coaching commands `analyse`, `explain` and `analyze_move` (ARCHITECTURE.md §6): request parsing on the protocol
-// thread, the analysis itself (analysis.hpp) on the worker thread.
+// thread, the analysis itself (analysis.hpp) on the worker thread; `motifs` (§6.7) answers at once.
 
 #include <algorithm>
 
+#include "motifs.hpp"
 #include "uci_parse.hpp"
 
 namespace regence {
@@ -117,6 +118,36 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
         }
         emit("analyze_move " + move_analysis_json(*a, searcher_.evaluator(), chess960_));
     });
+}
+
+void UciEngine::cmd_motifs(const std::vector<std::string>& t) {
+    std::size_t i = 1;
+    if (i < t.size()) {
+        if (lower(t[i]) != "moves") {
+            emit_error("motifs", "unknown parameter: " + t[i] + " (usage: motifs [moves <m>...])");
+            return;
+        }
+        ++i;
+    }
+    Board b = board_;
+    std::vector<Move> line;
+    for (int ply = 1; i < t.size(); ++i, ++ply) {
+        Move m = legal_uci_move(b, t[i]);
+        if (m == Move::NO_MOVE) m = legal_san_move(b, t[i]);
+        if (m == Move::NO_MOVE) {
+            emit_error("motifs", "ply " + std::to_string(ply) + ": illegal move " + t[i]);
+            return;
+        }
+        line.push_back(m);
+        b.makeMove(m);
+    }
+    JsonWriter w;
+    w.begin_object().field("fen", board_.getFen()).key("moves").begin_array();
+    for (const Move& m : line) w.value(move_str(m));
+    w.end_array().key("motifs");
+    write_motifs(w, board_, line, detect_motifs(board_, line), chess960_);
+    w.end_object();
+    emit("motifs " + w.str());
 }
 
 }  // namespace regence

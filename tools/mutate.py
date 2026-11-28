@@ -220,6 +220,38 @@ MUTANTS: tuple[Mutant, ...] = (
         ("tests/test_engine_pool.py",),
         "one caller more than max_waiting is queued",
     ),
+    Mutant(
+        "motif-fork-targets",
+        "core/src/motifs.cpp",
+        "if (t.size() < 2 || !confirms(k, 200)) return;",
+        "if (t.empty() || !confirms(k, 200)) return;",
+        (UNIT,),
+        "an attack on a single target counts as a fork",
+    ),
+    Mutant(
+        "motif-confirmation",
+        "core/src/motifs.cpp",
+        "return balance(final_, s) - balance(steps_[k].before, s) >= t;",
+        "return balance(final_, s) - balance(steps_[k].before, s) >= 0;",
+        (UNIT,),
+        "a motif is reported although the line wins nothing",
+    ),
+    Mutant(
+        "motif-hanging-left-by-e",
+        "core/src/motifs.cpp",
+        "            if (already) return;  // S's own earlier move won it, E's last move did not leave it hanging",
+        "",
+        (UNIT,),
+        "a piece won by the attacker's own fork counts as hanging",
+    ),
+    Mutant(
+        "motif-played-line",
+        "core/src/analysis.cpp",
+        "    a.played_motifs = a.is_best ? a.best_motifs : detect_motifs(root, a.played_moves);",
+        "    a.played_motifs = a.best_motifs;",
+        ("tests/test_motifs.py",),
+        "analyze_move reports the best line's motifs for the played line",
+    ),
 )
 
 

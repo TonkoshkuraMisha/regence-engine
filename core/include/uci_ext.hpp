@@ -49,7 +49,7 @@ namespace regence {
 #endif
 inline constexpr const char* ENGINE_NAME = "Regence " REGENCE_VERSION;
 inline constexpr int PROTOCOL_VERSION = 1;  // wire protocol major version (ARCHITECTURE §6.2)
-inline constexpr int PROTOCOL_MINOR = 1;    // 1: request ids (`id <n> <command>`, ARCHITECTURE §6)
+inline constexpr int PROTOCOL_MINOR = 2;    // 1: request ids (`id <n> <command>`), 2: motifs (ARCHITECTURE §6)
 inline constexpr std::uint64_t MAX_REQUEST_ID = (std::uint64_t{1} << 53U) - 1;  // exact in every JSON reader
 inline constexpr const char* ENGINE_AUTHOR = "Regence Engine Authors";
 inline constexpr std::size_t DEFAULT_HASH_MB = 16;
@@ -83,6 +83,7 @@ private:
     void cmd_analyse(const std::vector<std::string>& tokens);
     void cmd_explain(const std::vector<std::string>& tokens);
     void cmd_analyze_move(const std::vector<std::string>& tokens);
+    void cmd_motifs(const std::vector<std::string>& tokens);
     void cmd_set_personality(const std::string& line);
     void cmd_eval_json(const std::vector<std::string>& tokens);
     void cmd_perft(const std::vector<std::string>& tokens, bool divide);

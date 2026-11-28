@@ -19,10 +19,10 @@ def _payload(line: str) -> dict[str, object]:
     return doc
 
 
-async def test_protocol_reports_minor_version_one(raw: RawEngine) -> None:
+async def test_protocol_reports_a_minor_version_with_request_ids(raw: RawEngine) -> None:
     await raw.send("protocol")
     line, _ = await raw.expect("protocol ")
-    assert line == 'protocol {"version":1,"minor":1}'
+    assert json.loads(line[len("protocol ") :])["minor"] >= 1  # 1 = request ids; 2 added motifs (test_motifs.py)
 
 
 @pytest.mark.parametrize(
@@ -112,7 +112,7 @@ async def test_an_id_without_a_command(raw: RawEngine) -> None:
 
 
 async def test_client_numbers_its_requests(engine: EngineClient) -> None:
-    assert engine.protocol_minor == 1
+    assert engine.protocol_minor == engine_client.PROTOCOL_MINOR >= 1
     before = engine.requests_sent
     await engine.perft(2)
     await engine.eval_json()
