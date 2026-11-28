@@ -93,6 +93,15 @@ TEST_CASE("fork: two targets and the line wins material") {
     CHECK(motifs_of(fen, "b5c7").empty());
     // One attacked piece that is then won is not a fork.
     CHECK(motifs_of("4k3/8/8/3n4/8/8/8/R3K3 w - - 0 1", "a1a5 e8e7 a5d5").empty());
+    // The queen takes the forking knight and is taken back on f7: the fork won the queen.
+    CHECK(motifs_of("3r3k/6pp/8/4N3/5q2/8/8/5RK1 w - - 0 1", "e5f7 f4f7 f1f7") ==
+          std::vector<std::string>{"fork@0:f7,d8,h8"});
+    // The queen is taken by a rook and taken back with mate: a sacrifice for the back rank, not a fork.
+    CHECK_FALSE(has(motifs_of("3r2k1/5ppp/8/8/8/8/4QPPP/4R1K1 w - - 0 1", "e2e8 d8e8 e1e8"), "fork"));
+    // The knight is taken at once and the queen falls to the rook it uncovered: a discovered attack, not a fork.
+    const std::vector<std::string> uncovered = motifs_of("6k1/3q1ppp/8/3N4/8/8/8/3R2K1 w - - 0 1", "d5f6 g7f6 d1d7");
+    CHECK_FALSE(has(uncovered, "fork"));
+    CHECK(has(uncovered, "discovered_attack@0:d1,d7,d5"));
 }
 
 TEST_CASE("pin: a new pin, or an attack on a pinned piece, that wins material") {

@@ -230,6 +230,14 @@ MUTANTS: tuple[Mutant, ...] = (
         "an attack on a single target counts as a fork",
     ),
     Mutant(
+        "motif-fork-forced",
+        "core/src/motifs.cpp",
+        "taken ? forced && has_step(k + 2)",
+        "taken ? has_step(k + 2)",
+        (UNIT,),
+        "a sacrifice taken by a cheaper piece and taken back counts as a fork",
+    ),
+    Mutant(
         "motif-confirmation",
         "core/src/motifs.cpp",
         "return balance(final_, s) - balance(steps_[k].before, s) >= t;",

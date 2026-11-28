@@ -281,10 +281,17 @@ private:
         const Step& st = steps_[k];
         const std::vector<int> t = targets(st);
         if (t.size() < 2 || !confirms(k, 200)) return;
-        // One of the forked pieces (not the king) is taken by S at its next or second next move.
-        const bool wins = std::any_of(t.begin(), t.end(), [&](int sq) {
-            return st.after.at(Square(sq)).type() != PieceType::KING && captured_soon(k, sq);
-        });
+        // E takes the forking piece with a more valuable one and S takes back (a losing capture forced by the
+        // fork); otherwise one of the forked pieces (not the king) is taken by S at its next or second next move.
+        // When the forking piece is taken otherwise, the gain came from elsewhere (a discovered attack, a removed
+        // defender, a sacrifice for mate).
+        const bool taken = has_step(k + 1) && steps_[k + 1].capture && steps_[k + 1].captured_sq == st.dest;
+        const bool forced = taken && value_of(steps_[k + 1].moved) > value_of(st.after.at(Square(st.dest)).type());
+        const bool wins =
+            taken ? forced && has_step(k + 2) && steps_[k + 2].capture && steps_[k + 2].captured_sq == st.dest
+                  : std::any_of(t.begin(), t.end(), [&](int sq) {
+                        return st.after.at(Square(sq)).type() != PieceType::KING && captured_soon(k, sq);
+                    });
         if (!wins) return;
         std::vector<int> squares{st.dest};
         squares.insert(squares.end(), t.begin(), t.end());
