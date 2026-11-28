@@ -6,8 +6,10 @@ Only the latest release and `master` receive security fixes.
 
 ## Reporting a vulnerability
 
-Please do **not** open a public issue. Use GitHub's private vulnerability reporting
-(repository → *Security* → *Report a vulnerability*) and describe what you found, how to reproduce it and which
+Please do **not** open a public issue. While the repository is private, GitHub offers no private vulnerability
+reporting for it: write to the repository owner directly (the contact on their GitHub profile). Once the
+repository is public, use GitHub's private vulnerability reporting (repository → *Security* → *Report a
+vulnerability*), which is switched on when it goes public. Describe what you found, how to reproduce it and which
 version is affected. You get an answer within a week; a fix is released as a patch version and credited in
 `CHANGELOG.md` unless you prefer otherwise.
 
