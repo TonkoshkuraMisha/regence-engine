@@ -4,7 +4,9 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <numeric>
+#include <utility>
 
 #include "evaluator.hpp"
 
@@ -53,7 +55,7 @@ U64 attackers_to(const Board& b, Square sq, U64 occ) {
 
 }  // namespace
 
-Searcher::Searcher(std::size_t hash_mb) : tt_(hash_mb) {
+Searcher::Searcher(std::size_t hash_mb) : tt_(hash_mb), hash_mb_(hash_mb) {
     for (int d = 1; d <= MAX_DEPTH; ++d)
         for (int m = 1; m < 64; ++m)
             lmr_[d][m] =
@@ -62,6 +64,7 @@ Searcher::Searcher(std::size_t hash_mb) : tt_(hash_mb) {
 
 void Searcher::clear() {
     tt_.clear();
+    analysis_.reset();
     clear_histories();
     for (auto& k : killers_) k[0] = k[1] = Move(Move::NO_MOVE);
 }
@@ -72,6 +75,34 @@ void Searcher::clear_histories() {
     std::memset(capture_hist_, 0, sizeof(capture_hist_));
     for (Move& m : counter_) m = Move(Move::NO_MOVE);
     std::memset(corr_, 0, sizeof(corr_));
+}
+
+void Searcher::begin_neutral() {
+    saved_personality_ = personality_;
+    context_swapped_ = !personality_.same_search_scores(Personality{});
+    if (context_swapped_) {
+        if (!analysis_) {
+            analysis_ = std::make_unique<Context>(hash_mb_);
+            analysis_->histories = histories();  // right sizes; the dirty flag clears them before the first search
+        }
+        swap_context();
+    }
+    personality_ = Personality{};  // the context in use belongs to the neutral scores: nothing to invalidate
+}
+
+void Searcher::end_neutral() {
+    if (context_swapped_) swap_context();
+    context_swapped_ = false;
+    personality_ = saved_personality_;
+}
+
+void Searcher::swap_context() {
+    std::swap(tt_, analysis_->tt);
+    Histories own = histories();
+    set_histories(analysis_->histories);
+    analysis_->histories = std::move(own);
+    std::swap(tt_color_, analysis_->color);
+    std::swap(tt_dirty_, analysis_->dirty);
 }
 
 Searcher::Histories Searcher::histories() const {

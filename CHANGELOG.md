@@ -50,7 +50,9 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 - `parse_pgn` keeps castling written with zeros (`0-0`, `0-0-0`): the move-number rule no longer strips their
   first digit (found by a property test).
 - Consecutive analyses keep the transposition table: coaching a game is about a quarter faster. An analysis can now
-  depend on the earlier commands of the process; `new_game()` gives the history-independent result.
+  depend on the earlier commands of the process; `new_game()` gives the history-independent result. An engine with
+  a style analyses in a second table of `Hash` size with its own histories (memory doubles once it analyses), so its
+  analyses are warm too and its play after an analysis continues as if there had been none.
 - Coaching quality is measured: `tools.coachbench` on a golden set of 507 judged moves (Lichess puzzles and rated
   games, CC0) reports stability, faithfulness and agreement with a depth-20 reference; CI fails on a drop.
 

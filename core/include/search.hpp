@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include <chess.hpp>
@@ -89,7 +90,12 @@ public:
     // `hash_mb`: initial transposition-table size (set_hash changes it later).
     explicit Searcher(std::size_t hash_mb = 16);
 
-    void set_hash(std::size_t mb) { tt_.resize(mb); }
+    void set_hash(std::size_t mb) {
+        tt_.resize(mb);
+        hash_mb_ = mb;
+        analysis_.reset();
+    }
+    // Empties the TT and the histories and drops the analysis context.
     void clear();
     // The move-ordering and correction histories, for a search that must not train them (the threat search of
     // analyze_move, ARCHITECTURE.md §6.4): save before it, restore after it. Root level only (allocates).
@@ -116,6 +122,12 @@ public:
         personality_ = p;
     }
     [[nodiscard]] const Personality& personality() const { return personality_; }
+    // The neutral searches of a coaching command (ARCHITECTURE.md §4): between begin_neutral() and end_neutral() the
+    // searcher uses the neutral personality; when its own personality changes scores, it also swaps in a table and
+    // histories of their own (the analysis context, allocated on first use with the size of Hash) instead of
+    // clearing the engine's. Root level only (allocates), never nested.
+    void begin_neutral();
+    void end_neutral();
 
     SearchResult search(const chess::Board& board, const SearchLimits& limits, const InfoCallback& on_info = {});
 
@@ -149,8 +161,22 @@ private:
     [[nodiscard]] std::int64_t elapsed_ms() const;
     [[nodiscard]] bool is_capture(chess::Move m) const;
 
+    // A table and histories with their colour and dirty flag: the engine's own, or the analysis context.
+    struct Context {
+        explicit Context(std::size_t mb) : tt(mb) {}
+        TranspositionTable tt;
+        Histories histories;
+        chess::Color color = chess::Color::WHITE;
+        bool dirty = true;  // cleared before its first search
+    };
+    void swap_context();
+
     chess::Board board_;
     TranspositionTable tt_;
+    std::size_t hash_mb_;
+    std::unique_ptr<Context> analysis_;
+    Personality saved_personality_;  // the engine's own, during the neutral searches
+    bool context_swapped_ = false;
     SearchFeatures features_;
     Evaluator evaluator_;
     PawnCache pawn_cache_;  // pure function of the pawn sets and the parameters: cleared by set_eval_params()

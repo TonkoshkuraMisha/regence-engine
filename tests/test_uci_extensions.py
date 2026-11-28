@@ -525,6 +525,55 @@ async def test_consecutive_analyses_reuse_the_table(engine_path: Path) -> None:
     assert second.best.move == first.best.move
 
 
+async def test_analysis_does_not_disturb_a_styled_engine(engine_path: Path) -> None:
+    """An engine with a style keeps its own table and histories through an analysis (ARCHITECTURE §4): its next
+    search is node-for-node the one it would have made without the analysis in between."""
+    fen = GREEK_GIFT
+    async with EngineClient(engine_path, hash_mb=16) as plain:
+        await plain.set_personality(TAL)
+        await plain.go(fen, depth=8)
+        expected = await plain.go(fen, depth=8)
+    async with EngineClient(engine_path, hash_mb=16) as coached:
+        await coached.set_personality(TAL)
+        await coached.go(fen, depth=8)
+        await coached.analyze_move("f3g5", fen, depth=7, multipv=3)
+        got = await coached.go(fen, depth=8)
+    assert _search_nodes(got.notes) == _search_nodes(expected.notes)
+
+
+async def test_styled_engine_analyses_like_a_neutral_one(engine_path: Path) -> None:
+    """The analyses of an engine with a style share one neutral table and histories of their own, so a sequence
+    of them (with moves played in between) gives exactly the results of a neutral engine, warm table included."""
+    fen, move = GREEK_GIFT, "f3g5"
+    async with EngineClient(engine_path, hash_mb=16) as neutral:
+        expected = [await neutral.analyze_move(move, fen, depth=8, multipv=3) for _ in range(2)]
+    async with EngineClient(engine_path, hash_mb=16) as styled:
+        await styled.set_personality(TAL)
+        got = []
+        for _ in range(2):
+            await styled.go(fen, depth=6)
+            got.append(await styled.analyze_move(move, fen, depth=8, multipv=3))
+    assert [r.model_copy(update={"time_ms": 0}) for r in got] == [r.model_copy(update={"time_ms": 0}) for r in expected]
+    assert got[1].nodes < got[0].nodes
+
+
+async def test_new_game_and_hash_drop_the_analysis_context(engine_path: Path) -> None:
+    """After `ucinewgame` or a `Hash` change a styled engine's analysis starts cold again, like its first one."""
+    fen, move = GREEK_GIFT, "f3g5"
+    async with EngineClient(engine_path, hash_mb=16) as styled:
+        await styled.set_personality(TAL)
+        first = (await styled.analyze_move(move, fen, depth=8, multipv=3)).model_copy(update={"time_ms": 0})
+        warm = await styled.analyze_move(move, fen, depth=8, multipv=3)
+        await styled.new_game()
+        after_new_game = (await styled.analyze_move(move, fen, depth=8, multipv=3)).model_copy(update={"time_ms": 0})
+        await styled.analyze_move(move, fen, depth=8, multipv=3)
+        await styled.set_option("Hash", 16)
+        after_hash = (await styled.analyze_move(move, fen, depth=8, multipv=3)).model_copy(update={"time_ms": 0})
+    assert warm.nodes < first.nodes
+    assert after_new_game == first
+    assert after_hash == first
+
+
 async def test_analysis_sequence_is_deterministic(engine_path: Path) -> None:
     """With a warm TT a result depends on earlier commands, but the same command sequence gives the same results."""
     runs: list[list[AnalyzeMoveResult]] = []

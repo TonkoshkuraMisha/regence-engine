@@ -53,13 +53,12 @@ Complexity measure_complexity(const Evaluator& evaluator, const Board& root, con
 
 namespace {
 
-// Searches with the neutral personality while alive (coaching is objective) and restores the searcher's own.
+// Searches with the neutral personality while alive (coaching is objective) and restores the searcher's own, with
+// the analysis context of a styled engine (Searcher::begin_neutral).
 class NeutralPersonality {
 public:
-    explicit NeutralPersonality(Searcher& s) : searcher_(s), saved_(s.personality()) {
-        searcher_.set_personality(Personality{});
-    }
-    ~NeutralPersonality() { searcher_.set_personality(saved_); }
+    explicit NeutralPersonality(Searcher& s) : searcher_(s) { searcher_.begin_neutral(); }
+    ~NeutralPersonality() { searcher_.end_neutral(); }
     NeutralPersonality(const NeutralPersonality&) = delete;
     NeutralPersonality& operator=(const NeutralPersonality&) = delete;
     NeutralPersonality(NeutralPersonality&&) = delete;
@@ -67,7 +66,6 @@ public:
 
 private:
     Searcher& searcher_;
-    Personality saved_;
 };
 
 // `pv` followed by the quiescence moves that lead from its end to a quiet leaf.

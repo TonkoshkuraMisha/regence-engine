@@ -222,6 +222,22 @@ MUTANTS: tuple[Mutant, ...] = (
         "one caller more than max_waiting is queued",
     ),
     Mutant(
+        "analysis-context-hash",
+        "core/include/search.hpp",
+        "        analysis_.reset();",
+        "",
+        ("tests/test_uci_extensions.py",),
+        "a Hash change keeps the warm analysis table of a styled engine",
+    ),
+    Mutant(
+        "analysis-context-restore",
+        "core/src/search.cpp",
+        "if (context_swapped_) swap_context();",
+        "if (context_swapped_) {}",
+        ("tests/test_uci_extensions.py",),
+        "a styled engine keeps playing with the analysis table after a coaching command",
+    ),
+    Mutant(
         "motif-fork-targets",
         "core/src/motifs.cpp",
         "if (t.size() < 2 || !confirms(k, 200)) return;",
