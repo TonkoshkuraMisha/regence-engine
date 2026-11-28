@@ -104,6 +104,17 @@ def elo_interval(p: Pentanomial) -> EloEstimate:
     return EloEstimate(_elo_or_infinity(m), _elo_or_infinity(m - half), _elo_or_infinity(m + half))
 
 
+def los(p: Pentanomial) -> float:
+    """Likelihood of superiority: probability that the true score exceeds 0.5, normal approximation of the pairs."""
+    if p.pairs == 0:
+        raise ValueError("no game pairs")
+    m = p.mean
+    sd = math.sqrt(p.variance / p.pairs)
+    if sd == 0.0:
+        return 0.5 if m == 0.5 else (1.0 if m > 0.5 else 0.0)
+    return 0.5 * (1.0 + math.erf((m - 0.5) / (sd * math.sqrt(2.0))))
+
+
 def sprt_bounds(alpha: float, beta: float) -> tuple[float, float]:
     """LLR bounds (accept H0 at or below the first, H1 at or above the second)."""
     return math.log(beta / (1.0 - alpha)), math.log((1.0 - beta) / alpha)
