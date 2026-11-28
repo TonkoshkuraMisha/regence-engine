@@ -62,6 +62,7 @@ THEMES: dict[str, str] = {
     "mate": "mate",
     "backRankMate": "back_rank_mate",
     "smotheredMate": "smothered_mate",
+    "intermezzo": "intermezzo",
 }
 
 

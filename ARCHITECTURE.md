@@ -482,6 +482,7 @@ defended. Only the first 12 plies of a line are examined.
 | `mate` | Pₖ₊₁ is checkmate (k is the last ply of the line) | none | E king, mating piece |
 | `back_rank_mate` | `mate` with the E king on E's first rank, given by a rook or queen of S on that rank that is not next to the king, and every square on E's second rank at most one file from the king occupied by an E piece | none | E king, mating piece |
 | `smothered_mate` | `mate` by a knight with every square next to the E king occupied by an E piece | none | E king, knight |
+| `intermezzo` | k ≥ 1; E's mₖ₋₁ captured on a square c that S defends after it; mₖ is not the recapture but gives check or captures; S captures on c at ply k+2 or k+4 | T = 100 | mₖ's destination, c |
 
 `Motif = {"motif":name,"ply":k,"side":"white|black","move":uci,"san":SAN,"squares":[sq...],"pieces":[p...]}`
 (`side` = S, `move` = mₖ; `pieces[i]` is the FEN letter of the piece on `squares[i]` in Pₖ₊₁, `null` for an empty
@@ -491,8 +492,7 @@ ordered by ply, then by the table's order; one ply has each motif at most once. 
 side whose first move in the line is ply f (0 or 1) is a mate in (k − f) / 2 + 1 moves (the coach derives *mate in
 N* from it).
 
-Not detected yet (planned in M16): overloaded defender, interference, clearance, intermezzo, x-ray, and the
-threat of the position before the move (null-move search).
+Not detected yet (planned in M16): overloaded defender, interference, clearance and x-ray.
 
 ## 7. Python SDK contracts
 
@@ -920,3 +920,4 @@ change, so a change of a rule is always deliberate (re-run with `--write-baselin
 | `mate` | `mate` | 862 | 864 | 100.0 % | 99.8 % |
 | `back_rank_mate` | `backRankMate` | 40 | 72 | 100.0 % | 55.6 % |
 | `smothered_mate` | `smotheredMate` | 19 | 19 | 100.0 % | 100.0 % |
+| `intermezzo` | `intermezzo` | 33 | 72 | 93.9 % | 43.1 % |

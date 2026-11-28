@@ -187,6 +187,14 @@ TEST_CASE("mates: back-rank and smothered patterns") {
     CHECK(motifs_of("k7/2K5/8/8/8/8/8/7R w - - 0 1", "h1a1") == std::vector<std::string>{"mate@0:a8,a1"});
 }
 
+TEST_CASE("intermezzo: a check before the recapture") {
+    // ...Nxd5 Qa8+ Kh7 Rxd5: White first checks, then takes back on d5.
+    const std::vector<std::string> m = motifs_of("6k1/5pp1/5n2/3B4/8/8/8/Q2R2K1 b - - 0 1", "f6d5 a1a8 g8h7 d1d5");
+    CHECK(has(m, "intermezzo@1:a8,d5"));
+    // The plain recapture is no intermezzo.
+    CHECK_FALSE(has(motifs_of("6k1/5pp1/5n2/3B4/8/8/8/Q2R2K1 b - - 0 1", "f6d5 d1d5"), "intermezzo"));
+}
+
 TEST_CASE("motifs are colour symmetric") {
     const std::vector<std::pair<std::string, std::string>> cases = {
         {"r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1", "b5c7 e8e7 c7a8"},

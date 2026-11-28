@@ -195,6 +195,7 @@ public:
             attraction(k);
             trapped_piece(k);
             mates(k);
+            intermezzo(k);
         }
         std::stable_sort(found_.begin(), found_.end(), [](const Motif& a, const Motif& b) {
             return std::pair(a.ply, static_cast<int>(a.kind)) < std::pair(b.ply, static_cast<int>(b.kind));
@@ -542,6 +543,23 @@ private:
             }
             if (smothered) add(MotifKind::SMOTHERED_MATE, k, {king, checkers.front()});
         }
+    }
+
+    // E has just captured on c; instead of taking back at once, S plays a check or a capture elsewhere and takes
+    // back on c at its next or second next move.
+    void intermezzo(int k) {
+        if (k == 0) return;
+        const Step& prev = steps_[k - 1];
+        const Step& st = steps_[k];
+        if (!prev.capture) return;
+        const int c = prev.dest;
+        if (st.capture && st.captured_sq == c) return;  // the plain recapture
+        if (!st.capture && !st.after.inCheck()) return;
+        if (!defended(prev.after, st.side, c)) return;  // a recapture was possible
+        bool back = false;
+        for (const int j : {k + 2, k + 4})
+            back = back || (has_step(j) && steps_[j].capture && steps_[j].captured_sq == c);
+        if (back && confirms(k, 100)) add(MotifKind::INTERMEZZO, k, {st.dest, c});
     }
 
     std::vector<Step> steps_;

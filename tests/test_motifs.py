@@ -149,6 +149,7 @@ def test_motif_names_are_exactly_the_spec_table() -> None:
         "mate",
         "back_rank_mate",
         "smothered_mate",
+        "intermezzo",
     )
     with pytest.raises(ValueError, match="motif"):
         Motif.model_validate(FORK | {"motif": "zwischenzug"})
