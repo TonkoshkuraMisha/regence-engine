@@ -3,8 +3,10 @@
 // Protocol core: the command loop and dispatch, `uci`, `setoption` and `go` (ARCHITECTURE.md §6).
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <iostream>
+#include <optional>
 #include <random>
 #include <utility>
 
@@ -22,6 +24,43 @@ namespace {
 std::string uci_score(int score) {
     if (is_mate_score(score)) return "mate " + std::to_string(mate_in_moves(score));
     return "cp " + std::to_string(score);
+}
+
+// The request id of the command being handled on this thread (ARCHITECTURE §6, request ids). The protocol thread
+// sets it for the duration of one `id <n> <command>`; launch() hands it to the search thread of that command.
+thread_local std::optional<std::uint64_t> t_request_id;
+
+class RequestIdScope {
+public:
+    explicit RequestIdScope(std::uint64_t id) { t_request_id = id; }
+    ~RequestIdScope() { t_request_id.reset(); }
+    RequestIdScope(const RequestIdScope&) = delete;
+    RequestIdScope& operator=(const RequestIdScope&) = delete;
+    RequestIdScope(RequestIdScope&&) = delete;
+    RequestIdScope& operator=(RequestIdScope&&) = delete;
+};
+
+// `<keyword> {...}` with "id":n as the first member; any other line unchanged.
+std::string with_request_id(const std::string& line, std::uint64_t id) {
+    const std::size_t space = line.find(' ');
+    if (space == 0 || space == std::string::npos || space + 1 >= line.size() || line[space + 1] != '{') return line;
+    const bool keyword = std::all_of(line.begin(), line.begin() + static_cast<std::ptrdiff_t>(space),
+                                     [](char c) { return (c >= 'a' && c <= 'z') || c == '_'; });
+    if (!keyword) return line;
+    const bool empty = space + 2 < line.size() && line[space + 2] == '}';
+    return line.substr(0, space + 2) + "\"id\":" + std::to_string(id) + (empty ? "" : ",") + line.substr(space + 2);
+}
+
+// `line` without its first `n` whitespace-separated tokens and the blanks after them.
+std::string after_tokens(const std::string& line, int n) {
+    std::size_t i = 0;
+    const auto blank = [&](std::size_t k) { return std::isspace(static_cast<unsigned char>(line[k])) != 0; };
+    for (int k = 0; k < n; ++k) {
+        while (i < line.size() && blank(i)) ++i;
+        while (i < line.size() && !blank(i)) ++i;
+    }
+    while (i < line.size() && blank(i)) ++i;
+    return line.substr(i);
 }
 
 }  // namespace
@@ -50,8 +89,9 @@ void UciEngine::reseed() {
 std::string UciEngine::move_str(const Move& m) const { return uci::moveToUci(m, chess960_); }
 
 void UciEngine::emit(const std::string& line) {
+    const std::string tagged = t_request_id ? with_request_id(line, *t_request_id) : std::string();
     std::lock_guard<std::mutex> lock(out_mutex_);
-    std::cout << line << '\n' << std::flush;
+    std::cout << (t_request_id ? tagged : line) << '\n' << std::flush;
 }
 
 void UciEngine::emit_error(const std::string& command, const std::string& message) {
@@ -68,7 +108,10 @@ void UciEngine::launch(std::function<void()> job) {
     wait_search();
     stop_requested_ = false;
     searcher_.reset_stop();
-    worker_ = std::thread(std::move(job));
+    worker_ = std::thread([job = std::move(job), id = t_request_id]() {
+        t_request_id = id;  // the replies of this command's search carry its request id
+        job();
+    });
 }
 
 void UciEngine::loop(std::istream& in) {
@@ -90,6 +133,24 @@ bool UciEngine::handle(const std::string& line) {
     const auto t = split(line);
     if (t.empty()) return true;
     const std::string cmd = lower(t[0]);
+
+    if (cmd == "id") {  // id <n> <command>: the replies of <command> carry "id":n (ARCHITECTURE §6)
+        std::uint64_t id = 0;
+        if (t.size() < 2 || !parse_number(t[1], id) || id > MAX_REQUEST_ID) {
+            emit_error("id", "usage: id <0..9007199254740991> <command>");
+            return true;
+        }
+        if (t.size() > 2 && lower(t[2]) == "id") {
+            emit_error("id", "a command may have only one id prefix");
+            return true;
+        }
+        const RequestIdScope scope(id);
+        if (t.size() == 2) {
+            emit_error("id", "missing command");
+            return true;
+        }
+        return handle(after_tokens(line, 2));
+    }
 
     if (cmd == "quit") {
         stop_requested_ = true;
@@ -165,7 +226,7 @@ bool UciEngine::handle(const std::string& line) {
             emit_error("protocol", "usage: protocol");
         } else {
             JsonWriter w;
-            w.begin_object().field("version", PROTOCOL_VERSION).end_object();
+            w.begin_object().field("version", PROTOCOL_VERSION).field("minor", PROTOCOL_MINOR).end_object();
             emit("protocol " + w.str());
         }
     } else if (cmd == "allocs") {

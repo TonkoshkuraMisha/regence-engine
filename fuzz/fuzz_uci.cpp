@@ -4,7 +4,8 @@
 // depends on an unbounded argument are kept cheap so that one input never runs for seconds:
 //   - `go` gets a trailing `depth 1` (the last depth wins) and loses `infinite`, `ponder` and `perft`;
 //   - perft-like commands and searches with their own limits (analyse, analyze_move, explain, bench)
-//     are skipped, as are `setoption name Hash` (allocation size) and `quit`.
+//     are skipped, as are `setoption name Hash` (allocation size) and `quit`;
+//   - a request id prefix (`id <n> <command>`) is kept and the same rules apply to <command>.
 // Protocol output is discarded. A crash, an abort or (in a sanitizer build) a memory error is a finding.
 
 #include <cstddef>
@@ -38,11 +39,28 @@ std::vector<std::string> words(const std::string& line) {
     return out;
 }
 
+// `line` after its first two words and the blanks around them (the raw text, so a JSON payload keeps its spaces).
+std::string after_two_words(const std::string& line) {
+    std::size_t i = 0;
+    const auto blank = [&](std::size_t k) { return line[k] == ' ' || line[k] == '\t' || line[k] == '\r'; };
+    for (int n = 0; n < 2; ++n) {
+        while (i < line.size() && blank(i)) ++i;
+        while (i < line.size() && !blank(i)) ++i;
+    }
+    while (i < line.size() && blank(i)) ++i;
+    return line.substr(i);
+}
+
 // The line to run instead of `line`, or an empty string to skip it.
 std::string tame(const std::string& line) {
     const auto w = words(line);
     if (w.empty()) return line;
     const std::string cmd = lower(w[0]);
+    // A request id prefix (`id <n> <command>`) runs <command>: tame it the same way, keep the prefix.
+    if (cmd == "id" && w.size() >= 3) {
+        const std::string rest = tame(after_two_words(line));
+        return rest.empty() ? std::string() : "id " + w[1] + " " + rest;
+    }
     if (cmd == "quit" || cmd == "perft" || cmd == "divide" || cmd == "bench" || cmd == "analyse" || cmd == "analyze" ||
         cmd == "analyze_move" || cmd == "explain")
         return {};

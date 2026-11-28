@@ -44,6 +44,9 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 
 ### SDK
 
+- Request ids (protocol 1.1): `id <n> <command>` makes every JSON reply of that command start with `"id":n`;
+  `protocol` reports `"minor":1`. The SDK numbers its JSON requests with such engines and kills the engine when a
+  reply carries another id (a pipe out of step). Engines and clients that do not use ids are unaffected.
 - Platform wheels with the engine inside (`win_amd64`, `manylinux_2_28_x86_64`, `tools.wheel`): `pip install` and
   `regence-coach` work with no setup; `REGENCE_ENGINE_PATH` still overrides the bundled engine.
 - Engine command `protocol` (`protocol {"version":1}`); `EngineClient.start()` refuses an engine with another

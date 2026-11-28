@@ -1,0 +1,11 @@
+id 1 perft 2
+id 9007199254740991 eval_json
+id 3 analyse depth 2
+id 4
+id x go depth 1
+id 5 id 6 d
+id 7 set_personality json {"name":"t"}
+id 8 bogus
+id 9 position startpos moves e2e4
+id 10 go deeposition starth 3
+d

@@ -58,6 +58,9 @@ NEUTRAL_PERSONALITY: dict[str, Any] = {
 }
 PROTOCOL_VERSION = 1  # major version of the wire protocol this SDK speaks (ARCHITECTURE §6.2)
 PROTOCOL_COMMAND = "protocol"
+# Highest minor protocol version this SDK knows: 1 = request ids. The SDK numbers its JSON requests only when the
+# engine reports a minor version of at least 1, so 0.2.0 engines (no "minor") keep working.
+PROTOCOL_MINOR = 1
 _BINARY_NAME = "regence_engine.exe" if sys.platform == "win32" else "regence_engine"
 BUNDLED_ENGINE = Path(__file__).parent / "bin" / _BINARY_NAME  # present in the platform wheels (tools/wheel.py)
 
@@ -155,6 +158,10 @@ class EngineClient:
         self.command_timeout = command_timeout
         self.name: str | None = None
         self.protocol_version: int | None = None
+        # Minor protocol version of the engine (0 when it does not report one); >= 1: request ids (ARCHITECTURE §6).
+        self.protocol_minor = 0
+        self.requests_sent = 0  # the id of the last numbered request
+        self._expected_id: int | None = None
         self.options: dict[str, str] = {}
         self._proc: asyncio.subprocess.Process | None = None
         self._lock = asyncio.Lock()
@@ -298,6 +305,8 @@ class EngineClient:
             line = await self._readline(max(0.01, deadline - loop.time()))
             if line.startswith("error "):
                 payload = json.loads(line[len("error ") :])
+                if "id" in payload or self._expected_id is not None:
+                    self._check_reply_id("error", payload.get("id"))
                 err = EngineCommandError(payload.get("command", "?"), payload.get("message", ""))
                 if not defer_errors:
                     raise err
@@ -328,7 +337,9 @@ class EngineClient:
                 f"{self.name or self.path} does not report a protocol version (too old); "
                 f"this SDK expects protocol version {PROTOCOL_VERSION}"
             )
-        self.protocol_version = int(json.loads(lines[-1][len("protocol ") :])["version"])
+        reply = json.loads(lines[-1][len("protocol ") :])
+        self.protocol_version = int(reply["version"])
+        self.protocol_minor = int(reply.get("minor", 0))
         if self.protocol_version != PROTOCOL_VERSION:
             raise EngineError(
                 f"{self.name or self.path} speaks protocol version {self.protocol_version}, "
@@ -341,10 +352,29 @@ class EngineClient:
             data = await self._json_command(PROTOCOL_COMMAND, "protocol", self.startup_timeout)
         return int(data["version"])
 
+    def _check_reply_id(self, what: str, got: object) -> None:
+        """A numbered request must get its own id back; anything else means the pipe is out of step."""
+        if got is None and self._expected_id is None:
+            return
+        if got != self._expected_id:
+            reason = f"{what} id {got} does not match request id {self._expected_id}"
+            self._poison(reason)
+            raise EngineError(reason)
+
     async def _json_command(self, command: str, keyword: str, wait_s: float | None = None) -> dict[str, Any]:
-        await self._send(command)
-        lines = await self._read_until(lambda ln: ln.startswith(keyword + " "), wait_s or self.command_timeout)
-        payload: dict[str, Any] = json.loads(lines[-1][len(keyword) + 1 :])
+        """Sends one JSON command (numbered `id <n> ...` when the engine supports request ids) and returns its reply."""
+        if self.protocol_minor >= 1:
+            self.requests_sent += 1
+            self._expected_id = self.requests_sent
+            command = f"id {self._expected_id} {command}"
+        try:
+            await self._send(command)
+            lines = await self._read_until(lambda ln: ln.startswith(keyword + " "), wait_s or self.command_timeout)
+            payload: dict[str, Any] = json.loads(lines[-1][len(keyword) + 1 :])
+            if self._expected_id is not None or "id" in payload:
+                self._check_reply_id("reply", payload.pop("id", None))
+        finally:
+            self._expected_id = None
         return payload
 
     # ------------------------------------------------------------------ configuration

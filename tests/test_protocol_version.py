@@ -15,8 +15,11 @@ from regence_sdk import EngineClient, EngineError
 async def test_engine_answers_protocol_with_one_json_line(raw: RawEngine) -> None:
     await raw.send("protocol")
     line, _ = await raw.expect("protocol ")
-    assert line == 'protocol {"version":1}'
-    assert json.loads(line[len("protocol ") :]) == {"version": engine_client.PROTOCOL_VERSION}
+    assert line == 'protocol {"version":1,"minor":1}'
+    assert json.loads(line[len("protocol ") :]) == {
+        "version": engine_client.PROTOCOL_VERSION,
+        "minor": engine_client.PROTOCOL_MINOR,
+    }
 
 
 async def test_protocol_rejects_parameters(raw: RawEngine) -> None:

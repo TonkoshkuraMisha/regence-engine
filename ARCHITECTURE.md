@@ -274,6 +274,18 @@ or weaker than them, which only games tell (calibration gauntlets).
 
 Transport: UTF-8 lines over stdin/stdout. Every JSON reply is exactly one line: `<keyword> <compact-json>`. Errors: `error {"command": "<cmd>", "message": "<text>"}`, followed by nothing else for that command. (`setoption`/`position` errors are followed by the normal `readyok` when the client syncs with `isready`.)
 
+**Request ids (protocol 1.1).** Any command may be prefixed with `id <n>`, where *n* is an integer in
+0..2⁵³−1 (exact in every JSON reader): `id 17 analyze_move move e2e4 depth 10`. The engine runs the command as if the
+prefix were absent, and every JSON reply line that command produces, `error` included and also those written later
+by the search thread (`analysis`, `analyze_move`, `explain`, `bench`), gets `"id":n` as its **first** member:
+`analyze_move {"id":17,"fen":...}`. Lines that are not JSON (`readyok`, `bestmove`, `info`, `fen`) are unchanged. A
+malformed prefix (`id` alone, *n* not an integer in range, a second `id` prefix) is answered with
+`error {"command":"id","message":...}` without an id and runs nothing; `id <n>` with no command after it answers
+`error {"id":n,"command":"id","message":"missing command"}`. The SDK numbers its JSON requests when the engine
+reports minor version ≥ 1 and checks that every reply and error carries its request's id; a reply with another id
+means the pipe is out of step, so the client is poisoned and the engine killed (the first line of defence is the
+timeout and cancel handling of `EngineClient`). Clients that never send the prefix see no difference.
+
 ### 6.1 Standard UCI (subset)
 
 `uci`, `isready`, `ucinewgame`, `setoption name <N> value <V>`, `position (startpos|fen <FEN>) [moves <uci>...]`, `go [depth|movetime|nodes|wtime|btime|winc|binc|movestogo|multipv|mate N] [infinite] [ponder] [searchmoves <uci>...]`, `ponderhit`, `stop`, `quit`. `info` lines: `info depth D seldepth S multipv K score (cp X|mate M) nodes N nps R hashfull H time T pv <moves>`.
@@ -296,7 +308,7 @@ book of §5.6; an empty value or `<empty>` unloads it; a file that cannot be rea
 |---|---|
 | `perft <d>` | `perft {"depth":d,"nodes":n,"time_ms":t,"nps":r}` |
 | `divide <d>` (alias: `go perft <d>`) | `divide {"depth":d,"nodes":n,"time_ms":t,"nps":r,"moves":{"e2e4":n,...}}` |
-| `protocol` | `protocol {"version":N}`: the major version of this wire protocol (now 1). It changes when a reply loses or renames a field or a command changes meaning; new commands, options and fields do not change it. `EngineClient.start()` sends it right after `uciok` and raises `EngineError` naming both versions when the engine's differs from the SDK's, or when the engine does not know the command (an engine older than the protocol version). Extra parameters → `error {"command":"protocol",...}` |
+| `protocol` | `protocol {"version":N,"minor":m}`: the major version of this wire protocol (now 1) and its minor version (now 1). The major version changes when a reply loses or renames a field or a command changes meaning; new commands, options and fields raise only the minor version. Minor versions: 0 = no `minor` member (0.2.0 engines), 1 = request ids (above). `EngineClient.start()` sends it right after `uciok` and raises `EngineError` naming both versions when the engine's differs from the SDK's, or when the engine does not know the command (an engine older than the protocol version). Extra parameters → `error {"command":"protocol",...}` |
 | `d` | `fen <FEN>` |
 | `see <uci>` | `see {"move":uci,"value":cp}`: static exchange evaluation of a legal move (mover's gain) |
 | `replay [quiet] (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after,"check":b[,"quiet":b]},...],"outcome":o}`: replays a game without touching the current position (below) |

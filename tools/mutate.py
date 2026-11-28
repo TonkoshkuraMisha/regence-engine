@@ -188,6 +188,22 @@ MUTANTS: tuple[Mutant, ...] = (
         ("tests/test_protocol_version.py",),
         "the SDK talks to an engine of another protocol major version",
     ),
+    Mutant(
+        "request-id-check",
+        "regence_sdk/engine_client.py",
+        "        if got != self._expected_id:",
+        "        if got is None and self._expected_id is not None:",
+        ("tests/test_request_ids.py",),
+        "a reply with another request id is accepted",
+    ),
+    Mutant(
+        "request-id-echo",
+        "core/src/uci_ext.cpp",
+        "    const std::string tagged = t_request_id ? with_request_id(line, *t_request_id) : std::string();",
+        "    const std::string tagged = line;",
+        ("tests/test_request_ids.py",),
+        "the engine forgets the request id in its replies",
+    ),
 )
 
 
