@@ -91,7 +91,7 @@ jobs:
       - name: Core line coverage (gcovr)
         run: |
           uvx --from gcovr==8.8 gcovr -r . --filter 'core/' --exclude 'core/src/eval_params_default.inc' \
-            --gcov-ignore-parse-errors=suspicious_hits.warn \
+            --gcov-ignore-parse-errors=suspicious_hits.warn --fail-under-line 90 \
             --xml coverage-cpp.xml --html-details coverage-cpp.html --print-summary build
 
       - uses: actions/upload-artifact@v7
