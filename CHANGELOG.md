@@ -19,10 +19,17 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
   IIR, improving flag, futility and SEE pruning, correction history, singular/double/negative extensions with
   multi-cut, time management by best-move stability and score drop, instant play of a forced move.
 - UCI option `SearchFeatures` switches single search techniques off (measurements; `bench` always uses all).
-- `Threads` stays 1 and there is no tablebase support: Lazy SMP, Syzygy and Texel-tuned evaluation weights are planned for 0.3.0.
+- Syzygy endgame tablebases (M12) through Fathom (MIT, pinned): UCI options `SyzygyPath` and `SyzygyProbeLimit`,
+  WDL probes in the search, the root ranked by DTZ so a won ending stays won under the 50-move rule, `info tbhits`.
+  Self-play with the 3–5-piece tables against none: **+16.3 Elo** (95 %: +5.3 … +27.4, 1,600 games, non-regression
+  SPRT H1). Off by default (no tables are shipped), and `bench` never probes, so the signature stays 500,127.
+- `Threads` stays 1: Lazy SMP and Texel-tuned evaluation weights wait for their SPRTs (0.3.0).
 
 ### Coaching
 
+- With Syzygy tables loaded, `analyze_move` reports the tablebase result with best play and after the played move
+  (`tablebase`, protocol 1.3; `AnalyzeMoveResult.tablebase`, `None` from older engines or outside the tables), and
+  the coach calls a move that throws away a won or drawn ending a blunder and says so first.
 - The coach searches at depth 12 by default (`regence-coach`, `coach_game`, `explain_move`; was 10): its verdict
   agrees with a depth-20 reference in 88.8 % of the golden set instead of 77.9 %, for about 3.5 times the time per
   move. `--depth 10` still works. The coaching metrics are now measured at depths 12, 14 and 16.

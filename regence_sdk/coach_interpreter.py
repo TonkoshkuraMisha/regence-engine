@@ -1,7 +1,7 @@
 """Turns ``analyze_move`` results (``delta_trace`` + quiet-leaf traces) into coaching (Russian or English).
 
-Implements ARCHITECTURE.md §7: win-probability classification with mate overrides and a
-centipawn floor, root causes ranked over ``delta_trace``, and feature-diff explanations.
+Implements ARCHITECTURE.md §7: win-probability classification with tablebase and mate overrides
+and a centipawn floor, root causes ranked over ``delta_trace``, and feature-diff explanations.
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ from .schemas import (
     MoveClassification,
     MoveExplanation,
     Side,
+    TablebaseVerdict,
+    TablebaseWdl,
     TacticInsight,
     TypicalMove,
     opposite,
@@ -112,6 +114,14 @@ __all__ = [
     "win_probability",
 ]
 
+# Tablebase results as game outcomes: the 50-move rule turns a cursed win or a blessed loss into a draw.
+TB_OUTCOME: dict[TablebaseWdl, int] = {"win": 1, "cursed_win": 0, "draw": 0, "blessed_loss": 0, "loss": -1}
+
+
+def tablebase_throws_away(tb: TablebaseVerdict | None) -> bool:
+    """True when the played move leads to a worse tablebase outcome than best play."""
+    return tb is not None and TB_OUTCOME[tb.played] < TB_OUTCOME[tb.best]
+
 
 COACH_DEPTH = 12  # default search depth of every coaching entry point (ARCHITECTURE §11.2, TODOME 11)
 TOP_BAND_ELO = 2900  # a rating in the top band of the human book: what strong players play (§7, M18)
@@ -157,10 +167,14 @@ def classify_move(
     best: Candidate,
     played: Candidate,
     thresholds: Thresholds | None = None,
+    tablebase: TablebaseVerdict | None = None,
 ) -> tuple[MoveClassification, float]:
     """Returns the classification and the expected-score loss in percentage points."""
     t = thresholds or Thresholds()
     wp_loss = max(0.0, win_probability(best.normalized_cp) - win_probability(played.normalized_cp))
+    # A worse tablebase outcome is exact: it overrides every score-based rule.
+    if tablebase_throws_away(tablebase):
+        return MoveClassification.BLUNDER, wp_loss
     if is_best or delta_cp == 0:
         return MoveClassification.BEST, wp_loss
     # Mate transitions dominate centipawn reasoning.
@@ -288,7 +302,12 @@ class CoachInterpreter:
     def interpret(self, raw: AnalyzeMoveResult) -> MoveExplanation:
         best, played = raw.best, raw.played
         cls, wp_loss = classify_move(
-            is_best=raw.is_best, delta_cp=raw.delta_cp, best=best, played=played, thresholds=self.t
+            is_best=raw.is_best,
+            delta_cp=raw.delta_cp,
+            best=best,
+            played=played,
+            thresholds=self.t,
+            tablebase=raw.tablebase,
         )
         deltas = dict(raw.delta_trace.terms)
         # A best or excellent move gets no causes: within 2 points of expected score they would only nit-pick.
@@ -304,7 +323,7 @@ class CoachInterpreter:
             best_move=best.move,
             best_san=best.san,
             classification=cls,
-            motif=self._motif(cls, deltas, best, played),
+            motif="tactical" if tablebase_throws_away(raw.tablebase) else self._motif(cls, deltas, best, played),
             delta_cp=raw.delta_cp,
             win_prob_loss=round(wp_loss, 2),
             played_score_cp=played.score_cp,
@@ -434,6 +453,17 @@ class CoachInterpreter:
         best, played = raw.best, raw.played
         impact = played.normalized_cp - best.normalized_cp
         out: list[CoachingInsight] = []
+        if raw.tablebase is not None and tablebase_throws_away(raw.tablebase):
+            out.append(
+                CoachingInsight(
+                    term="tablebase",
+                    category="tactical",
+                    impact_cp=impact,
+                    message=self.texts.tablebase_insight(
+                        played.san, best.san, raw.tablebase.played, TB_OUTCOME[raw.tablebase.best] > 0
+                    ),
+                )
+            )
         if best.mate is not None and best.mate > 0 and (played.mate is None or played.mate <= 0):
             out.append(
                 CoachingInsight(
@@ -573,12 +603,15 @@ class CoachInterpreter:
         if cls == MoveClassification.BEST:
             if played.mate is not None and played.mate > 0:
                 return texts.summary_best_mate(played.san, played.mate)
+            if raw.tablebase is not None:
+                return texts.summary_best_tablebase(played.san, raw.tablebase.played)
             return texts.summary_best(played.san)
-        if _mate_involved(best, played):
+        if _mate_involved(best, played) or tablebase_throws_away(raw.tablebase):
             head = texts.summary_head_mate(played.san, cls)
         else:
             head = texts.summary_head(played.san, cls, raw.delta_cp, best.san)
-        if tactics and not _mate_involved(best, played):
+        # A thrown-away tablebase result is exact: it is the second sentence, before any tactic.
+        if tactics and not _mate_involved(best, played) and not tablebase_throws_away(raw.tablebase):
             return f"{head} {tactics[0].message}"
         if insights:
             return f"{head} {insights[0].message}"

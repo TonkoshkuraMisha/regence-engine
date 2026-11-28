@@ -13,6 +13,7 @@
 
 #include "diagnostics.hpp"
 #include "json_writer.hpp"
+#include "tablebase.hpp"
 #include "uci_parse.hpp"
 
 namespace regence {
@@ -24,7 +25,7 @@ namespace {
 // The score of an `info` line: "cp <n>" or "mate <n>".
 std::string uci_score(int score) {
     if (is_mate_score(score)) return "mate " + std::to_string(mate_in_moves(score));
-    return "cp " + std::to_string(score);
+    return "cp " + std::to_string(display_cp(score));
 }
 
 // The request id of the command being handled on this thread (ARCHITECTURE §6, request ids). The protocol thread
@@ -314,6 +315,7 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
     }
     if (!limited) lim.infinite = true;
     lim.move_overhead = move_overhead_;
+    lim.tb_root = true;
     if (lim.multipv == 1) lim.multipv = multipv_;
     const bool bot = personality_.bot_mode;
     if (bot && !lim.infinite && !lim.ponder && lim.searchmoves.empty() && play_book_move()) return;
@@ -330,7 +332,9 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
                 std::string s = "info depth " + std::to_string(l.depth) + " seldepth " + std::to_string(l.seldepth) +
                                 " multipv " + std::to_string(k + 1) + " score " + uci_score(l.score) + " nodes " +
                                 std::to_string(r.nodes) + " nps " + std::to_string(r.nodes * 1000 / ms) + " hashfull " +
-                                std::to_string(r.hashfull) + " time " + std::to_string(r.time_ms) + " pv";
+                                std::to_string(r.hashfull) +
+                                (tb::largest() > 0 ? " tbhits " + std::to_string(r.tbhits) : std::string()) + " time " +
+                                std::to_string(r.time_ms) + " pv";
                 for (const Move& m : l.pv) s += " " + move_str(m);
                 emit(s);
             }

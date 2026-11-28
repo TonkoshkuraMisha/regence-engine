@@ -202,6 +202,29 @@ def _clang_tidy(env: Mapping[str, str]) -> Outcome:
     return out
 
 
+def _pytest(env: Mapping[str, str]) -> Outcome:
+    """pytest with the test tablebases of tests/test_syzygy.py, downloaded as in ci.yml (SHA-256 in tools/pins.py)."""
+    try:
+        fetched = subprocess.run(
+            [*UV, "python", "-m", "tools.fetch", "syzygy-test"],
+            cwd=ROOT,
+            env=dict(env),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=STEP_TIMEOUT_S,
+            check=False,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        return Outcome(False, f"the test tablebases could not be fetched: {exc}")
+    if fetched.returncode != 0:
+        return Outcome(False, "the test tablebases could not be fetched\n" + fetched.stdout + fetched.stderr)
+    path = fetched.stdout.strip()
+    out = command(*UV, "pytest", "-q")({**env, "REGENCE_SYZYGY_PATH": path})
+    return Outcome(out.ok, f"REGENCE_SYZYGY_PATH={path}\n" + out.log)
+
+
 def _configured(build_dir: str, *options: str) -> list[list[str]]:
     """Configure `build_dir` (as in CLAUDE.md §2) unless it is configured already, then build it."""
     configure = ["cmake", "-B", build_dir, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_COMPILER=g++"]
@@ -318,7 +341,7 @@ STEPS: tuple[Step, ...] = (
         "pytest",
         WIN_LINUX,
         "default tier, C++ unit tests and the wheel in a fresh venv included",
-        command(*UV, "pytest", "-q"),
+        _pytest,
         True,
     ),
     Step(

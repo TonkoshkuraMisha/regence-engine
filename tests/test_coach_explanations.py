@@ -368,6 +368,9 @@ _SAMPLE_ARGS: dict[str, object] = {
     "errors_count": 4,
     "name": "fork",
     "count": 3,
+    "played": "cursed_win",
+    "was_won": True,
+    "wdl": "blessed_loss",
 }
 _PHRASES = sorted(name for name in vars(CoachTexts) if not name.startswith("_") and callable(vars(CoachTexts)[name]))
 

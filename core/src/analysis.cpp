@@ -133,7 +133,7 @@ void write_score(JsonWriter& w, int score) {
         const int m = mate_in_moves(score);
         w.field("score_cp", m > 0 ? 10000 - m : -10000 - m).field("mate", m);
     } else {
-        w.field("score_cp", score).key("mate").null();
+        w.field("score_cp", display_cp(score)).key("mate").null();
     }
 }
 
@@ -156,20 +156,29 @@ std::optional<MoveAnalysis> analyze_move(Searcher& searcher, const Board& root, 
     a.legal_moves = legal.size();
     {
         const NeutralPersonality neutral(searcher);
-        a.result = searcher.search(root, limits);
+        // With tables the best line keeps the tablebase result (ARCHITECTURE.md §6.4).
+        SearchLimits ranked = limits;
+        ranked.tb_root = true;
+        a.result = searcher.search(root, ranked);
         if (a.result.lines.empty()) return std::nullopt;
+        a.tb_ranked = searcher.root_tablebase(a.best_wdl);
+        a.played_wdl = a.best_wdl;
         a.nodes = a.result.nodes;
         a.best = a.result.lines.front();
         a.played_line = a.best;
         if (a.best.move != played) {
-            SearchLimits forced = limits;
+            SearchLimits forced = ranked;
             forced.multipv = 1;
             forced.searchmoves = {played};
             const SearchResult fr = searcher.search(root, forced);
+            (void)searcher.root_tablebase(a.played_wdl);
             a.nodes += fr.nodes;
             a.played_line = fr.lines.front();
             // A dedicated search can show that the played move is in fact the best.
-            if (a.played_line.score > a.best.score) a.best = a.played_line;
+            if (a.played_line.score > a.best.score) {
+                a.best = a.played_line;
+                a.best_wdl = a.played_wdl;
+            }
         }
         a.is_best = a.best.move == played;
         a.best_moves = quiet_line(searcher, root, a.best.pv);
@@ -179,6 +188,7 @@ std::optional<MoveAnalysis> analyze_move(Searcher& searcher, const Board& root, 
             a.threat_root = root;
             a.threat_root.makeNullMove();
             SearchLimits tl = limits;
+            tl.tb_root = false;  // the root after a pass is no position to rank by the tables
             tl.multipv = 1;
             tl.searchmoves.clear();
             tl.depth = limits.depth > 0 ? std::max(1, limits.depth - 2) : 0;
@@ -303,6 +313,16 @@ std::string move_analysis_json(const MoveAnalysis& a, const Evaluator& evaluator
         w.end_array().key("motifs");
         write_motifs(w, a.threat_root, a.threat_moves, a.threat_motifs, chess960);
         w.end_object();
+    }
+    w.key("tablebase");
+    if (!a.tb_ranked) {
+        w.null();
+    } else {
+        w.begin_object()
+            .field("pieces", a.root.occ().count())
+            .field("best", tb::wdl_name(a.best_wdl))
+            .field("played", tb::wdl_name(a.played_wdl))
+            .end_object();
     }
     w.end_object();
     return w.str();

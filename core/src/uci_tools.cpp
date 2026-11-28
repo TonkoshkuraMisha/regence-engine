@@ -181,6 +181,7 @@ void UciEngine::cmd_bench(const std::vector<std::string>& t) {
         searcher_.set_features(SearchFeatures{});
         SearchLimits lim;
         lim.depth = depth;
+        lim.tablebases = false;  // the signature must not depend on SyzygyPath
         std::uint64_t total = 0;
         std::vector<std::uint64_t> per;
         const auto start = std::chrono::steady_clock::now();

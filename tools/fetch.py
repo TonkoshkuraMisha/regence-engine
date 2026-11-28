@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import shutil
 import subprocess
@@ -11,7 +12,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from tools.pins import FASTCHESS, STASH_REPO, Anchor, Download
+from tools.pins import FASTCHESS, STASH_REPO, SYZYGY_TEST_TABLES, Anchor, Download
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CACHE = REPO_ROOT / ".cache"
@@ -121,3 +122,27 @@ def ensure_anchor(anchor: Anchor) -> Path:
         cmd.append("-static")
     _run(cmd, cwd=root)
     return dest
+
+
+def ensure_test_tablebases() -> Path:
+    """The Syzygy files the tests need (`tests/test_syzygy.py`), SHA-256 checked, in `.cache/syzygy`."""
+    dest_dir = CACHE / "syzygy"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for d in SYZYGY_TEST_TABLES:
+        dest = dest_dir / d.member
+        if not dest.exists() or sha256_of(dest) != d.sha256:
+            shutil.copyfile(_download(d), dest)
+    return dest_dir
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m tools.fetch", description=__doc__)
+    sub = parser.add_subparsers(dest="what", required=True)
+    sub.add_parser("syzygy-test", help="download the test tablebases and print their directory")
+    parser.parse_args(argv)
+    print(ensure_test_tablebases())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

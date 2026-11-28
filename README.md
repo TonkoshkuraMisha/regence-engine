@@ -15,7 +15,7 @@ The full specification is in [`ARCHITECTURE.md`](ARCHITECTURE.md); the roadmap a
 | Build | CMake ≥ 3.24, Ninja |
 | Python | 3.12, managed with [uv](https://docs.astral.sh/uv/) |
 
-CMake downloads [chess-library](https://github.com/Disservin/chess-library) (MIT) at a pinned commit; there are no other C++ dependencies.
+CMake downloads [chess-library](https://github.com/Disservin/chess-library) (MIT) and [Fathom](https://github.com/jdart1/Fathom) (MIT, Syzygy tablebase probing, plain C) at pinned commits; there are no other C/C++ dependencies.
 
 ## Build
 
@@ -173,7 +173,7 @@ The engine speaks UCI on stdin/stdout, plus single-line JSON extensions (`<keywo
 
 | Command | Reply |
 |---|---|
-| `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, `ponderhit`, `stop`, `quit` | standard UCI (`go` supports depth, movetime, nodes, clock, infinite, ponder, searchmoves, multipv, mate); standard options `Ponder`, `Move Overhead`, `Threads`, `UCI_LimitStrength`/`UCI_Elo`, `UCI_Chess960` |
+| `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, `ponderhit`, `stop`, `quit` | standard UCI (`go` supports depth, movetime, nodes, clock, infinite, ponder, searchmoves, multipv, mate); standard options `Ponder`, `Move Overhead`, `Threads`, `UCI_LimitStrength`/`UCI_Elo`, `UCI_Chess960`, `SyzygyPath`, `SyzygyProbeLimit` |
 | `eval_json [weighted]` | `eval_json {EvalTrace}`: 8 domains × colour × (mg, eg), 23 features, `total == Σ cp` |
 | `analyse [depth N] [movetime MS] [nodes N] [multipv K] [traces]` | `analysis {...}`: candidates, complexity, root trace |
 | `analyze_move move <uci> [depth N] [multipv K] [movetime MS]` | `analyze_move {...}`: best vs played lines, quiet-leaf traces, `delta_trace`, tactical `motifs` of both lines, the `threat` before the move |
@@ -203,4 +203,4 @@ Contributor and agent rules (toolchain, coding standards, TDD workflow) are in [
 
 ## Licence
 
-MIT, see [`LICENSE`](LICENSE). The engine binary includes chess-library by disservin (MIT); its notice and the notes on the statically linked GCC runtime are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). No code from Stockfish or any other GPL engine is used.
+MIT, see [`LICENSE`](LICENSE). The engine binary includes chess-library by disservin (MIT) and Fathom (MIT); their notices and the notes on the statically linked GCC runtime are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). No code from Stockfish or any other GPL engine is used.

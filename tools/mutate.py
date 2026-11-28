@@ -344,7 +344,7 @@ MUTANTS: tuple[Mutant, ...] = (
     Mutant(
         "coach-tactic-first",
         "regence_sdk/coach_interpreter.py",
-        "        if tactics and not _mate_involved(best, played):",
+        "        if tactics and not _mate_involved(best, played) and not tablebase_throws_away(raw.tablebase):",
         "        if False:",
         ("tests/test_coach_tactics.py",),
         "the summary names an evaluation domain instead of the tactic",

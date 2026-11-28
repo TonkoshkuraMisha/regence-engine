@@ -13,6 +13,7 @@
 
 #include "evaluator.hpp"
 #include "personality.hpp"
+#include "tablebase.hpp"
 #include "tt.hpp"
 
 namespace regence {
@@ -23,6 +24,20 @@ inline constexpr int MATE_SCORE = 31000;
 inline constexpr int MATE_BOUND = MATE_SCORE - MAX_PLY;
 
 [[nodiscard]] inline bool is_mate_score(int s) { return s >= MATE_BOUND || s <= -MATE_BOUND; }
+// Tablebase wins and losses (ARCHITECTURE.md §4): TB_WIN − ply, a band just below the mate scores.
+inline constexpr int TB_WIN = MATE_BOUND - 1;
+inline constexpr int TB_BOUND = TB_WIN - MAX_PLY;
+// Shown as cp ±(TB_DISPLAY − plies from TB_WIN): above any evaluation, below the ±(10000 − m) of a mate in m.
+inline constexpr int TB_DISPLAY = 9000;
+
+// A mate or tablebase score: heuristics that assume an evaluation-like score skip it.
+[[nodiscard]] inline bool is_decisive(int s) { return s >= TB_BOUND || s <= -TB_BOUND; }
+[[nodiscard]] inline bool is_tb_score(int s) { return is_decisive(s) && !is_mate_score(s); }
+// Centipawns shown for a non-mate score (a tablebase score is mapped to ±(TB_DISPLAY − plies)).
+[[nodiscard]] inline int display_cp(int s) {
+    if (!is_tb_score(s)) return s;
+    return s > 0 ? TB_DISPLAY - (TB_WIN - s) : -(TB_DISPLAY - (TB_WIN + s));
+}
 // Moves (not plies) to mate; positive when the side to move mates.
 [[nodiscard]] inline int mate_in_moves(int s) { return s > 0 ? (MATE_SCORE - s + 1) / 2 : -(MATE_SCORE + s) / 2; }
 
@@ -38,6 +53,8 @@ struct SearchLimits {
     std::int64_t move_overhead = 0;  // ms subtracted from every time budget (GUI/network latency)
     int multipv = 1;
     std::vector<chess::Move> searchmoves;  // empty == all legal moves
+    bool tablebases = true;                // probe Syzygy tables in the search (bench turns this off)
+    bool tb_root = false;                  // rank the root moves with DTZ and keep the best ones (`go` only)
 };
 
 struct RootLine {
@@ -56,6 +73,7 @@ struct SearchResult {
     int seldepth = 0;
     int hashfull = 0;
     int aspiration_researches = 0;  // windows widened after a fail-low/high
+    std::uint64_t tbhits = 0;       // successful tablebase probes (root ranking included)
 };
 
 // Called after each completed iteration with the current MultiPV lines.
@@ -128,6 +146,14 @@ public:
     // clearing the engine's. Root level only (allocates), never nested.
     void begin_neutral();
     void end_neutral();
+    // Largest piece count probed (SyzygyProbeLimit); the loaded tables may hold fewer.
+    void set_tb_probe_limit(int pieces) { tb_probe_limit_ = pieces; }
+    [[nodiscard]] int tb_probe_limit() const { return tb_probe_limit_; }
+    // Whether the last search ranked its root by the tables (SearchLimits::tb_root); `wdl` = the kept moves' result.
+    [[nodiscard]] bool root_tablebase(tb::Wdl& wdl) const {
+        if (root_tb_ranked_) wdl = root_tb_wdl_;
+        return root_tb_ranked_;
+    }
 
     SearchResult search(const chess::Board& board, const SearchLimits& limits, const InfoCallback& on_info = {});
 
@@ -195,6 +221,15 @@ private:
     std::uint64_t nodes_ = 0;
     int seldepth_ = 0;
     int aspiration_researches_ = 0;
+
+    // Tablebases (ARCHITECTURE.md §4): probe cardinality of the running search (0 = no probes) and its hits.
+    int tb_probe_limit_ = 7;
+    int tb_cardinality_ = 0;
+    std::uint64_t tbhits_ = 0;
+    void rank_root_by_tablebase();
+    int root_tb_score_ = 0;  // tablebase value of the kept root moves
+    tb::Wdl root_tb_wdl_ = tb::Wdl::Draw;
+    bool root_tb_ranked_ = false;  // the root moves were ranked and filtered by the tables
 
     // Histories (ARCHITECTURE.md §4): values in [-HIST_LIMIT, HIST_LIMIT], kept there by the gravity update.
     static constexpr int HIST_LIMIT = 16384;

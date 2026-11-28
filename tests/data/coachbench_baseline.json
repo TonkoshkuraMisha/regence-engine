@@ -8,7 +8,7 @@
  "coach_depth": 12,
  "multipv": 3,
  "hash_mb": 16,
- "engine": "v0.1.1-131-g8c84e61-dirty",
+ "engine": "v0.1.1-132-gef8fd27-dirty",
  "metrics": {
   "stability": 65.5,
   "faithfulness": 80.4,
@@ -4398,7 +4398,7 @@
     "classification": "blunder",
     "verdict": "blunder",
     "cause": "mate",
-    "delta_cp": 2141,
+    "delta_cp": 2099,
     "cause_cp": null,
     "mate": true
    },
@@ -4406,7 +4406,7 @@
     "classification": "blunder",
     "verdict": "blunder",
     "cause": "mate",
-    "delta_cp": 2167,
+    "delta_cp": 2169,
     "cause_cp": null,
     "mate": true
    }
@@ -6200,7 +6200,7 @@
     "classification": "blunder",
     "verdict": "blunder",
     "cause": "mate",
-    "delta_cp": 2233,
+    "delta_cp": 2236,
     "cause_cp": null,
     "mate": true
    }
@@ -6244,16 +6244,16 @@
     "classification": "blunder",
     "verdict": "blunder",
     "cause": "material",
-    "delta_cp": 1094,
-    "cause_cp": -1082,
+    "delta_cp": 1092,
+    "cause_cp": -1070,
     "mate": false
    },
    "16": {
     "classification": "blunder",
     "verdict": "blunder",
     "cause": "material",
-    "delta_cp": 1165,
-    "cause_cp": -1170,
+    "delta_cp": 1191,
+    "cause_cp": -1138,
     "mate": false
    }
   },
@@ -8828,7 +8828,7 @@
     "cause": "none",
     "delta_cp": 0,
     "cause_cp": null,
-    "mate": false
+    "mate": true
    }
   },
   "game-0041": {

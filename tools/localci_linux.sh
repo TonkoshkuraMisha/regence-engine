@@ -39,6 +39,9 @@ linux)
     echo "$out" | grep -qx readyok
     echo "$out" | grep -q '"nodes":4865609'
     uv sync --locked
+    # The test tablebases of tests/test_syzygy.py (SHA-256 pinned in tools/pins.py), as in ci.yml.
+    REGENCE_SYZYGY_PATH=$(uv run python -m tools.fetch syzygy-test)
+    export REGENCE_SYZYGY_PATH
     uv run pytest -q --cov --cov-report=term
     ;;
 sanitizers)
@@ -55,6 +58,8 @@ sanitizers)
     echo "$out" | grep -q "^bench {\"depth\":10,\"positions\":8,\"nodes\":$expected," ||
         { echo "bench differs from Bench: $expected"; exit 1; }
     uv sync --locked
+    REGENCE_SYZYGY_PATH=$(uv run python -m tools.fetch syzygy-test)
+    export REGENCE_SYZYGY_PATH
     mkdir -p sanitizer-logs
     REGENCE_ENGINE_PATH=/work/build/bin/regence_engine \
         ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:log_path=/work/sanitizer-logs/asan \

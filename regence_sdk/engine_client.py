@@ -59,10 +59,11 @@ NEUTRAL_PERSONALITY: dict[str, Any] = {
 }
 PROTOCOL_VERSION = 1  # major version of the wire protocol this SDK speaks (ARCHITECTURE §6.2)
 PROTOCOL_COMMAND = "protocol"
-# Highest minor protocol version this SDK knows: 1 = request ids, 2 = tactical motifs. The SDK numbers its JSON
-# requests only when the engine reports a minor version of at least 1, so 0.2.0 engines (no "minor") keep working;
-# `analyze_move` replies of engines below 1.2 have no motifs (AnalyzeMoveResult.motifs is None).
-PROTOCOL_MINOR = 2
+# Highest minor protocol version this SDK knows: 1 = request ids, 2 = tactical motifs, 3 = the tablebase verdict of
+# analyze_move. The SDK numbers its JSON requests only when the engine reports a minor version of at least 1, so 0.2.0
+# engines (no "minor") keep working; `analyze_move` replies of engines below 1.2 have no motifs and below 1.3 no
+# tablebase field (AnalyzeMoveResult.motifs / .tablebase are None).
+PROTOCOL_MINOR = 3
 _BINARY_NAME = "regence_engine.exe" if sys.platform == "win32" else "regence_engine"
 BUNDLED_ENGINE = Path(__file__).parent / "bin" / _BINARY_NAME  # present in the platform wheels (tools/wheel.py)
 
@@ -119,6 +120,7 @@ def _parse_info(line: str) -> InfoLine | None:
         "multipv": "multipv",
         "nodes": "nodes",
         "nps": "nps",
+        "tbhits": "tbhits",
         "time": "time_ms",
     }
     while i < len(tokens):

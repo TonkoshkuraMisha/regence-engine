@@ -84,6 +84,10 @@ struct MoveAnalysis {
     std::array<int, TERM_NB> delta_terms{};
     int delta_total = 0;
     Complexity complexity;
+    // The Syzygy result with best play and after the played move (§6.4), when the root was ranked by the tables.
+    bool tb_ranked = false;
+    tb::Wdl best_wdl = tb::Wdl::Draw;
+    tb::Wdl played_wdl = tb::Wdl::Draw;
 };
 // std::nullopt when the search produced no line (no legal move is checked by the caller).
 [[nodiscard]] std::optional<MoveAnalysis> analyze_move(Searcher& searcher, const chess::Board& root, chess::Move played,

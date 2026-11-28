@@ -49,7 +49,7 @@ namespace regence {
 #endif
 inline constexpr const char* ENGINE_NAME = "Regence " REGENCE_VERSION;
 inline constexpr int PROTOCOL_VERSION = 1;  // wire protocol major version (ARCHITECTURE §6.2)
-inline constexpr int PROTOCOL_MINOR = 2;    // 1: request ids (`id <n> <command>`), 2: motifs (ARCHITECTURE §6)
+inline constexpr int PROTOCOL_MINOR = 3;    // 1: request ids (`id <n> <command>`), 2: motifs, 3: tablebase (§6)
 inline constexpr std::uint64_t MAX_REQUEST_ID = (std::uint64_t{1} << 53U) - 1;  // exact in every JSON reader
 inline constexpr const char* ENGINE_AUTHOR = "Regence Engine Authors";
 inline constexpr std::size_t DEFAULT_HASH_MB = 16;
@@ -57,6 +57,7 @@ inline constexpr int BENCH_DEFAULT_DEPTH = 10;
 inline constexpr int BENCH_MAX_DEPTH = 20;
 inline constexpr long long DEFAULT_MOVE_OVERHEAD_MS = 10;
 inline constexpr long long MAX_MOVE_OVERHEAD_MS = 5000;
+inline constexpr int MAX_TB_PIECES = 7;  // SyzygyProbeLimit range: 0..7 pieces
 
 class UciEngine {
 public:

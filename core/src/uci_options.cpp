@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "tablebase.hpp"
 #include "uci_parse.hpp"
 
 namespace regence {
@@ -43,6 +44,9 @@ void UciEngine::cmd_uci() {
     emit("option name UCI_LimitStrength type check default false");
     emit("option name UCI_Elo type spin default 3200 min 400 max 3200");
     emit("option name UCI_Chess960 type check default false");
+    emit("option name SyzygyPath type string default <empty>");
+    emit("option name SyzygyProbeLimit type spin default " + std::to_string(MAX_TB_PIECES) + " min 0 max " +
+         std::to_string(MAX_TB_PIECES));
     emit("uciok");
 }
 
@@ -86,6 +90,11 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
     }
     if (key == "botmode") {
         personality_.bot_mode = lower(value) == "true";
+        return;
+    }
+    if (key == "syzygypath") {
+        const int pieces = tb::init(value);
+        emit("info string Syzygy tablebases: largest " + std::to_string(pieces) + " pieces");
         return;
     }
     if (key == "bookfile") {
@@ -132,6 +141,10 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
     if (key == "hash") {
         hash_mb_ = static_cast<std::size_t>(std::clamp<long long>(v, 1, 4096));
         searcher_.set_hash(hash_mb_);
+        return;
+    }
+    if (key == "syzygyprobelimit") {
+        searcher_.set_tb_probe_limit(static_cast<int>(std::clamp<long long>(v, 0, MAX_TB_PIECES)));
         return;
     }
     if (key == "multipv") {

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Literal, Protocol
 
-from .schemas import MoveClassification
+from .schemas import MoveClassification, TablebaseWdl
 
 Language = Literal["ru", "en"]
 LANGUAGES: tuple[Language, ...] = ("ru", "en")
@@ -176,6 +176,9 @@ class CoachTexts(Protocol):
     def spar_bot(self, san: str) -> str: ...
     def spar_illegal(self, move: str) -> str: ...
     def spar_result(self, result: str) -> str: ...
+    # endgame tablebases
+    def tablebase_insight(self, p: str, b: str, played: TablebaseWdl, was_won: bool) -> str: ...
+    def summary_best_tablebase(self, p: str, wdl: TablebaseWdl) -> str: ...
     # summary
     def summary_best(self, p: str) -> str: ...
     def summary_best_mate(self, p: str, n: int) -> str: ...
@@ -351,6 +354,23 @@ _ERRORS_RU: tuple[tuple[MoveClassification, tuple[str, str, str]], ...] = (
 )
 
 
+FIFTY_MOVE_RULE_RU = "по правилу 50 ходов"
+_TB_RESULT_RU: dict[TablebaseWdl, str] = {
+    "win": "позиция выиграна",
+    "cursed_win": f"это ничья {FIFTY_MOVE_RULE_RU} (выигрыш не успеть оформить)",
+    "draw": "это ничья",
+    "blessed_loss": f"это ничья {FIFTY_MOVE_RULE_RU} (проигрыш не успеют оформить)",
+    "loss": "позиция проиграна при любом ходе",
+}
+_TB_AFTER_RU: dict[TablebaseWdl, str] = {
+    "win": "позиция выиграна",
+    "cursed_win": f"выигрыш уже не успеть оформить: ничья {FIFTY_MOVE_RULE_RU}",
+    "draw": "ничья",
+    "blessed_loss": "позиция проиграна, и спасает только правило 50 ходов: ничья",
+    "loss": "проигрыш",
+}
+
+
 class RussianTexts:
     def _pieces(self, counts: dict[str, int]) -> str:
         return join_ru([ru_count(n, PIECE_FORMS_RU[k]) for k, n in counts.items()])
@@ -512,6 +532,13 @@ class RussianTexts:
         if same:
             return f"Игроки от {band} (Lichess) тоже чаще всего выбирают этот ход ({share} %)."
         return f"Игроки от {band} (Lichess) чаще всего выбирают {san} ({share} %)."
+
+    def tablebase_insight(self, p: str, b: str, played: TablebaseWdl, was_won: bool) -> str:
+        before, kept = ("выиграна", "выигрыш") if was_won else ("ничейная", "ничью")
+        return f"По таблицам Syzygy позиция была {before}, а после {p} — {_TB_AFTER_RU[played]}. {b} сохранял {kept}."
+
+    def summary_best_tablebase(self, p: str, wdl: TablebaseWdl) -> str:
+        return f"{p} — лучший ход: по таблицам Syzygy {_TB_RESULT_RU[wdl]}."
 
     def summary_best(self, p: str) -> str:
         return f"{p} — лучший ход."
@@ -686,6 +713,22 @@ _ERRORS_EN: tuple[tuple[MoveClassification, tuple[str, str]], ...] = (
 )
 
 
+_TB_RESULT_EN: dict[TablebaseWdl, str] = {
+    "win": "the position is won",
+    "cursed_win": "it is a draw by the 50-move rule (the win cannot be completed in time)",
+    "draw": "it is a draw",
+    "blessed_loss": "it is a draw by the 50-move rule (the loss cannot be completed in time)",
+    "loss": "the position is lost whatever you play",
+}
+_TB_AFTER_EN: dict[TablebaseWdl, str] = {
+    "win": "it is won",
+    "cursed_win": "the win can no longer be completed in time: a draw by the 50-move rule",
+    "draw": "it is a draw",
+    "blessed_loss": "it is lost, and only the 50-move rule saves it: a draw",
+    "loss": "it is lost",
+}
+
+
 class EnglishTexts:
     def _pieces(self, counts: dict[str, int]) -> str:
         return join_en([en_count(n, PIECE_NAMES_EN[k]) for k, n in counts.items()])
@@ -850,6 +893,13 @@ class EnglishTexts:
         if same:
             return f"Players rated {band}+ (Lichess) also choose it most often ({share} %)."
         return f"Players rated {band}+ (Lichess) most often choose {san} ({share} %)."
+
+    def tablebase_insight(self, p: str, b: str, played: TablebaseWdl, was_won: bool) -> str:
+        before, kept = ("won", "the win") if was_won else ("drawn", "the draw")
+        return f"By the Syzygy tablebases the position was {before}; after {p} {_TB_AFTER_EN[played]}. {b} kept {kept}."
+
+    def summary_best_tablebase(self, p: str, wdl: TablebaseWdl) -> str:
+        return f"{p} is the best move: by the Syzygy tablebases {_TB_RESULT_EN[wdl]}."
 
     def summary_best(self, p: str) -> str:
         return f"{p} is the best move."

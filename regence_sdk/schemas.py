@@ -251,6 +251,17 @@ class Threat(_Model):
     motifs: list[Motif] = Field(description="Motifs of the threat line from the null-move position (ply 0 = move)")
 
 
+TablebaseWdl = Literal["win", "cursed_win", "draw", "blessed_loss", "loss"]
+
+
+class TablebaseVerdict(_Model):
+    """Syzygy result of the root with best play and after the played move, mover's POV (ARCHITECTURE.md §6.4)."""
+
+    pieces: int = Field(ge=2, le=7)
+    best: TablebaseWdl
+    played: TablebaseWdl
+
+
 class AnalyzeMoveResult(_Model):
     """Reply to ``analyze_move`` (ARCHITECTURE.md §6.4)."""
 
@@ -274,6 +285,9 @@ class AnalyzeMoveResult(_Model):
     delta_trace: DeltaTrace
     motifs: MotifLines | None = Field(default=None, description="Protocol 1.2; None from older engines")
     threat: Threat | None = Field(default=None, description="Protocol 1.2; None in check or from older engines")
+    tablebase: TablebaseVerdict | None = Field(
+        default=None, description="Protocol 1.3; None outside the loaded tables or from older engines"
+    )
 
 
 class BotSettings(_Model):
@@ -324,6 +338,7 @@ class InfoLine(_Model):
     mate: int | None = None
     nodes: int | None = None
     nps: int | None = None
+    tbhits: int | None = Field(default=None, description="Tablebase probes; present only while tables are loaded")
     time_ms: int | None = None
     pv: list[str] = Field(default_factory=list)
 

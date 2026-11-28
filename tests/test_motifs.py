@@ -91,8 +91,9 @@ async def test_motifs_without_moves_is_empty(raw: RawEngine) -> None:
 
 async def test_protocol_minor_2_announces_motifs(raw: RawEngine) -> None:
     await raw.send("protocol")
-    assert (await raw.expect("protocol "))[0] == 'protocol {"version":1,"minor":2}'
-    assert engine_client.PROTOCOL_MINOR == 2
+    line = (await raw.expect("protocol "))[0]
+    assert json.loads(line[len("protocol ") :])["minor"] >= 2  # 3 added the tablebase verdict (test_syzygy.py)
+    assert engine_client.PROTOCOL_MINOR >= 2
 
 
 async def test_client_motifs(engine: EngineClient) -> None:
