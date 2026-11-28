@@ -325,6 +325,14 @@ MUTANTS: tuple[Mutant, ...] = (
         ("tests/test_coach_tactics.py",),
         "a double check is named as a plain discovered attack",
     ),
+    Mutant(
+        "profile-min-errors",
+        "regence_sdk/profile.py",
+        "MIN_WEAKNESS_ERRORS = 2",
+        "MIN_WEAKNESS_ERRORS = 1",
+        ("tests/test_profile.py",),
+        "a cause that occurred once is reported as a main weakness",
+    ),
 )
 
 

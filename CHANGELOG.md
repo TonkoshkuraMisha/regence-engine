@@ -23,6 +23,9 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 
 ### Coaching
 
+- Player profile over many games: `regence-coach profile games.pgn --player NAME` (and `player_profile` in the
+  SDK) prints accuracy and errors by game phase and by time per move (Lichess `[%clk]`), the tactics the player
+  allows and misses, the evaluation domains of the errors and the three main weaknesses, in Russian or English.
 - Tactical motifs (protocol 1.2, ARCHITECTURE §6.7): `analyze_move` reports the motifs of the best and of the played
   line (`motifs`), and the engine command `motifs [moves …]` those of any line: hanging piece, fork, pin, skewer,
   discovered attack and check, double check, removal of the defender, deflection, attraction, trapped piece, mate,

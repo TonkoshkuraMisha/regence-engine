@@ -179,6 +179,14 @@ class CoachTexts(Protocol):
     def tactic_back_rank_mate(self, kind: TacticKind, san: str) -> str: ...
     def tactic_smothered_mate(self, kind: TacticKind, san: str) -> str: ...
     def threat_ignored(self, san: str, motif: str | None) -> str: ...
+    # player profile (M18)
+    def profile_header(self, player: str | None, games: int, moves: int, accuracy: float | None, acpl: int) -> str: ...
+    def profile_errors(self, counts: dict[MoveClassification, int]) -> str: ...
+    def profile_phase(self, phase: str, moves: int, errors_count: int, accuracy: float | None) -> str: ...
+    def profile_time(self, bucket: str, moves: int, errors_count: int) -> str: ...
+    def profile_weaknesses_title(self) -> str: ...
+    def profile_no_weakness(self) -> str: ...
+    def profile_weakness(self, kind: str, name: str, count: int) -> str: ...
     # game report
     def side_name(self, side: Literal["white", "black"]) -> str: ...
     def report_side(
@@ -215,6 +223,80 @@ _MOTIF_NOUNS_EN: dict[str, str] = {
     "back_rank_mate": "a back-rank mate",
     "smothered_mate": "a smothered mate",
 }
+
+# Player profile (M18): motifs as plural nouns (what one keeps allowing or missing), domains, phases, time.
+_MOTIF_PLURAL_RU: dict[str, str] = {
+    "hanging_piece": "потерю незащищённых фигур",
+    "fork": "вилки",
+    "pin": "связки",
+    "skewer": "сквозные удары",
+    "discovered_attack": "вскрытые нападения",
+    "discovered_check": "вскрытые шахи",
+    "double_check": "двойные шахи",
+    "removal_of_defender": "уничтожение защитника",
+    "deflection": "отвлечения",
+    "attraction": "завлечения",
+    "trapped_piece": "ловлю фигур",
+    "mate": "маты",
+    "back_rank_mate": "маты по последней горизонтали",
+    "smothered_mate": "спёртые маты",
+    "intermezzo": "промежуточные ходы",
+}
+_MOTIF_PLURAL_EN: dict[str, str] = {
+    "hanging_piece": "hanging pieces",
+    "fork": "forks",
+    "pin": "pins",
+    "skewer": "skewers",
+    "discovered_attack": "discovered attacks",
+    "discovered_check": "discovered checks",
+    "double_check": "double checks",
+    "removal_of_defender": "the removal of a defender",
+    "deflection": "deflections",
+    "attraction": "decoys",
+    "trapped_piece": "trapped pieces",
+    "mate": "mates",
+    "back_rank_mate": "back-rank mates",
+    "smothered_mate": "smothered mates",
+    "intermezzo": "intermezzos",
+}
+_DOMAINS_RU: dict[str, str] = {
+    "material": "материал",
+    "psqt": "расстановка фигур",
+    "pawn_structure": "пешечная структура",
+    "mobility": "подвижность фигур",
+    "king_safety": "безопасность короля",
+    "threats": "угрозы",
+    "space_and_outposts": "пространство и форпосты",
+    "tempo": "темп",
+    "mate": "маты",
+}
+_DOMAINS_EN: dict[str, str] = {
+    "material": "material",
+    "psqt": "piece placement",
+    "pawn_structure": "pawn structure",
+    "mobility": "piece mobility",
+    "king_safety": "king safety",
+    "threats": "threats",
+    "space_and_outposts": "space and outposts",
+    "tempo": "tempo",
+    "mate": "mates",
+}
+_PHASES_RU = {"opening": "Дебют", "middlegame": "Миттельшпиль", "endgame": "Эндшпиль"}
+_PHASES_EN = {"opening": "Opening", "middlegame": "Middlegame", "endgame": "Endgame"}
+_RANGE = chr(0x2013)  # en dash between the numbers of a range
+_TIME_RU = {
+    "fast": "Быстрые ходы (меньше 10 с)",
+    "normal": f"Ходы за 10{_RANGE}60 с",
+    "slow": "Долгие ходы (больше 60 с)",
+}
+_TIME_EN = {"fast": "Fast moves (under 10 s)", "normal": f"Moves of 10{_RANGE}60 s", "slow": "Long moves (over 60 s)"}
+_ERROR_FORMS_RU = ("ошибка", "ошибки", "ошибок")
+_GAME_FORMS_RU = ("партия", "партии", "партий")
+
+
+def _pct(value: float | None) -> str:
+    return "—" if value is None else f"{value:.0f} %"
+
 
 # --------------------------------------------------------------------------- Russian
 _WEAKNESS_RU: dict[PawnWeakness, str] = {
@@ -412,6 +494,41 @@ class RussianTexts:
     def threat_ignored(self, san: str, motif: str | None) -> str:
         noun = _MOTIF_NOUNS_RU.get(motif or "")
         return f"Ход не отвечает на угрозу {san} ({noun})." if noun else f"Ход не отвечает на угрозу {san}."
+
+    def profile_header(self, player: str | None, games: int, moves: int, accuracy: float | None, acpl: int) -> str:
+        who = f"Профиль игрока {player}" if player else "Профиль"
+        return (
+            f"{who}: {games} {ru_plural(games, _GAME_FORMS_RU)}, {moves} {ru_plural(moves, MOVE_FORMS_RU)}, "
+            f"точность {_pct(accuracy)}, средняя потеря {acpl} сантипешек за ход."
+        )
+
+    def profile_errors(self, counts: dict[MoveClassification, int]) -> str:
+        parts = [f"{forms[1]} — {counts.get(cls, 0)}" for cls, forms in _ERRORS_RU]
+        return "Ошибки: " + ", ".join(parts) + "."
+
+    def profile_phase(self, phase: str, moves: int, errors_count: int, accuracy: float | None) -> str:
+        if moves == 0:
+            return f"{_PHASES_RU[phase]}: ходов нет."
+        errs = f"{errors_count} {ru_plural(errors_count, _ERROR_FORMS_RU)}"
+        return f"{_PHASES_RU[phase]}: точность {_pct(accuracy)}, {errs} на {moves} {ru_plural(moves, MOVE_FORMS_RU)}."
+
+    def profile_time(self, bucket: str, moves: int, errors_count: int) -> str:
+        errs = f"{errors_count} {ru_plural(errors_count, _ERROR_FORMS_RU)}"
+        return f"{_TIME_RU[bucket]}: {errs} на {moves} {ru_plural(moves, MOVE_FORMS_RU)}."
+
+    def profile_weaknesses_title(self) -> str:
+        return "Главные слабости:"
+
+    def profile_no_weakness(self) -> str:
+        return "Повторяющихся слабостей не видно (ни одна причина не встретилась дважды)."
+
+    def profile_weakness(self, kind: str, name: str, count: int) -> str:
+        n = f"{count} {ru_plural(count, _ERROR_FORMS_RU)}"
+        if kind == "allowed":
+            return f"Вы часто допускаете {_MOTIF_PLURAL_RU.get(name, name)}: {n}."
+        if kind == "missed":
+            return f"Вы часто упускаете {_MOTIF_PLURAL_RU.get(name, name)}: {n}."
+        return f"Слабое место — {_DOMAINS_RU.get(name, name)}: {n}."
 
     def side_name(self, side: Literal["white", "black"]) -> str:
         return "Белые" if side == "white" else "Чёрные"
@@ -632,6 +749,45 @@ class EnglishTexts:
     def threat_ignored(self, san: str, motif: str | None) -> str:
         noun = _MOTIF_NOUNS_EN.get(motif or "")
         return f"The move ignores the threat {san} ({noun})." if noun else f"The move ignores the threat {san}."
+
+    def profile_header(self, player: str | None, games: int, moves: int, accuracy: float | None, acpl: int) -> str:
+        who = f"Profile of {player}" if player else "Profile"
+        return (
+            f"{who}: {games} {en_plural(games, ('game', 'games'))}, {moves} {en_plural(moves, ('move', 'moves'))}, "
+            f"accuracy {_pct(accuracy)}, average loss {acpl} centipawns per move."
+        )
+
+    def profile_errors(self, counts: dict[MoveClassification, int]) -> str:
+        parts = [f"{forms[1]} {counts.get(cls, 0)}" for cls, forms in _ERRORS_EN]
+        return "Errors: " + ", ".join(parts) + "."
+
+    def profile_phase(self, phase: str, moves: int, errors_count: int, accuracy: float | None) -> str:
+        if moves == 0:
+            return f"{_PHASES_EN[phase]}: no moves."
+        errs = f"{errors_count} {en_plural(errors_count, ('error', 'errors'))}"
+        return (
+            f"{_PHASES_EN[phase]}: accuracy {_pct(accuracy)}, {errs} in {moves} {en_plural(moves, ('move', 'moves'))}."
+        )
+
+    def profile_time(self, bucket: str, moves: int, errors_count: int) -> str:
+        return (
+            f"{_TIME_EN[bucket]}: {errors_count} {en_plural(errors_count, ('error', 'errors'))} "
+            f"in {moves} {en_plural(moves, ('move', 'moves'))}."
+        )
+
+    def profile_weaknesses_title(self) -> str:
+        return "Main weaknesses:"
+
+    def profile_no_weakness(self) -> str:
+        return "No recurring weakness (no cause occurs twice)."
+
+    def profile_weakness(self, kind: str, name: str, count: int) -> str:
+        n = f"{count} {en_plural(count, ('error', 'errors'))}"
+        if kind == "allowed":
+            return f"You often allow {_MOTIF_PLURAL_EN.get(name, name)}: {n}."
+        if kind == "missed":
+            return f"You often miss {_MOTIF_PLURAL_EN.get(name, name)}: {n}."
+        return f"Weak spot: {_DOMAINS_EN.get(name, name)}, {n}."
 
     def side_name(self, side: Literal["white", "black"]) -> str:
         return "White" if side == "white" else "Black"

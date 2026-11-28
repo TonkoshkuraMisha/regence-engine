@@ -326,6 +326,16 @@ _SAMPLE_ARGS: dict[str, object] = {
     "pinner": ("bishop", "b5"),
     "pinned": ("queen", "d7"),
     "defender": "knight",
+    "player": "MyNick",
+    "games": 3,
+    "moves": 120,
+    "acpl": 34,
+    "counts": {MoveClassification.BLUNDER: 1, MoveClassification.MISTAKE: 2},
+    "phase": "middlegame",
+    "bucket": "fast",
+    "errors_count": 4,
+    "name": "fork",
+    "count": 3,
 }
 _PHRASES = sorted(name for name in vars(CoachTexts) if not name.startswith("_") and callable(vars(CoachTexts)[name]))
 
@@ -341,7 +351,7 @@ def test_every_phrase_exists_in_both_languages(name: str) -> None:
     assert _CYRILLIC.search(ru_text), ru_text
     assert not _CYRILLIC.search(en_text), en_text
     assert en_text[0].isupper() or en_text[0] in "abcdefghKQRBNO", en_text  # sentences may start with a move
-    assert en_text.endswith(".") or name == "side_name", en_text
+    assert en_text.endswith(".") or name in ("side_name", "profile_weaknesses_title"), en_text  # headings
 
 
 def test_english_phrases_name_counts_and_moves() -> None:

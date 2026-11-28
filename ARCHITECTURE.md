@@ -581,6 +581,28 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
     2 inaccuracies." (mistakes and inaccuracies are named only when present; «без ошибок» / "no mistakes"
     otherwise). `report_tags(report)` gives the PGN tags `WhiteAccuracy`/`BlackAccuracy`
     (one decimal) and `WhiteACPL`/`BlackACPL` (integers) for the sides that were coached.
+- **Player profile** (M18, `regence_sdk/profile.py`): `player_profile(games, player=None, language="ru") →
+  PlayerProfile` over coached games (`CoachedGame`, from `coach_game`). Nothing is stored: the profile is computed
+  from the games given.
+  - The player's moves: in each game the coached moves of the side whose `White` or `Black` tag equals `player`
+    (case and surrounding blanks ignored; a game without the player is skipped); with `player=None` every coached
+    move. An *error* is a move classified inaccuracy, mistake or blunder.
+  - `games`, `moves`, `errors`, `counts` (per classification), `accuracy` (mean `move_accuracy`), `acpl`.
+  - `phases`: `opening` (full-move number ≤ 12 in the position before the move), `endgame` (otherwise, when the
+    knights, bishops, rooks and queens of both sides together are worth at most 26 pawns: 3, 3, 5, 9), `middlegame`
+    otherwise; per phase the moves, errors and accuracy.
+  - `tactics`: per error the named tactics of its explanation (§7 tactics), counted as `allowed` (kinds threat and
+    allowed) or `missed`, per motif. `domains`: per error the term of its first insight (`mate` or a domain).
+  - `time` (`null` without clocks): when the player's moves carry `[%clk h:mm:ss]` comments, the time used by a move
+    is the player's previous clock minus this one plus the increment of the `TimeControl` tag (`base+inc`, else 0);
+    buckets `fast` (< 10 s), `normal` (10–60 s) and `slow` (> 60 s) with their moves and errors. The first move of
+    each side has no previous clock and is not counted.
+  - `weaknesses`: at most three, the categories with the most errors among "allowed motif M", "missed motif M"
+    and "domain D", each with at least 2 errors; ties by the summed expected-score loss ΔW of those errors, then
+    by name. Each has a sentence in `language` (`coach_texts.py`). `summary`: the lines the command prints.
+  - Command line `regence-coach profile <games.pgn> [--player NAME] [--depth 10] [--multipv 3] [--lang ru|en]
+    [--engine PATH]`: coaches the games (the player's side only when `--player` is given) and prints the profile
+    as text (UTF-8) on stdout. Exit codes as below; 3 when `--player` occurs in none of the games.
 - Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--lang ru|en]
   [--engine PATH]`
   (`regence_sdk/cli.py`, also `python -m regence_sdk.cli`): every game of the file is coached (`coach_game`), its
