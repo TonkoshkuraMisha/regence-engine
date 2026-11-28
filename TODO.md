@@ -273,6 +273,7 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
   - 2026-11-27 (work PC, campaign `2026-11-24-release-0.2.0`, job `release-gauntlet`, `811f75a`, bench 500,127, 10+0.1, `noob_3moves.epd`): **about 2971 CCRL Blitz (95 %: 2937–3006)** after 800 games; Stash 21 (2713) 81.0 %, pentanomial [4, 10, 32, 42, 112]; Stash 25 (2932) 56.1 %, [18, 36, 64, 43, 39]; σ_stat 12.2, σ_anchor 12.7, no anchor flagged. Done without a 3100 anchor (none with a verified rating yet, moved to M19); Stash 25 stays informative. README and CHANGELOG updated; results on branch `sprt-results`
   - 2026-11-23: queued as job `release-gauntlet` of the same campaign: `811f75a` vs Stash 21 and 25, 200 pairs each. No anchor near 3100 yet: adding one needs a verified CCRL Blitz rating and a pinned commit (with TODOME 5 on anchor binaries); Stash 25 (2932) stays informative if 0.2.0 scores below 90 % against it. The work PC builds the anchors with gcc unless their binaries go on `sprt-engines` (TODOME 5)
 - [ ] Tag, CI artifacts, `SHA256SUMS`, GitHub release (steps in `docs/GUIDE.md` §9)
+  - 2026-11-28 (decision delegated by the user, TODOME §15): one 0.2.0 with everything on master (motifs, request ids, Syzygy off by default), no separate 0.3.0; the tag waits for 1 December, when CI is switched back on (a tag runs every CI job and November's Actions minutes are used up)
 
 ## Technical debt and risks (2026-11-20 review)
 
