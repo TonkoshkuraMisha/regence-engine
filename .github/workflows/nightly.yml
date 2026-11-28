@@ -1,10 +1,12 @@
 name: Nightly
 
 # Long checks that would slow every push (docs/GUIDE.md §8): the nightly pytest tier, mutation testing and a long
-# fuzzing run. Scheduled once a day on master; can also be started by hand (Actions -> Nightly -> Run workflow).
+# fuzzing run. Scheduled once a week on master; can also be started by hand (Actions -> Nightly -> Run workflow).
+# Weekly, not daily: one run costs about 76 Actions minutes, so a daily run alone (about 2,300 a month) would exceed
+# the 2,000 minutes of the private repository's plan (measured 2026-11-28).
 on:
   schedule:
-    - cron: "17 2 * * *"  # 02:17 UTC
+    - cron: "17 2 * * 0"  # Sundays, 02:17 UTC
   workflow_dispatch:
 
 permissions:

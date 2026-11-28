@@ -4,7 +4,11 @@ on:
   push:
     branches: [master, main]
     tags: ['v*']  # a version tag runs every job, then the release job publishes (docs/GUIDE.md §9)
+    # Changes of documentation only build nothing: the pre-commit hook runs the documentation tests locally, and a
+    # run costs about 32 Actions minutes of the plan (Windows minutes count double). Tags always run.
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
 
 concurrency:
   group: ci-${{ github.ref }}

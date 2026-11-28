@@ -190,5 +190,5 @@ CONTRIBUTING.md SECURITY.md  contributor rules in short, vulnerability reporting
 docs/GUIDE.md             user guide (Russian): how it works, build, use, test, measure, release, deploy
 LICENSE, THIRD_PARTY_NOTICES.md   MIT licence; chess-library notice and GCC runtime notes (shipped in the wheel)
 .github/workflows/ci.yml  Windows (MSYS2 UCRT64 GCC) + Linux CI running all gates; ASan/UBSan, libFuzzer, clang-tidy
-.github/workflows/nightly.yml  daily: pytest -m nightly, tools.mutate (issue on survivors), 30-min fuzzing
+.github/workflows/nightly.yml  weekly (Sundays): pytest -m nightly, tools.mutate (issue on survivors), 30-min fuzzing
 ```

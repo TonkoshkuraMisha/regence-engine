@@ -715,7 +715,7 @@ Workflow `.github/workflows/ci.yml` запускается на каждый pus
 | Pre-commit (format, whitespace, line endings) | `pre-commit run --all-files`: ruff, clang-format 23.1.5, пробелы в конце строк, конец файла, LF |
 | Release (tag v*) | только для тега `v*` и только если все шесть задач выше зелёные: проверка версий и CHANGELOG, архивы, `SHA256SUMS.txt`, GitHub-релиз (§9) |
 
-Workflow `.github/workflows/nightly.yml` запускается раз в сутки (02:17 UTC) на `master` и вручную (Actions → Nightly → Run workflow):
+Workflow `.github/workflows/nightly.yml` запускается раз в неделю (воскресенье, 02:17 UTC) на `master` и вручную (Actions → Nightly → Run workflow). Не каждую ночь: один прогон стоит около 76 минут Actions, ежедневный съел бы больше 2000 минут тарифа приватного репозитория в месяц. Коммиты, меняющие только документацию (`*.md`, `docs/`), CI не запускают: их проверяет локальный хук pre-commit. Задачи:
 
 | Задача | Что проверяет |
 |---|---|
