@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import locale
 import math
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -143,3 +146,22 @@ def test_history_command_writes_the_file(monkeypatch: pytest.MonkeyPatch, tmp_pa
     out = tmp_path / "MEASUREMENTS.md"
     assert campaign.main(["history", "-o", str(out)]) == 0
     assert out.read_text(encoding="utf-8").startswith("# Measurement history")
+
+
+def test_post_pr_comment_sends_utf8_whatever_the_console_code_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`gh` reads the body as UTF-8; the verdict has U+2212 and U+2026, which cp1251 (Russian Windows) lacks."""
+    received: list[bytes] = []
+    real_run = subprocess.run
+
+    def fake_gh(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert argv[:3] == ["gh", "pr", "comment"]
+        echo = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"]
+        proc: subprocess.CompletedProcess[str] = real_run(echo, **kwargs)
+        received.append(proc.stdout.encode(kwargs.get("encoding") or locale.getpreferredencoding(False)))
+        return proc
+
+    monkeypatch.setattr(subprocess, "run", fake_gh)
+    body = verdict_markdown("2026-11-22", SPRT)
+    assert MINUS in body
+    campaign.post_pr_comment(1, body)
+    assert received == [body.encode("utf-8")]

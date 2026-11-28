@@ -972,8 +972,15 @@ def history_markdown(docs: dict[str, dict[str, Any]], generated: str) -> str:
 
 def post_pr_comment(pr: int, body: str) -> None:
     """Posts `body` as a comment on pull request `pr` with the GitHub CLI (an outward action: only on --post)."""
+    # gh reads the body as UTF-8; the console code page (cp1251 on a Russian Windows) has no U+2212 or U+2026.
     proc = subprocess.run(
-        ["gh", "pr", "comment", str(pr), "--body-file", "-"], input=body, text=True, capture_output=True, check=False
+        ["gh", "pr", "comment", str(pr), "--body-file", "-"],
+        input=body,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        capture_output=True,
+        check=False,
     )
     if proc.returncode != 0:
         raise RuntimeError(f"gh pr comment {pr} failed: {proc.stderr.strip()}")
