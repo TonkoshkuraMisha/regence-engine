@@ -634,15 +634,19 @@ SearchResult Searcher::search(const Board& board, const SearchLimits& limits, co
     soft_ms_ = hard_ms_ = 0;
     node_limit_ = limits.nodes;
     const bool white = root_color_ == Color::WHITE;
-    const std::int64_t our_time = white ? limits.wtime : limits.btime;
-    const std::int64_t our_inc = white ? limits.winc : limits.binc;
+    // Clock values are capped at 2^40 ms (about 34 years): the budget arithmetic below and the stop test multiply
+    // them by up to 160, and a `go wtime 4099276460824344804` overflowed (found by the nightly fuzzing run).
+    constexpr std::int64_t MAX_CLOCK_MS = std::int64_t{1} << 40;
+    const std::int64_t our_time = std::min(white ? limits.wtime : limits.btime, MAX_CLOCK_MS);
+    const std::int64_t our_inc = std::min(white ? limits.winc : limits.binc, MAX_CLOCK_MS);
+    const std::int64_t overhead = std::min(limits.move_overhead, MAX_CLOCK_MS);
     if (limits.movetime > 0) {
         // Fixed move time: iterate until the hard deadline (no early exit).
-        hard_ms_ = std::max<std::int64_t>(1, limits.movetime - 5 - limits.move_overhead);
+        hard_ms_ = std::max<std::int64_t>(1, std::min(limits.movetime, MAX_CLOCK_MS) - 5 - overhead);
     } else if (our_time >= 0 && !limits.infinite) {
         const int mtg = limits.movestogo > 0 ? limits.movestogo : 30;
         const std::int64_t reserve = std::min<std::int64_t>(50, our_time / 10);
-        const std::int64_t usable = std::max<std::int64_t>(1, our_time - reserve - limits.move_overhead);
+        const std::int64_t usable = std::max<std::int64_t>(1, our_time - reserve - overhead);
         const std::int64_t base = usable / mtg + our_inc * 3 / 4;
         soft_ms_ = std::max<std::int64_t>(1, std::min(base, usable));
         hard_ms_ = std::max<std::int64_t>(1, std::min(usable / 3 + 1, base * 3));

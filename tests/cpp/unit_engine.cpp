@@ -267,6 +267,22 @@ TEST_CASE("Searcher histories: a saved state comes back exactly, a search trains
     CHECK(back.counter == saved.counter);
 }
 
+TEST_CASE("search: absurd clock values neither overflow nor hang (nightly fuzzing input)") {
+    Searcher s(1);
+    SearchLimits lim;
+    lim.wtime = 4099276460824344804;  // about 1.3e8 years
+    lim.btime = 100;
+    lim.winc = 4099276460824344804;
+    lim.depth = 3;  // the time budget must not overflow before the depth limit ends the search
+    const SearchResult r = s.search(Board(KIWIPETE), lim);
+    REQUIRE_FALSE(r.lines.empty());
+    CHECK(r.depth == 3);
+    SearchLimits fixed;
+    fixed.movetime = 9007199254740991;
+    fixed.depth = 2;
+    CHECK_FALSE(s.search(Board(KIWIPETE), fixed).lines.empty());
+}
+
 TEST_CASE("analyze_move: no threat when the mover is in check") {
     Searcher s(1);
     const Board root("4k3/8/8/8/8/8/4q3/4K3 w - - 0 1");  // the white king is in check from the queen
