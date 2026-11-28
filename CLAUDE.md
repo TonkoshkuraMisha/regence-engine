@@ -172,7 +172,7 @@ tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval
                           test_book.py test_humanlike.py test_cpp_selftest.py test_release.py test_coachbench.py
                           test_cpp_unit.py test_properties.py (Hypothesis) test_mutate.py test_nightly.py (-m nightly)
                           test_request_ids.py test_engine_pool.py test_protocol_version.py test_wheel.py test_motifs.py test_motifbench.py
-                          test_coach_tactics.py test_coach_fixtures.py test_profile.py test_training.py test_lichess.py
+                          test_coach_tactics.py test_coach_fixtures.py test_profile.py test_training.py test_lichess.py test_localci.py
                           (+ cpp/: evaluator_instances.cpp = regence_selftest, unit_*.cpp = regence_unit (doctest);
                           raw_engine.py: line-level engine access for protocol tests)
                           (+ data/fastchess_games.pgn)
@@ -181,7 +181,8 @@ tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py 
                           motifbench.py (M16 motif recall/precision vs Lichess themes; tests/data/motif_puzzles.json, motifbench_baseline.json)
                           dataset.py tune.py (M10 tuning positions, Texel tuner); book.py humanlike.py (M11 human opening book, human-likeness)
                           (campaigns/*.json, syzygy_345.json; downloads in .cache/);
-                          gui_games.py (GUI-style referee for pondering and clock tests); mutate.py (mutation testing)
+                          gui_games.py (GUI-style referee for pondering and clock tests); mutate.py (mutation testing);
+                          localci.py (the CI gates on this machine, no Actions minutes)
 fuzz/                     fuzz_json.cpp fuzz_uci.cpp fuzz_book.cpp (libFuzzer entry points), standalone_main.cpp,
                           corpus/{json,uci,book}
 .clang-tidy               static-analysis checks (pinned clang-tidy 23.1.4)

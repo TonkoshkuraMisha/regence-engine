@@ -1,0 +1,158 @@
+"""tools.localci: the local stand-in for the CI workflow (no GitHub Actions minutes needed)."""
+
+from __future__ import annotations
+
+import os
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+
+import pytest
+
+from tools import localci
+from tools.localci import (
+    NOT_HERE,
+    PARTLY,
+    STEPS,
+    Outcome,
+    Step,
+    ci_jobs,
+    command,
+    run_steps,
+    select,
+    smoke_problems,
+    summary,
+    toolchain_env,
+    unexpected_dlls,
+)
+
+
+def test_every_ci_job_runs_here_or_says_why_not() -> None:
+    """A new CI job must get a local step or a reason in NOT_HERE; a renamed one must not leave stale names."""
+    jobs = set(ci_jobs())
+    covered = {job for step in STEPS for job in step.jobs}
+    assert jobs == covered | set(NOT_HERE)
+    assert covered.isdisjoint(NOT_HERE)
+    assert set(PARTLY) <= covered
+
+
+def test_ci_jobs_reads_ids_and_names(tmp_path: Path) -> None:
+    workflow = tmp_path / "ci.yml"
+    workflow.write_text(
+        "name: CI\non:\n  push:\n\njobs:\n  first:\n    runs-on: x\n    name: First job\n    steps:\n"
+        "      - name: a step\n        run: echo\n  second:\n    name: Second (job)\n",
+        encoding="utf-8",
+    )
+    assert ci_jobs(workflow) == {"first": "First job", "second": "Second (job)"}
+
+
+def test_step_names_are_unique_and_quick_is_a_subset() -> None:
+    names = [s.name for s in STEPS]
+    assert len(names) == len(set(names))
+    quick = [s.name for s in select(STEPS, quick=True, only=[], skip=[])]
+    assert quick == ["build", "static-link", "smoke", "ruff", "format", "mypy", "pytest"]
+    assert [s.name for s in STEPS if s.build] == ["build"]
+
+
+def test_select_only_skip_and_unknown_names() -> None:
+    assert [s.name for s in select(STEPS, quick=False, only=["fuzz", "ruff"], skip=[])] == ["ruff", "fuzz"]
+    assert "coachbench" not in [s.name for s in select(STEPS, quick=False, only=[], skip=["coachbench"])]
+    # --only wins over --quick: a step outside the quick set can still be asked for.
+    assert [s.name for s in select(STEPS, quick=True, only=["clang-tidy"], skip=[])] == ["clang-tidy"]
+    with pytest.raises(ValueError, match="unknown step"):
+        select(STEPS, quick=False, only=["nope"], skip=[])
+    with pytest.raises(ValueError, match="unknown step"):
+        select(STEPS, quick=False, only=[], skip=["nope"])
+
+
+def test_command_passes_on_exit_zero_and_keeps_the_output() -> None:
+    env = dict(os.environ)
+    ok = command(sys.executable, "-c", "print('hello')")(env)
+    assert ok.ok
+    assert "hello" in ok.log
+    bad = command(sys.executable, "-c", "import sys; print('boom'); sys.exit(3)")(env)
+    assert not bad.ok
+    assert "boom" in bad.log
+    assert "exit code 3" in bad.log
+    missing = command("no-such-program-regence")(env)
+    assert not missing.ok
+    assert "command not found" in missing.log
+
+
+def _step(name: str, ok: bool, *, build: bool = False) -> Step:
+    def run(env: Mapping[str, str]) -> Outcome:
+        return Outcome(ok, f"log of {name}\nlast line of {name}")
+
+    return Step(name, ("windows-mingw",), name, run, build=build)
+
+
+def test_run_steps_goes_on_after_a_failure_but_not_after_a_failed_build(tmp_path: Path) -> None:
+    results = run_steps([_step("a", True), _step("b", False), _step("c", True)], {}, logs=tmp_path)
+    assert [r.ok for r in results] == [True, False, True]
+    assert (tmp_path / "b.log").read_text(encoding="utf-8").startswith("log of b")
+    stopped = run_steps([_step("build", False, build=True), _step("d", True)], {}, logs=tmp_path)
+    assert [r.ok for r in stopped] == [False, None]
+
+
+def test_summary_names_the_ci_jobs_failures_and_what_does_not_run_here(tmp_path: Path) -> None:
+    results = run_steps([_step("a", True), _step("b", False)], {}, logs=tmp_path)
+    text = summary(results, {"windows-mingw": "Windows job", "sanitizers": "Sanitizer job"})
+    assert "| a | Windows job | ok |" in text
+    assert "| b | Windows job | **FAILED** |" in text
+    assert "last line of b" in text  # the end of the failed step's log
+    assert "last line of a" not in text
+    assert "- Sanitizer job: ASan + UBSan" in text
+    assert text.rstrip().endswith("Local CI: FAIL (1/2 steps)")
+    passed = summary(run_steps([_step("a", True)], {}, logs=tmp_path), {})
+    assert passed.rstrip().endswith("Local CI: PASS (1/1 steps)")
+
+
+def test_unexpected_dlls_follow_the_static_linking_rule() -> None:
+    objdump = (
+        "\tDLL Name: KERNEL32.dll\n\tDLL Name: api-ms-win-crt-runtime-l1-1-0.dll\n"
+        "\tDLL Name: api-ms-win-crt-stdio-l1-1-0.dll\n"
+    )
+    assert unexpected_dlls(objdump) == []
+    assert unexpected_dlls(objdump + "\tDLL Name: libstdc++-6.dll\n\tDLL Name: libwinpthread-1.dll\n") == [
+        "libstdc++-6.dll",
+        "libwinpthread-1.dll",
+    ]
+
+
+GOOD = 'id name Regence\nuciok\nreadyok\nperft {"depth":5,"nodes":4865609}\nbench {"depth":10,"nodes":500127}\n'
+
+
+def test_smoke_problems() -> None:
+    assert smoke_problems(GOOD, 500127) == []
+    assert smoke_problems(GOOD, None) == []  # no recorded Bench: line: any bench is accepted
+    assert smoke_problems(GOOD.replace("readyok\n", ""), 500127) == ["no readyok"]
+    assert smoke_problems(GOOD.replace("4865609", "4865608"), 500127) == ["perft 5 is not 4,865,609"]
+    assert smoke_problems(GOOD.replace("bench {", "xbench {"), 500127) == ["no bench line"]
+    (problem,) = smoke_problems(GOOD, 500128)
+    assert problem.startswith("bench 500,127 differs from the last recorded Bench: 500,128")
+
+
+def test_the_last_recorded_bench_is_the_engines() -> None:
+    """The newest `Bench:` line of the history is what master's engine gives (the smoke step's reference)."""
+    assert localci.last_recorded_bench() == 500127
+
+
+def test_toolchain_env_adds_existing_dirs_only_when_a_tool_is_missing(tmp_path: Path) -> None:
+    present = tmp_path / "bin"
+    present.mkdir()
+    absent = tmp_path / "missing"
+    env = toolchain_env({"PATH": str(tmp_path / "empty")}, [present, absent])
+    assert env["PATH"].split(os.pathsep)[0] == str(present)
+    assert str(absent) not in env["PATH"]
+
+
+def test_list_prints_every_step(capsys: pytest.CaptureFixture[str]) -> None:
+    assert localci.main(["--list"]) == 0
+    out = capsys.readouterr().out
+    assert [line.split()[0] for line in out.splitlines()] == [s.name for s in STEPS]
+    assert "Windows (MinGW-w64 GCC, static)" in out
+
+
+def test_bad_step_name_is_exit_code_2(capsys: pytest.CaptureFixture[str]) -> None:
+    assert localci.main(["--only", "nope"]) == 2
+    assert "unknown step" in capsys.readouterr().err
