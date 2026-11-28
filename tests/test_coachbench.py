@@ -313,4 +313,35 @@ def test_baseline_belongs_to_the_golden_set_and_is_consistent() -> None:
 
 def test_ci_runs_the_gate() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "python -m tools.coachbench run --jobs 4 --check tests/data/coachbench_baseline.json" in workflow
+    assert "python -m tools.coachbench run --jobs 4 --subset ci --check tests/data/coachbench_baseline.json" in workflow
+
+
+def test_ci_subset_takes_every_fixture_and_a_fifth_of_the_rest() -> None:
+    golden = cb.read_golden(cb.GOLDEN)
+    sub = cb.ci_subset(golden)
+    ids = [p.id for p in sub.positions]
+    assert ids == [p.id for p in cb.ci_subset(golden).positions]  # deterministic
+    by_source = {s: [p for p in golden.positions if p.source == s] for s in ("fixture", "puzzle", "game")}
+    assert {p.id for p in by_source["fixture"]} <= set(ids)
+    for source in ("puzzle", "game"):
+        chosen = [p.id for p in sub.positions if p.source == source]
+        assert chosen == [p.id for p in by_source[source][:: cb.CI_EVERY]]  # every fifth, in file order
+    assert 90 <= len(ids) <= 120  # about a fifth of the 507: the CI gate takes minutes, not a quarter of an hour
+
+
+def test_the_baseline_restricted_to_a_subset_is_what_the_subset_measures() -> None:
+    """Each position is analysed after ucinewgame, so a subset's results are the baseline's own (§11.3)."""
+    golden = cb.read_golden(cb.GOLDEN)
+    baseline = cb.Results.model_validate_json(cb.BASELINE.read_text(encoding="utf-8"))
+    sub = cb.ci_subset(golden)
+    restricted = cb.restrict(baseline, sub)
+    assert set(restricted.positions) == {p.id for p in sub.positions}
+    assert restricted.metrics == cb.compute_metrics(sub, restricted.positions)
+    assert restricted.golden_sha256 == baseline.golden_sha256
+    assert cb.check(restricted, restricted) == []
+
+
+def test_a_subset_cannot_become_the_baseline(tmp_path: Path) -> None:
+    out = tmp_path / "baseline.json"
+    assert cb.main(["run", "--subset", "ci", "--write-baseline", str(out)]) == 2
+    assert not out.exists()

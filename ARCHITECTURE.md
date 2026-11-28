@@ -949,9 +949,16 @@ decimal) and writes the per-position results (verdict, classification, cause, `d
 `tests/data/coachbench_baseline.json` holds the results of `master` and the SHA-256 of the golden set it was
 measured on. `tools.coachbench run --check <baseline>` fails (exit 1) when a metric is more than 2.0 points below
 the baseline or the golden set differs from the baseline's, and names the positions whose verdict or cause
-changed. CI runs it in the Linux job. A commit that changes search or evaluation re-measures (`--write-baseline`),
-commits the new baseline and adds the `Explain:` line under `Bench:` in its message. `tools.coachbench compare A B`
-gives the share of positions whose depth-10 verdict and cause agree between two result files (two builds).
+changed. A commit that changes search or evaluation re-measures the whole set (`--write-baseline`, about 16 minutes on
+4 engines), commits the new baseline and adds the `Explain:` line under `Bench:` in its message.
+`tools.coachbench compare A B` gives the share of positions whose verdict and cause at the coach's depth agree
+between two result files (two builds).
+
+**The CI subset.** CI runs the gate on `--subset ci` (Linux job, about 3 minutes): every fixture and every fifth
+puzzle and game position in file order (`CI_EVERY = 5`), 107 of the 507. Every analysis starts after `ucinewgame`,
+so a position's results do not depend on the others: the subset is compared with the same positions of the full
+baseline (`restrict`: their results and their metrics recomputed), and no second baseline exists. A subset run
+cannot be written as the baseline (exit 2).
 
 ### 11.4 Motif accuracy (M16, `tools/motifbench.py`)
 

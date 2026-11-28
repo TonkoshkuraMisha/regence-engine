@@ -279,7 +279,7 @@ def docker_job(job: str, image: str) -> Callable[[Mapping[str, str]], Outcome]:
 
 UV = ("uv", "run")
 WIN_LINUX = ("windows-mingw", "linux-gcc")
-COACH_GATE = ("--jobs", "4", "--check", "tests/data/coachbench_baseline.json")
+COACH_GATE = ("--jobs", "4", "--subset", "ci", "--check", "tests/data/coachbench_baseline.json")  # as CI
 STEPS: tuple[Step, ...] = (
     Step("build", WIN_LINUX, "configure if needed, build engine and tests", _build, True, True),
     Step("static-link", ("windows-mingw",), "only KERNEL32 and the UCRT API sets (Windows)", _static_link, True),

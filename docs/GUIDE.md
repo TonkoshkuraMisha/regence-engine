@@ -474,7 +474,8 @@ uv run python -m tools.gui_games --engine build\bin\regence_engine.exe --games 1
 
 ```powershell
 uv run python -m tools.coachbench run                     # Explain: stability S %, faithfulness F %, agreement A % (N positions)
-uv run python -m tools.coachbench run --check tests/data/coachbench_baseline.json   # как в CI
+uv run python -m tools.coachbench run --check tests/data/coachbench_baseline.json   # весь набор, около 16 минут
+uv run python -m tools.coachbench run --subset ci --check tests/data/coachbench_baseline.json   # как в CI, около 3 минут
 uv run python -m tools.coachbench run --write-baseline tests/data/coachbench_baseline.json
 uv run python -m tools.coachbench run -o a.json           # результаты по позициям
 uv run python -m tools.coachbench compare a.json b.json   # две сборки: где поменялись вердикт или причина
@@ -496,7 +497,7 @@ uv run python -m tools.motifbench run --analyze-depth 10  # то же, но ва
 
 `tests/test_motifbench.py` падает, когда числа отличаются от `tests/data/motifbench_baseline.json`: изменение правил мотивов всегда осознанное.
 
-**Шлюз.** `tests/data/coachbench_baseline.json` — результаты `master`. CI (задача Linux) падает, если метрика опустилась больше чем на 2 пункта или набор не совпадает с тем, на котором мерили эталон, и перечисляет позиции, где поменялся вердикт или причина. Коммит, меняющий поиск или оценку, перемеряет эталон (`--write-baseline`), коммитит его и пишет строку `Explain: …` под `Bench:` в сообщении.
+**Шлюз.** `tests/data/coachbench_baseline.json` — результаты `master`. CI (задача Linux) проверяет только подмножество `--subset ci`: все позиции-образцы и каждую пятую задачу и партийную позицию, 107 из 507, около 3 минут вместо 16. Каждая позиция анализируется после `ucinewgame`, поэтому её результат не зависит от остальных, и подмножество сравнивается с теми же позициями полного эталона; записать подмножество как эталон нельзя. CI падает, если метрика опустилась больше чем на 2 пункта или набор не совпадает с тем, на котором мерили эталон, и перечисляет позиции, где поменялся вердикт или причина. Коммит, меняющий поиск или оценку, перемеряет эталон (`--write-baseline`), коммитит его и пишет строку `Explain: …` под `Bench:` в сообщении.
 
 ## 6. Как измерять силу
 

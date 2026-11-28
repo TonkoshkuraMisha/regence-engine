@@ -228,6 +228,29 @@ def agreement_between(a: Results, b: Results) -> float:
     return _percent(len(common) - len(changed_positions(a, b)), len(common))
 
 
+CI_EVERY = 5  # the CI subset: every fixture and every fifth puzzle and game position (§11.3)
+SUBSETS = ("ci",)
+
+
+def ci_subset(golden: GoldenSet) -> GoldenSet:
+    """Every fixture and every CI_EVERY-th position of the other sources, in file order."""
+    seen: dict[str, int] = {}
+    keep = []
+    for p in golden.positions:
+        n = seen.get(p.source, 0)
+        seen[p.source] = n + 1
+        if p.source == "fixture" or n % CI_EVERY == 0:
+            keep.append(p)
+    return golden.model_copy(update={"positions": keep})
+
+
+def restrict(results: Results, golden: GoldenSet) -> Results:
+    """The results of the positions of `golden` only, with their metrics (a subset of the baseline)."""
+    ids = {p.id for p in golden.positions}
+    positions = {i: r for i, r in results.positions.items() if i in ids}
+    return results.model_copy(update={"positions": positions, "metrics": compute_metrics(golden, positions)})
+
+
 def check(results: Results, baseline: Results, tolerance: float = TOLERANCE) -> list[str]:
     """Problems that fail the gate (§11.3); empty when the results pass."""
     if results.golden_sha256 != baseline.golden_sha256:
@@ -533,6 +556,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--check", type=Path, help="fail when a metric drops below this baseline (§11.3)")
     r.add_argument("--tolerance", type=float, default=TOLERANCE)
     r.add_argument("--write-baseline", type=Path, help="write the results as the new baseline")
+    r.add_argument("--subset", choices=SUBSETS, help="measure only a subset (ci: about a fifth, §11.3)")
     c = sub.add_parser("compare", help="share of positions with the same depth-10 verdict and cause")
     c.add_argument("a", type=Path)
     c.add_argument("b", type=Path)
@@ -559,6 +583,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {i}: {x.verdict}/{x.cause} -> {y.verdict}/{y.cause}")
         return 0
 
+    if a.cmd == "run" and a.subset is not None and a.write_baseline is not None:
+        print("coachbench: a subset cannot be written as the baseline; measure the whole set", file=sys.stderr)
+        return 2
     engine = find_engine_binary(a.engine)
     if a.cmd == "build":
         golden = asyncio.run(
@@ -580,6 +607,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     golden = read_golden(a.golden)
+    if a.subset is not None:
+        golden = ci_subset(golden)
     results = asyncio.run(measure(golden, golden_sha256(a.golden), jobs=a.jobs, engine=engine))
     print(explain_line(results.metrics))
     print(f"faithfulness over {results.metrics.faithfulness_positions} positions")
@@ -589,6 +618,8 @@ def main(argv: list[str] | None = None) -> int:
         write_json(a.write_baseline, results)
     if a.check:
         baseline = Results.model_validate_json(a.check.read_text(encoding="utf-8"))
+        if a.subset is not None:
+            baseline = restrict(baseline, golden)  # the same positions of the full baseline
         problems = check(results, baseline, a.tolerance)
         same_set = results.golden_sha256 == baseline.golden_sha256
         changed = changed_positions(baseline, results) if same_set else []

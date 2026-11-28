@@ -456,7 +456,7 @@ The coach is the product's main promise and today it is checked by 32 fixtures t
 
 **DoD:** the three metrics measured on master and recorded here; a CI gate on regressions; the old fixtures migrated; ARCHITECTURE section on coach metrics written first.
 
-2026-11-28 (coach depth 12, user's choice for TODOME 11): `Explain: stability 65.5 %, faithfulness 80.4 %, agreement 88.8 % (507 positions)`, measured at depths 12/14/16 with the coach at 12 (faithfulness over 332 positions instead of 295: depth 12 sees more mistakes); one run takes about 16 minutes on 4 engines.
+2026-11-28 (coach depth 12, user's choice for TODOME 11): `Explain: stability 65.5 %, faithfulness 80.4 %, agreement 88.8 % (507 positions)`, measured at depths 12/14/16 with the coach at 12 (faithfulness over 332 positions instead of 295: depth 12 sees more mistakes); one run takes about 16 minutes on 4 engines. CI gates on `--subset ci` (every fixture and every fifth puzzle and game position, 107 positions, 2 min 56 s): compared with the same positions of the full baseline, which it reproduces exactly (`Explain: stability 65.4 %, faithfulness 82.5 %, agreement 85.0 % (107 positions)`); a subset cannot be written as the baseline; `tests/test_coachbench.py` +3 (red first). `tools.localci` runs the same subset.
 
 2026-11-24: `Explain: stability 58.6 %, faithfulness 85.1 %, agreement 77.9 % (507 positions)` on master (`f7c7905` search, bench 500,127); ARCHITECTURE §11 written first. Open: fixture text migration (with M16) and TODOME 7
 
