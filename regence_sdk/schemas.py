@@ -435,6 +435,19 @@ class CoachingInsight(_Model):
     message: str = Field(description="Russian explanation")
 
 
+class TypicalMove(_Model):
+    """How players of the player's rating band chose in this position (human book, ARCHITECTURE §7, M18)."""
+
+    band: int = Field(description="Lower bound of the player's band (Lichess rating)")
+    games: int = Field(ge=1, description="Games of that band in the book for this position")
+    share: int = Field(ge=0, le=100, description="Percent of them that played the move")
+    strong_band: int | None = Field(description="Lower bound of the top band, when it is another band")
+    strong_move: str | None = None
+    strong_san: str | None = None
+    strong_share: int | None = Field(default=None, ge=0, le=100)
+    message: str
+
+
 class TacticInsight(_Model):
     """A tactical motif the coach names (ARCHITECTURE.md §7, M16)."""
 
@@ -471,6 +484,7 @@ class MoveExplanation(_Model):
     term_deltas: dict[str, int] = Field(description="delta_trace.terms: mover POV, played leaf - best leaf")
     insights: list[CoachingInsight]
     tactics: list[TacticInsight] = Field(default_factory=list, description="M16 motifs, allowed first")
+    typical: TypicalMove | None = Field(default=None, description="M18: the choice of the player's band")
     summary: str
     best_line_san: list[str]
     played_line_san: list[str]

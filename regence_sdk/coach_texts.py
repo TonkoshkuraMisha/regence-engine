@@ -167,6 +167,10 @@ class CoachTexts(Protocol):
     def simple_lose_runner(self) -> str: ...
     def simple_allows_runner(self) -> str: ...
     def simple_activity(self, b: str) -> str: ...
+    # typical at your level (M18): shares in percent, bands as Lichess ratings
+    def typical_share(self, share: int) -> str: ...
+    def typical_rare(self) -> str: ...
+    def typical_strong(self, band: int, san: str, share: int, same: bool) -> str: ...
     # summary
     def summary_best(self, p: str) -> str: ...
     def summary_best_mate(self, p: str, n: int) -> str: ...
@@ -466,6 +470,17 @@ class RussianTexts:
     def simple_activity(self, b: str) -> str:
         return f"Ваши фигуры стоят хуже, чем после {b}."
 
+    def typical_share(self, share: int) -> str:
+        return f"Так играют {share} % игроков вашего уровня."
+
+    def typical_rare(self) -> str:
+        return "Игроки вашего уровня так почти не играют."
+
+    def typical_strong(self, band: int, san: str, share: int, same: bool) -> str:
+        if same:
+            return f"Игроки от {band} (Lichess) тоже чаще всего выбирают этот ход ({share} %)."
+        return f"Игроки от {band} (Lichess) чаще всего выбирают {san} ({share} %)."
+
     def summary_best(self, p: str) -> str:
         return f"{p} — лучший ход."
 
@@ -754,6 +769,17 @@ class EnglishTexts:
 
     def simple_activity(self, b: str) -> str:
         return f"Your pieces stand worse than after {b}."
+
+    def typical_share(self, share: int) -> str:
+        return f"At your level {share} % of players play this."
+
+    def typical_rare(self) -> str:
+        return "Players at your level almost never play this."
+
+    def typical_strong(self, band: int, san: str, share: int, same: bool) -> str:
+        if same:
+            return f"Players rated {band}+ (Lichess) also choose it most often ({share} %)."
+        return f"Players rated {band}+ (Lichess) most often choose {san} ({share} %)."
 
     def summary_best(self, p: str) -> str:
         return f"{p} is the best move."

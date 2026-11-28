@@ -29,6 +29,7 @@ from .engine_client import EngineClient
 from .schemas import (
     MOTIF_NAMES,
     AnalyzeMoveResult,
+    BookResult,
     Candidate,
     CoachingInsight,
     EvalTrace,
@@ -37,6 +38,7 @@ from .schemas import (
     MoveExplanation,
     Side,
     TacticInsight,
+    TypicalMove,
     opposite,
 )
 
@@ -108,6 +110,7 @@ __all__ = [
 
 
 COACH_DEPTH = 12  # default search depth of every coaching entry point (ARCHITECTURE §11.2, TODOME 11)
+TOP_BAND_ELO = 2900  # a rating in the top band of the human book: what strong players play (§7, M18)
 
 
 Level = Literal["beginner", "club", "advanced"]
@@ -140,6 +143,7 @@ class Thresholds:
     max_term_insights: int = 3
     tactical_share: float = 0.5
     threat_min_cp: int = 100  # an ignored threat is named when a pass is at least this much worse (M16)
+    typical_min_games: int = 30  # a band's share is stated only from this many book games (M18)
 
 
 def classify_move(
@@ -238,8 +242,44 @@ class CoachInterpreter:
         depth: int = COACH_DEPTH,
         multipv: int = 3,
     ) -> MoveExplanation:
+        moves = list(moves) if moves is not None else None
         raw = await client.analyze_move(move, fen, moves, depth=depth, multipv=multipv)
-        return self.interpret(raw)
+        explanation = self.interpret(raw)
+        if self.player_elo is None:
+            return explanation
+        own = await client.book(fen, moves, elo=self.player_elo)
+        strong = await client.book(fen, moves, elo=TOP_BAND_ELO)
+        typical = self.typical(raw.played.move, own, strong)
+        if typical is None:
+            return explanation
+        summary = f"{explanation.summary} {typical.message}"
+        return explanation.model_copy(update={"typical": typical, "summary": summary})
+
+    def typical(self, played: str, own: BookResult, strong: BookResult) -> TypicalMove | None:
+        """How the player's band chose here, and the top band's favourite (§7); None below typical_min_games."""
+        if not own.loaded or own.band is None or own.total < self.t.typical_min_games:
+            return None
+        count = next((m.count for m in own.moves if m.move == played), 0)
+        share = round(100 * count / own.total)
+        parts = [self.texts.typical_share(share) if share > 0 else self.texts.typical_rare()]
+        top = strong.moves[0] if strong.moves else None
+        other_band = strong.loaded and strong.band is not None and strong.band != own.band
+        strong_band = strong.band if other_band else None
+        strong_move = strong_san = strong_share = None
+        if other_band and top is not None and strong.total >= self.t.typical_min_games and strong.band is not None:
+            strong_move, strong_san = top.move, top.san
+            strong_share = round(100 * top.count / strong.total)
+            parts.append(self.texts.typical_strong(strong.band, top.san, strong_share, same=top.move == played))
+        return TypicalMove(
+            band=own.band,
+            games=own.total,
+            share=share,
+            strong_band=strong_band,
+            strong_move=strong_move,
+            strong_san=strong_san,
+            strong_share=strong_share,
+            message=" ".join(parts),
+        )
 
     def interpret(self, raw: AnalyzeMoveResult) -> MoveExplanation:
         best, played = raw.best, raw.played

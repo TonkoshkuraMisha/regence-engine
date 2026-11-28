@@ -42,6 +42,7 @@ from .schemas import (
     ReplayResult,
     TacticInsight,
     Threat,
+    TypicalMove,
 )
 
 __version__ = "0.2.0"
@@ -92,6 +93,7 @@ __all__ = [
     "SideReport",
     "TacticInsight",
     "Threat",
+    "TypicalMove",
     "__version__",
     "available_profiles",
     "coach_game",

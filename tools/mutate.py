@@ -222,6 +222,14 @@ MUTANTS: tuple[Mutant, ...] = (
         "one caller more than max_waiting is queued",
     ),
     Mutant(
+        "coach-typical-min-games",
+        "regence_sdk/coach_interpreter.py",
+        "own.total < self.t.typical_min_games",
+        "own.total < 1",
+        ("tests/test_coach_typical.py",),
+        "a share is stated from a handful of book games",
+    ),
+    Mutant(
         "coach-level-causes",
         "regence_sdk/coach_interpreter.py",
         'DOMAIN_CAUSES: dict[Level, int] = {"beginner": 1, "club": 2, "advanced": 3}',

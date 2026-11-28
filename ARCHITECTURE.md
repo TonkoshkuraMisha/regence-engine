@@ -527,6 +527,16 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
     The plain phrase of a domain follows the same case analysis as the full one (§7 above: which feature of the
     quiet leaves differs) and maps several cases to one phrase, about 15 per language. `regence-coach`, its
     `profile` and `train` take `--elo N` for this.
+  - **Typical at your level** (M18, book part; the M17 human model will extend it beyond the opening): with a
+    `player_elo` and a loaded human book (§5.6), `explain_move` (and so `coach_game`) asks the engine's `book` for the
+    position before the move twice, for the player's band and for the top band (`book elo 2900`). When the player's
+    band has at least `Thresholds.typical_min_games` = 30 games there, the explanation gets
+    `typical = {band, games, share, strong_band, strong_move, strong_san, strong_share, message}`: `share` = percent
+    (rounded) of those games in which the played move was chosen (0 when it is not in the book), and, when the top
+    band is another band with at least 30 games, its most frequent move and that move's share. The `message` is
+    appended to `summary` as its last sentence: "Так играют 35 % игроков вашего уровня. Игроки от 2200 (Lichess)
+    чаще всего выбирают e4 (55 %)." The bands are Lichess ratings, as in the book; `player_elo` is taken as given.
+    Without `player_elo`, without a book, or out of book: `typical` is `null` and no `book` command is sent.
   - **Tactics** (M16, from `analyze_move.motifs`, §6.7; empty with an engine below protocol 1.2): `tactics` lists at
     most one *allowed* and one *missed* `TacticInsight = {motif, kind: "allowed"|"missed", ply, move, san, squares,
     pieces, message}`, allowed first, for a move classified inaccuracy, mistake or blunder. The coach names only the

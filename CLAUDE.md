@@ -172,7 +172,8 @@ tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval
                           test_book.py test_humanlike.py test_cpp_selftest.py test_release.py test_coachbench.py
                           test_cpp_unit.py test_properties.py (Hypothesis) test_mutate.py test_nightly.py (-m nightly)
                           test_request_ids.py test_engine_pool.py test_protocol_version.py test_wheel.py test_motifs.py test_motifbench.py
-                          test_coach_tactics.py test_coach_fixtures.py test_coach_levels.py test_profile.py test_training.py test_lichess.py test_localci.py
+                          test_coach_tactics.py test_coach_fixtures.py test_coach_levels.py test_coach_typical.py
+                          test_profile.py test_training.py test_lichess.py test_localci.py
                           (+ cpp/: evaluator_instances.cpp = regence_selftest, unit_*.cpp = regence_unit (doctest);
                           raw_engine.py: line-level engine access for protocol tests)
                           (+ data/fastchess_games.pgn)
