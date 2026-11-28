@@ -276,7 +276,8 @@ From the 2026-11-20 review (master `6da70ab`; CI run 44744542711 green in all fi
 
 ## Technical debt and risks (2026-11-20 review)
 
-- [ ] Coaching explanations depend on the search tree: keep fixtures "by motif" (stable across depths 7–12 and builds) and run the coaching tests on every M9–M10 commit
+- [x] Coaching explanations depend on the search tree: keep fixtures "by motif" (stable across depths 7–12 and builds) and run the coaching tests on every M9–M10 commit
+  - 2026-11-28: closed by `tests/test_coach_fixtures.py` (M15 item above) together with the coachbench gate in CI
 - [ ] All anchors are one family (Stash), so their rating errors are correlated: add at least one anchor of another family to the gauntlet
 - [x] Command-handler fuzzing is slow in CI (about 7k runs in 4 min, one engine per run): schedule a long local run, or reuse one engine across inputs
   - 2026-11-23: the time went into constructing each input's engine: the `Searcher` built a 16 MB table and then `setoption name Hash value 1` rebuilt it at 1 MB. `UciEngine(hash_mb)` and `Searcher(hash_mb)` now size the table once; the fuzz target asks for 1 MB. Locally 3,000 runs 37.2 s → 5.6 s (6.6×; construction alone was 17.6 of 19.4 s after the first half of the fix), 20,000 runs in 28 s. Inputs still get a fresh engine each (reproducible findings). Windows CI now runs 30,000 inputs instead of 5,000; the Linux job is time-bounded and simply gets through more. Bench unchanged (500,127)
@@ -442,7 +443,8 @@ The coach is the product's main promise and today it is checked by 32 fixtures t
   - 2026-11-24 on master: **77.9 %** (puzzles 84.3 %, games 67.5 %). Main disagreements (reference → depth 10): blunder → mistake 30, inaccuracy → good 27, mistake → inaccuracy 19, mistake → good 14, inaccuracy → mistake 14
 - [x] `tools.coachbench`: prints `Explain: stability S %, faithfulness F %, agreement A %` like `bench`; a search or eval commit records it in its message next to `Bench:`; CI fails when a metric drops by more than its tolerance against `master`
   - 2026-11-24: `tools.coachbench run|compare|build`; one run takes 40 s on 4 engine processes (every analysis after `ucinewgame`, results independent of `--jobs`, tested). Baseline `tests/data/coachbench_baseline.json`, CI step `Coaching quality gate` in the Linux job (tolerance 2.0 points); `CLAUDE.md` §5 asks for `Explain:` under `Bench:`. `tests/test_coachbench.py` 19 tests; seven mutants of the metric, gate, sampling and fresh-game code all killed
-- [ ] Replace the depth-sensitive fixtures with golden-set assertions "by motif" (closes the technical-debt item on coaching fixtures)
+- [x] Replace the depth-sensitive fixtures with golden-set assertions "by motif" (closes the technical-debt item on coaching fixtures)
+  - 2026-11-28: `tests/test_coach_fixtures.py` (24 tests): the seven fixture positions of the golden set, checked at every depth from 7 to 12 on facts instead of wording: verdict, named tactic (motif, kind, squares, pieces) and main cause; e.g. Qe4+ is a blunder with the queen on e4 left hanging and material as the cause at all six depths. Six fixtures are stable at 7–12; `g4` (long diagonal) is "good" at depth 7 and a mistake from 8, its cause moving from king safety (8–9) to material (10–12), so only those facts are checked there. The phrase tests of `test_coach_explanations.py` stay as the check of the wording at one depth
   - 2026-11-24 partly: the seven judged fixture positions are in the golden set and its gate, so a search change that moves their verdict shows up as a metric change with the position named. The text assertions of `test_coach_explanations.py` stay (they check the Russian and English phrases); they are replaced by golden-set assertions when M16 adds motif labels
 - [ ] Decision for TODOME 7 (reasons for excellent moves) applied and covered by the golden set
 
