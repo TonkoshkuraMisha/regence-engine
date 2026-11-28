@@ -18,6 +18,7 @@ from tools.localci import (
     Step,
     ci_jobs,
     command,
+    docker_command,
     run_steps,
     select,
     smoke_problems,
@@ -33,7 +34,12 @@ def test_every_ci_job_runs_here_or_says_why_not() -> None:
     covered = {job for step in STEPS for job in step.jobs}
     assert jobs == covered | set(NOT_HERE)
     assert covered.isdisjoint(NOT_HERE)
-    assert set(PARTLY) <= covered
+    assert set(NOT_HERE) == {"release"}
+    # A job covered only in part on the host is completed by a Docker step (--linux).
+    docker = {s.name: s for s in STEPS if s.docker}
+    assert set(docker) == {"linux", "sanitizers", "libfuzzer"}
+    for job, (_why, step) in PARTLY.items():
+        assert job in docker[step].jobs
 
 
 def test_ci_jobs_reads_ids_and_names(tmp_path: Path) -> None:
@@ -49,6 +55,8 @@ def test_ci_jobs_reads_ids_and_names(tmp_path: Path) -> None:
 def test_step_names_are_unique_and_quick_is_a_subset() -> None:
     names = [s.name for s in STEPS]
     assert len(names) == len(set(names))
+    plain = [s.name for s in select(STEPS, quick=False, only=[], skip=[])]
+    assert not {"linux", "sanitizers", "libfuzzer"} & set(plain)  # Docker steps only with --linux
     quick = [s.name for s in select(STEPS, quick=True, only=[], skip=[])]
     assert quick == ["build", "static-link", "smoke", "ruff", "format", "mypy", "pytest"]
     assert [s.name for s in STEPS if s.build] == ["build"]
@@ -59,6 +67,9 @@ def test_select_only_skip_and_unknown_names() -> None:
     assert "coachbench" not in [s.name for s in select(STEPS, quick=False, only=[], skip=["coachbench"])]
     # --only wins over --quick: a step outside the quick set can still be asked for.
     assert [s.name for s in select(STEPS, quick=True, only=["clang-tidy"], skip=[])] == ["clang-tidy"]
+    linux = [s.name for s in select(STEPS, quick=False, only=[], skip=[], linux=True)]
+    assert linux[-3:] == ["linux", "sanitizers", "libfuzzer"]
+    assert [s.name for s in select(STEPS, quick=False, only=["libfuzzer"], skip=[])] == ["libfuzzer"]
     with pytest.raises(ValueError, match="unknown step"):
         select(STEPS, quick=False, only=["nope"], skip=[])
     with pytest.raises(ValueError, match="unknown step"):
@@ -101,10 +112,46 @@ def test_summary_names_the_ci_jobs_failures_and_what_does_not_run_here(tmp_path:
     assert "| b | Windows job | **FAILED** |" in text
     assert "last line of b" in text  # the end of the failed step's log
     assert "last line of a" not in text
-    assert "- Sanitizer job: ASan + UBSan" in text
+    assert "- Sanitizer job: needs Docker (--linux)" in text
     assert text.rstrip().endswith("Local CI: FAIL (1/2 steps)")
     passed = summary(run_steps([_step("a", True)], {}, logs=tmp_path), {})
     assert passed.rstrip().endswith("Local CI: PASS (1/1 steps)")
+
+
+def test_not_run_here_follows_the_selected_steps(tmp_path: Path) -> None:
+    jobs = ci_jobs()
+    host = run_steps([_step("a", True)], {}, logs=tmp_path)
+    text = summary(host, jobs)
+    assert "- Linux ASan + UBSan (GCC): needs Docker (--linux)" in text
+    assert "- Release (tag v*): runs only for a tag" in text
+    # A job with a host step that was not chosen says so instead of asking for Docker.
+    assert "- Pre-commit (format, whitespace, line endings): step not chosen: pre-commit" in text
+    assert "- clang-tidy 23.1.4: step not chosen: clang-tidy" in text
+
+    def fake(name: str) -> Step:
+        real = next(s for s in STEPS if s.name == name)
+        return Step(real.name, real.jobs, real.what, lambda env: Outcome(True), docker=real.docker)
+
+    full = run_steps([fake(n) for n in ("pytest", "fuzz", "linux", "sanitizers", "libfuzzer")], {}, logs=tmp_path)
+    text = summary(full, jobs)
+    assert "ASan + UBSan (GCC):" not in text
+    assert "part of Fuzzing" not in text  # libfuzzer completes the fuzz job
+    partial = summary(run_steps([fake("fuzz")], {}, logs=tmp_path), jobs)
+    assert "- part of Fuzzing (libFuzzer + ASan/UBSan, Clang): " in partial
+
+
+def test_docker_command_copies_the_tree_and_runs_the_job_script() -> None:
+    argv = docker_command("sanitizers", "regence-localci:ubuntu-24.04")
+    assert argv[:3] == ["docker", "run", "--rm"]
+    # A fixed name, so a container left behind by a killed run is removed before the next one.
+    assert argv[argv.index("--name") + 1] == "regence-localci-sanitizers"
+    assert f"{localci.ROOT}:/src:ro" in argv
+    assert "regence-localci:ubuntu-24.04" in argv
+    script = argv[-1]
+    for excluded in (".venv", "build", ".cache"):
+        assert f"--exclude=./{excluded}" in script
+    assert script.endswith("bash /work/tools/localci_linux.sh sanitizers")
+    assert any(a.endswith(":/out") for a in argv)  # sanitizer logs and fuzz artifacts come back
 
 
 def test_unexpected_dlls_follow_the_static_linking_rule() -> None:

@@ -257,6 +257,8 @@ Nightly по ~76 минут. Ежедневный Nightly сам по себе �
 **Позже 28.11 (по вашему «так»):** CI тоже **выключен** (`gh workflow disable CI`) до 1 декабря, пуши теперь не
 тратят минут. Вместо CI — `uv run python -m tools.localci` (все шаги, ~10 минут; `--quick` ~3 минуты; GUIDE §8):
 сборка, статическая линковка, perft/bench, ruff, mypy, pytest, coachbench, фаззинг, clang-tidy, pre-commit.
-Локально не проверяются Linux-сборка manylinux, ASan/UBSan, libFuzzer и релиз. **1 декабря:**
+С `--linux` то же для Linux в Docker (manylinux, ASan/UBSan, libFuzzer), так что без GitHub не проверяется
+только релиз. На ноутбуке проверен до конца только `libfuzzer`: `sanitizers` остановлен из-за нехватки памяти
+(Docker берёт до 8 ГБ), `linux` не запускал — на рабочем ПК: `uv run python -m tools.localci --only linux sanitizers`. **1 декабря:**
 `gh workflow enable CI` и `gh workflow enable Nightly`, затем один push (или `gh workflow run CI`) — первый прогон
 проверит всё накопленное, включая Linux и санитайзеры.

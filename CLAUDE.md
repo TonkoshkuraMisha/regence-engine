@@ -182,7 +182,8 @@ tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py 
                           dataset.py tune.py (M10 tuning positions, Texel tuner); book.py humanlike.py (M11 human opening book, human-likeness)
                           (campaigns/*.json, syzygy_345.json; downloads in .cache/);
                           gui_games.py (GUI-style referee for pondering and clock tests); mutate.py (mutation testing);
-                          localci.py (the CI gates on this machine, no Actions minutes)
+                          localci.py (the CI gates on this machine, no Actions minutes; --linux: Linux jobs in Docker,
+                          localci_linux.sh)
 fuzz/                     fuzz_json.cpp fuzz_uci.cpp fuzz_book.cpp (libFuzzer entry points), standalone_main.cpp,
                           corpus/{json,uci,book}
 .clang-tidy               static-analysis checks (pinned clang-tidy 23.1.4)
