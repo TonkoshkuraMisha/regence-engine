@@ -46,6 +46,7 @@ COACH_MOTIFS = frozenset(
     {
         "hanging_piece",
         "fork",
+        "pin",
         "skewer",
         "discovered_attack",
         "discovered_check",
@@ -307,6 +308,8 @@ class CoachInterpreter:
             return t.tactic_hanging(kind, m.san, pc[0], sq[0])
         if m.motif == "fork":
             return t.tactic_fork(kind, m.san, pc[0], list(zip(pc[1:], sq[1:], strict=True)))
+        if m.motif == "pin":
+            return t.tactic_pin(kind, m.san, (pc[0], sq[0]), (pc[1], sq[1]))
         if m.motif == "skewer":
             return t.tactic_skewer(kind, m.san, (pc[1], sq[1]), (pc[2], sq[2]))
         if m.motif == "discovered_attack":

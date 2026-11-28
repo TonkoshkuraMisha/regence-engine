@@ -470,7 +470,7 @@ defended. Only the first 12 plies of a line are examined.
 |---|---|---|---|
 | `hanging_piece` | k ≤ 1 (S's first move in the line: later captures of undefended pieces collect what a tactic won); mₖ captures a knight, bishop, rook or queen of E that no E piece defended in Pₖ, and is not a recapture (m₀ was not a capture on the same square) | T = 200 | captured piece |
 | `fork` | the moved piece has at least two targets in Pₖ₊₁, and S captures on the square of one of them (not the king) at ply k+2 or k+4 | T = 200 | moved piece, then the targets |
-| `pin` | a *pin*: in Pₖ₊₁ a bishop, rook or queen of S has on one of its rays first an E piece X (not the king, not a pawn) and right behind it an E piece Y that is the king or worth more than X. Reported when (a) the pin did not exist in Pₖ (same three squares) and S captures on X's square at ply k+2 or k+4, or the pin still stands after mₖ₊₁; or (b) the moved piece attacks a pinned X that is worth more than the moved piece or not defended; or (c) E attacks the moved piece's square only with pieces including a piece pinned to the king and has no legal move that captures there | T = 100 | the pinning piece, X, Y |
+| `pin` | a *pin*: in Pₖ₊₁ a bishop, rook or queen of S has on one of its rays first an E piece X (not the king, not a pawn) and right behind it an E piece Y that is the king or worth more than X. Reported when (a) the pin did not exist in Pₖ (same three squares) and S captures on X's square at ply k+2 or k+4, or the pin still stands after mₖ₊₁; or (b) the moved piece attacks a pinned X that is worth more than the moved piece or not defended; or (c) E attacks the moved piece's square, one of its attackers is pinned to the king (here X may be a pawn), and E has no legal move that captures there | T = 100 | the pinning piece, X, Y |
 | `skewer` | the moved piece is a bishop, rook or queen; on one of its rays the first piece X and the piece right behind it Y belong to E, X is the king or worth more than Y, Y is not a pawn; and at ply k+2 the same piece captures on Y's square | (the capture) | moved piece, X, Y |
 | `discovered_attack` | another bishop, rook or queen L of S attacks an E piece X in Pₖ₊₁ through the square the moved piece left, it did not attack X in Pₖ, and X is the king, or worth more than L, or not a pawn and not defended | T = 200 | L, X, the square left |
 | `discovered_check` | `discovered_attack` whose X is the king | T = 100 | L, king, the square left |
@@ -518,7 +518,7 @@ threat of the position before the move (null-move search).
   - **Tactics** (M16, from `analyze_move.motifs`, §6.7; empty with an engine below protocol 1.2): `tactics` lists at
     most one *allowed* and one *missed* `TacticInsight = {motif, kind: "allowed"|"missed", ply, move, san, squares,
     pieces, message}`, allowed first, for a move classified inaccuracy, mistake or blunder. The coach names only the
-    motifs whose precision against the Lichess tags is at least 50 % (§11.4): `hanging_piece`, `fork`, `skewer`,
+    motifs whose precision against the Lichess tags is at least 50 % (§11.4): `hanging_piece`, `fork`, `pin`, `skewer`,
     `discovered_attack`, `discovered_check`, `double_check`, `attraction`, `back_rank_mate`, `smothered_mate`
     (a mate itself is the mate insight above). *Allowed*: the first such motif of the played line made by the
     opponent at ply 1 or 3 (the two replies to the played move; mate patterns at any ply). *Missed*: the first such
@@ -904,7 +904,7 @@ change, so a change of a rule is always deliberate (re-run with `--write-baselin
 |---|---|---|---|---|---|
 | `hanging_piece` | `hangingPiece` | 96 | 77 | 67.7 % | 84.4 % |
 | `fork` | `fork` | 434 | 392 | 76.7 % | 84.9 % |
-| `pin` | `pin` | 191 | 131 | 28.8 % | 42.0 % |
+| `pin` | `pin` | 191 | 186 | 57.1 % | 58.6 % |
 | `skewer` | `skewer` | 79 | 108 | 97.5 % | 71.3 % |
 | `discovered_attack` | `discoveredAttack` | 165 | 191 | 71.5 % | 61.8 % |
 | `discovered_check` | `discoveredCheck` | 57 | 59 | 84.2 % | 81.4 % |

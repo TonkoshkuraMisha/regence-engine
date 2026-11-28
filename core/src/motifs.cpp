@@ -299,12 +299,13 @@ private:
 
     void pin(int k) {
         const Step& st = steps_[k];
-        std::vector<Pin> now = pins_of(st.after, st.side);
-        // A pinned pawn is not what a coach names.
+        const std::vector<Pin> all = pins_of(st.after, st.side);
+        std::vector<Pin> now = all;
+        // A newly pinned pawn is rarely the point; a pinned pawn that cannot take is (variant c).
         now.erase(std::remove_if(now.begin(), now.end(),
                                  [&](const Pin& p) { return st.after.at(Square(p.pinned)).type() == PieceType::PAWN; }),
                   now.end());
-        if (now.empty() || !confirms(k, 100)) return;
+        if (all.empty() || !confirms(k, 100)) return;
         const std::vector<Pin> before = pins_of(st.before, st.side);
         // (a) A new pin whose piece is won soon after, or that E cannot break with its reply.
         const std::vector<Pin> later = has_step(k + 1) ? pins_of(steps_[k + 1].after, st.side) : std::vector<Pin>{};
@@ -333,7 +334,7 @@ private:
             const bool takes =
                 std::any_of(replies.begin(), replies.end(), [&](const Move& m) { return m.to().index() == st.dest; });
             if (takes) return;
-            for (const Pin& p : now) {
+            for (const Pin& p : all) {
                 const bool royal = st.after.at(Square(p.behind)).type() == PieceType::KING;
                 if (royal && attackers_of(st.after, e, st.dest).check(p.pinned)) {
                     add(MotifKind::PIN, k, {p.pinner, p.pinned, p.behind});

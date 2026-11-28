@@ -165,6 +165,9 @@ class CoachTexts(Protocol):
     def tactic_skewer(
         self, kind: TacticKind, san: str, front: tuple[PieceName, str], back: tuple[PieceName, str]
     ) -> str: ...
+    def tactic_pin(
+        self, kind: TacticKind, san: str, pinner: tuple[PieceName, str], pinned: tuple[PieceName, str]
+    ) -> str: ...
     def tactic_discovered(
         self, kind: TacticKind, san: str, source: tuple[PieceName, str], target: tuple[PieceName, str]
     ) -> str: ...
@@ -185,6 +188,7 @@ class CoachTexts(Protocol):
 _MOTIF_NOUNS_RU: dict[str, str] = {
     "hanging_piece": "взятие незащищённой фигуры",
     "fork": "вилка",
+    "pin": "связка",
     "skewer": "сквозной удар",
     "discovered_attack": "вскрытое нападение",
     "discovered_check": "вскрытый шах",
@@ -196,6 +200,7 @@ _MOTIF_NOUNS_RU: dict[str, str] = {
 _MOTIF_NOUNS_EN: dict[str, str] = {
     "hanging_piece": "winning an undefended piece",
     "fork": "a fork",
+    "pin": "a pin",
     "skewer": "a skewer",
     "discovered_attack": "a discovered attack",
     "discovered_check": "a discovered check",
@@ -346,6 +351,15 @@ class RussianTexts:
         if kind == "allowed":
             return f"Соперник отвечает сквозным ударом {san}: {away} вы теряете {lost}."
         return f"Был сквозной удар {san}: {away} можно было забрать {lost}."
+
+    def tactic_pin(
+        self, kind: TacticKind, san: str, pinner: tuple[PieceName, str], pinned: tuple[PieceName, str]
+    ) -> str:
+        what = f"{PIECE_CASES_RU[pinned[0]][_ACC]} на {pinned[1]}"
+        line = f"с линии {PIECE_CASES_RU[pinner[0]][_GEN]} на {pinner[1]}"
+        if kind == "allowed":
+            return f"Соперник использует связку {san}: {what} нельзя увести {line}."
+        return f"Была связка {san}: {what} нельзя было увести {line}."
 
     def tactic_discovered(
         self, kind: TacticKind, san: str, source: tuple[PieceName, str], target: tuple[PieceName, str]
@@ -536,6 +550,19 @@ class EnglishTexts:
         return (
             f"There was a skewer, {san}: once the {front[0]} on {front[1]} moved, "
             f"the {back[0]} on {back[1]} could be taken."
+        )
+
+    def tactic_pin(
+        self, kind: TacticKind, san: str, pinner: tuple[PieceName, str], pinned: tuple[PieceName, str]
+    ) -> str:
+        if kind == "allowed":
+            return (
+                f"Your opponent uses a pin, {san}: your {pinned[0]} on {pinned[1]} cannot leave the line of the "
+                f"{pinner[0]} on {pinner[1]}."
+            )
+        return (
+            f"There was a pin, {san}: the {pinned[0]} on {pinned[1]} could not leave the line of the "
+            f"{pinner[0]} on {pinner[1]}."
         )
 
     def tactic_discovered(
