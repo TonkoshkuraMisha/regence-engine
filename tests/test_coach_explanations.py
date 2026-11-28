@@ -320,6 +320,8 @@ def test_unknown_language_is_rejected() -> None:
 
 _SAMPLE_ARGS: dict[str, object] = {
     "b": "Bxc3",
+    "move": "e2e5",
+    "result": "1-0",
     "share": 45,
     "band": 2200,
     "same": False,

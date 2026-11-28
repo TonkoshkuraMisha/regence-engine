@@ -31,6 +31,9 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
   the verdict, the tactics and the main cause are the same at every level.
 - With a rating the coach also reads the human opening book: in a book position it says how often players of
   that level chose the move and what players rated 2200+ (Lichess) choose most often (`MoveExplanation.typical`).
+- Sparring: `regence-coach spar --elo N` plays a game against a bot of your level from the start, a FEN, an
+  opening (`--opening "e4 c5"`) or an exercise of your training file, then reviews your moves at your level and
+  writes the commented game (`regence_sdk.sparring.Sparring` in the SDK).
 - An excellent move (within 2 points of expected score of the best) gets no causes: the coach no longer
   nit-picks it ("e4 weakens your king's pawn shield").
 - Player profile over many games: `regence-coach profile games.pgn --player NAME` (and `player_profile` in the

@@ -163,7 +163,8 @@ core/src/                 evaluator.cpp eval_params_default.inc (generated) sear
                           uci_analysis.cpp uci_bot.cpp uci_tools.cpp
 regence_sdk/              schemas.py engine_client.py engine_pool.py coach_interpreter.py coach_texts.py bot_selector.py fen.py pgn.py
                           report.py cli.py profile.py (M18 player profile) training.py (M18 exercises, spaced repetition)
-                          lichess.py (M18 games of a player from the public Lichess API)
+                          lichess.py (M18 games of a player from the public Lichess API) sparring.py (M18 a game
+                          against a bot of the player's level, then a review)
                           personalities/*.json, books/human.rgbook (human opening book, when built)
 tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval_trace.py test_search.py
                           test_uci_extensions.py test_coach_explanations.py test_bot_personalities.py test_stress.py
@@ -173,7 +174,7 @@ tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval
                           test_cpp_unit.py test_properties.py (Hypothesis) test_mutate.py test_nightly.py (-m nightly)
                           test_request_ids.py test_engine_pool.py test_protocol_version.py test_wheel.py test_motifs.py test_motifbench.py
                           test_coach_tactics.py test_coach_fixtures.py test_coach_levels.py test_coach_typical.py
-                          test_profile.py test_training.py test_lichess.py test_localci.py
+                          test_sparring.py test_profile.py test_training.py test_lichess.py test_localci.py
                           (+ cpp/: evaluator_instances.cpp = regence_selftest, unit_*.cpp = regence_unit (doctest);
                           raw_engine.py: line-level engine access for protocol tests)
                           (+ data/fastchess_games.pgn)

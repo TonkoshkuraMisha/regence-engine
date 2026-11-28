@@ -6,6 +6,8 @@ regence-coach profile <games.pgn> [--player NAME] [--depth 12] [--multipv 3] [--
 regence-coach train <games.pgn> --player NAME [-o training.pgn] [--depth 12] [--multipv 3] [--lang ru|en] [--elo N]
                     [--engine PATH]
 regence-coach review <training.pgn> (--list | <n> right|wrong)
+regence-coach spar --elo N [--color white|black] [--fen FEN] [--opening MOVES] [--exercise training.pgn --number K]
+                   [--seed S] [--depth 12] [--lang ru|en] [--engine PATH] [-o game.pgn]
 regence-coach fetch <lichess username> [--max 20] [--perf blitz,rapid] [--casual] [-o games.pgn]
 """
 
@@ -17,13 +19,14 @@ import sys
 from pathlib import Path
 
 from .coach_interpreter import COACH_DEPTH, CoachInterpreter
-from .coach_texts import LANGUAGES, Language
-from .engine_client import EngineClient, EngineNotFoundError, find_engine_binary
+from .coach_texts import LANGUAGES, Language, coach_texts
+from .engine_client import EngineClient, EngineCommandError, EngineNotFoundError, find_engine_binary
 from .lichess import LichessError, fetch_games
 from .pgn import CoachedGame, PgnError, PgnGame, coach_game, parse_pgn, write_pgn
 from .profile import player_profile, player_side
 from .report import game_report, report_tags
 from .schemas import Side
+from .sparring import Sparring, board_text
 from .training import due, exercises, merge, review
 
 EXIT_BAD_PGN = 1
@@ -32,6 +35,7 @@ DEPTH_HELP = f"search depth per move (default: {COACH_DEPTH})"
 ELO_HELP = "the player's rating: plainer words and one cause below 1200, two causes below 1800 (default: three)"
 EXIT_NO_PLAYER = 3
 EXIT_LICHESS = 4
+EXIT_BAD_START = 5  # spar: an illegal opening or FEN, or no such exercise
 
 
 def annotate(game: PgnGame, summary: list[str], tags: list[tuple[str, str]]) -> PgnGame:
@@ -246,6 +250,93 @@ def fetch_main(argv: list[str]) -> int:
     return 0
 
 
+async def spar_game(engine: Path, args: argparse.Namespace, exercise: PgnGame | None) -> PgnGame | None:
+    """The interactive game (moves from stdin, board and replies on stderr) and its review; None for a bad start."""
+    texts = coach_texts(args.lang)
+    async with EngineClient(engine) as client:
+        if exercise is not None:
+            s = Sparring.from_exercise(client, exercise, player_elo=args.elo, seed=args.seed, language=args.lang)
+        else:
+            opening = args.opening.split() if args.opening else []
+            s = Sparring(
+                client, player_elo=args.elo, color=args.color, fen=args.fen, opening=opening, seed=args.seed,
+                language=args.lang,
+            )  # fmt: skip
+        try:
+            await s.start()
+        except EngineCommandError as e:
+            print(e.message, file=sys.stderr)
+            return None
+        print(texts.spar_hint(), file=sys.stderr)
+        if s.ply_count > s.opening_plies:
+            print(texts.spar_bot(s.sans[-1]), file=sys.stderr)
+        while s.result == "*":
+            print(board_text(s.fen, s.color), file=sys.stderr)
+            print("> ", end="", file=sys.stderr, flush=True)
+            line = sys.stdin.readline()
+            if not line:
+                break  # end of input: the game stays unfinished
+            move = line.strip()
+            if not move:
+                continue
+            if move.lower() == "resign":
+                s.resign()
+                break
+            try:
+                turn = await s.play(move)
+            except EngineCommandError:
+                print(texts.spar_illegal(move), file=sys.stderr)
+                continue
+            if turn.bot_san is not None:
+                print(texts.spar_bot(turn.bot_san), file=sys.stderr)
+        print(texts.spar_result(s.result), file=sys.stderr)
+        review = await s.review(depth=args.depth)
+        for explanation in review.explanations:
+            print(explanation.summary, file=sys.stderr)
+        return s.annotated(review)
+
+
+def spar_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="regence-coach spar", description="a game against a bot of your level (M18)")
+    parser.add_argument(
+        "--elo", type=int, required=True, help="your rating: the bot plays at it, the review speaks to it"
+    )
+    parser.add_argument("--color", choices=["white", "black"], default="white")
+    parser.add_argument("--fen", help="start position (default: the initial position)")
+    parser.add_argument("--opening", help='moves played before the game, e.g. "e4 e5 Nf3"')
+    parser.add_argument("--exercise", type=Path, help="training PGN (regence-coach train): start from an exercise")
+    parser.add_argument("--number", type=int, default=1, help="which exercise of --exercise (default: 1)")
+    parser.add_argument("--seed", type=int, help="the bot's random seed (default: a new one each game)")
+    parser.add_argument("--depth", type=int, default=COACH_DEPTH, help=DEPTH_HELP)
+    parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language (default: ru)")
+    parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
+    parser.add_argument("-o", "--out", type=Path, help="the reviewed game as PGN (default: stdout)")
+    args = parser.parse_args(argv)
+    sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[union-attr]  # the board and replies are UTF-8
+    exercise = None
+    if args.exercise is not None:
+        games = _read_games(args.exercise)
+        if games is None:
+            return EXIT_BAD_PGN
+        if not 1 <= args.number <= len(games) or games[args.number - 1].start_fen is None:
+            print(f"no exercise {args.number} with a FEN in {args.exercise}", file=sys.stderr)
+            return EXIT_BAD_START
+        exercise = games[args.number - 1]
+    engine = _engine(args.engine)
+    if engine is None:
+        return EXIT_NO_ENGINE
+    game = asyncio.run(spar_game(engine, args, exercise))
+    if game is None:
+        return EXIT_BAD_START
+    text = write_pgn(game)
+    if args.out is None:
+        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]  # sys.stdout is a TextIOWrapper here
+        sys.stdout.write(text)
+    else:
+        args.out.write_text(text, encoding="utf-8", newline="\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args_in = sys.argv[1:] if argv is None else argv
     if args_in[:1] == ["fetch"]:
@@ -256,6 +347,8 @@ def main(argv: list[str] | None = None) -> int:
         return train_main(args_in[1:])
     if args_in[:1] == ["review"]:
         return review_main(args_in[1:])
+    if args_in[:1] == ["spar"]:
+        return spar_main(args_in[1:])
     parser = argparse.ArgumentParser(prog="regence-coach", description=__doc__.splitlines()[0])
     parser.add_argument("pgn", type=Path, help="input PGN file (UTF-8)")
     parser.add_argument("-o", "--out", type=Path, help="output PGN file (default: stdout)")

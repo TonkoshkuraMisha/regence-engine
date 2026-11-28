@@ -537,6 +537,28 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
     appended to `summary` as its last sentence: "Так играют 35 % игроков вашего уровня. Игроки от 2200 (Lichess)
     чаще всего выбирают e4 (55 %)." The bands are Lichess ratings, as in the book; `player_elo` is taken as given.
     Without `player_elo`, without a book, or out of book: `typical` is `null` and no `book` command is sent.
+- **Sparring** (M18, `regence_sdk/sparring.py`; the M17 human model will replace the bot later): a game against a
+  bot of the player's level that starts from a chosen position and ends with a review of the player's moves.
+  - `Sparring(client, *, player_elo, color="white", fen=None, opening=(), profile=None, seed=None, language="ru")`:
+    the start is `fen` (default the initial position) followed by the `opening` moves (UCI or SAN, checked with
+    `replay`); the bot is `profile` (default the `club_1400` preset) with `target_elo = player_elo`, through
+    `BotSelector` with `seed` (so it opens from the human book of that level, §5.6). `Sparring.from_exercise(client,
+    exercise, *, player_elo, ...)` starts from a training exercise (§7 training set: its `FEN` tag, the player is the
+    side to move there).
+  - `await start()` plays the bot's move when the bot is to move. `await play(move) -> SparringTurn{player_san,
+    bot_san, outcome}`: the player's move (UCI or SAN; an illegal one raises `EngineCommandError` and changes
+    nothing), then, unless the game is over, the bot's reply. `outcome` is the `replay` outcome (§6.2) or `null`;
+    `resign()` ends the game for the player. `result` is `1-0`, `0-1`, `1/2-1/2` or `*`.
+  - `pgn() -> PgnGame`: the whole game from `fen` (tags `Event "Regence sparring"`, `White`/`Black` = `Player` and
+    `Regence <elo>`, the player's `WhiteElo` or `BlackElo`, `SetUp`/`FEN` when not the initial position, `Result`).
+    `await review() -> CoachedGame`: `coach_game` on the moves played after the opening, the player's side only, with
+    `CoachInterpreter(language, player_elo)`, so the review speaks to the player's level (§7 above).
+  - Command line `regence-coach spar --elo N [--color white|black] [--fen FEN] [--opening "e4 e5 Nf3"]
+    [--exercise training.pgn --number K] [--seed S] [--lang ru|en] [--engine PATH] [-o game.pgn]`: prints the board
+    (text, from the player's side) and reads the player's moves from stdin (`resign` gives up, end of input stops
+    the game unfinished); at the end it prints the result and the review's summaries and writes the reviewed game
+    as PGN to `-o` (or stdout). Exit codes as the other subcommands (1 bad PGN, 2 no engine) and 5 for a bad start
+    (illegal opening move or FEN, no such exercise).
   - **Tactics** (M16, from `analyze_move.motifs`, §6.7; empty with an engine below protocol 1.2): `tactics` lists at
     most one *allowed* and one *missed* `TacticInsight = {motif, kind: "allowed"|"missed", ply, move, san, squares,
     pieces, message}`, allowed first, for a move classified inaccuracy, mistake or blunder. The coach names only the

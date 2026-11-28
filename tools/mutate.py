@@ -222,6 +222,14 @@ MUTANTS: tuple[Mutant, ...] = (
         "one caller more than max_waiting is queued",
     ),
     Mutant(
+        "sparring-mate-result",
+        "regence_sdk/sparring.py",
+        'return "0-1" if self.to_move == "white" else "1-0"',
+        'return "1-0" if self.to_move == "white" else "0-1"',
+        ("tests/test_sparring.py",),
+        "a mate is scored for the mated side",
+    ),
+    Mutant(
         "coach-typical-min-games",
         "regence_sdk/coach_interpreter.py",
         "own.total < self.t.typical_min_games",

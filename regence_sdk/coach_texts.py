@@ -171,6 +171,11 @@ class CoachTexts(Protocol):
     def typical_share(self, share: int) -> str: ...
     def typical_rare(self) -> str: ...
     def typical_strong(self, band: int, san: str, share: int, same: bool) -> str: ...
+    # sparring (M18, regence-coach spar)
+    def spar_hint(self) -> str: ...
+    def spar_bot(self, san: str) -> str: ...
+    def spar_illegal(self, move: str) -> str: ...
+    def spar_result(self, result: str) -> str: ...
     # summary
     def summary_best(self, p: str) -> str: ...
     def summary_best_mate(self, p: str, n: int) -> str: ...
@@ -476,6 +481,18 @@ class RussianTexts:
     def typical_rare(self) -> str:
         return "Игроки вашего уровня так почти не играют."
 
+    def spar_hint(self) -> str:
+        return "Вводите ходы как e4, Nf3 или e2e4; resign — сдаться."
+
+    def spar_bot(self, san: str) -> str:
+        return f"Regence отвечает: {san}."
+
+    def spar_illegal(self, move: str) -> str:
+        return f"Ход {move} невозможен в этой позиции."
+
+    def spar_result(self, result: str) -> str:
+        return f"Партия окончена: {result}."
+
     def typical_strong(self, band: int, san: str, share: int, same: bool) -> str:
         if same:
             return f"Игроки от {band} (Lichess) тоже чаще всего выбирают этот ход ({share} %)."
@@ -775,6 +792,18 @@ class EnglishTexts:
 
     def typical_rare(self) -> str:
         return "Players at your level almost never play this."
+
+    def spar_hint(self) -> str:
+        return "Enter moves as e4, Nf3 or e2e4; resign gives up."
+
+    def spar_bot(self, san: str) -> str:
+        return f"Regence plays {san}."
+
+    def spar_illegal(self, move: str) -> str:
+        return f"The move {move} is not possible here."
+
+    def spar_result(self, result: str) -> str:
+        return f"Game over: {result}."
 
     def typical_strong(self, band: int, san: str, share: int, same: bool) -> str:
         if same:

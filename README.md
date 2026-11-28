@@ -92,6 +92,7 @@ blunders (`??`); the game gets `WhiteAccuracy`/`BlackAccuracy` and ACPL tags and
 uv run regence-coach fetch MyNick --max 30 -o my_games.pgn              # latest games from the public Lichess API (no token)
 uv run regence-coach profile my_games.pgn --player MyNick --lang en      # errors by phase, time, tactics; main weaknesses
 uv run regence-coach train my_games.pgn --player MyNick -o training.pgn  # "find the best move" from your mistakes
+uv run regence-coach spar --elo 1200 --opening "e4 e5"                   # a game against a bot of your level, then a review
 uv run regence-coach review training.pgn --list                          # due today (spaced repetition kept in the file)
 ```
 
