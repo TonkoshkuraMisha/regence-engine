@@ -23,6 +23,12 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 
 ### Coaching
 
+- The coach searches at depth 12 by default (`regence-coach`, `coach_game`, `explain_move`; was 10): its verdict
+  agrees with a depth-20 reference in 88.8 % of the golden set instead of 77.9 %, for about 3.5 times the time per
+  move. `--depth 10` still works. The coaching metrics are now measured at depths 12, 14 and 16.
+- Coaching by player level: `CoachInterpreter(player_elo=…)` and `regence-coach --elo N` (also `profile`, `train`).
+  Below 1200 one cause in plain words (no "outpost", "mobility", "pawn structure"), below 1800 two, otherwise three;
+  the verdict, the tactics and the main cause are the same at every level.
 - An excellent move (within 2 points of expected score of the best) gets no causes: the coach no longer
   nit-picks it ("e4 weakens your king's pawn shield").
 - Player profile over many games: `regence-coach profile games.pgn --player NAME` (and `player_profile` in the

@@ -151,6 +151,22 @@ class CoachTexts(Protocol):
     def space(self, p: str) -> str: ...
     def activity_generic(self, b: str, p: str) -> str: ...
     def generic(self, b: str, p: str) -> str: ...
+    # plain phrases for beginners (player level below 1200, ARCHITECTURE §7): no evaluation terms
+    def simple_lose_material(self, lost: dict[str, int]) -> str: ...
+    def simple_missed_material(self, b: str) -> str: ...
+    def simple_bad_trade(self) -> str: ...
+    def simple_unprotected(self) -> str: ...
+    def simple_attacked(self) -> str: ...
+    def simple_missed_capture(self, b: str) -> str: ...
+    def simple_safer(self, b: str) -> str: ...
+    def simple_king_pawns(self) -> str: ...
+    def simple_king_line(self) -> str: ...
+    def simple_king_attack(self) -> str: ...
+    def simple_king_safer(self, b: str) -> str: ...
+    def simple_weak_pawns(self) -> str: ...
+    def simple_lose_runner(self) -> str: ...
+    def simple_allows_runner(self) -> str: ...
+    def simple_activity(self, b: str) -> str: ...
     # summary
     def summary_best(self, p: str) -> str: ...
     def summary_best_mate(self, p: str, n: int) -> str: ...
@@ -405,6 +421,51 @@ class RussianTexts:
     def generic(self, b: str, p: str) -> str:
         return f"{p} ухудшает расстановку фигур и пешек по сравнению с {b}."
 
+    def simple_lose_material(self, lost: dict[str, int]) -> str:
+        return f"Вы теряете {self._pieces(lost)}."
+
+    def simple_missed_material(self, b: str) -> str:
+        return f"Можно было выиграть материал: {b}."
+
+    def simple_bad_trade(self) -> str:
+        return "Размен невыгоден: вы отдаёте больше, чем получаете."
+
+    def simple_unprotected(self) -> str:
+        return "Ваша фигура осталась без защиты."
+
+    def simple_attacked(self) -> str:
+        return "Вашу фигуру атакует более слабая фигура соперника."
+
+    def simple_missed_capture(self, b: str) -> str:
+        return f"Можно было забрать фигуру без защиты: {b}."
+
+    def simple_safer(self, b: str) -> str:
+        return f"После {b} ваши фигуры были бы в безопасности."
+
+    def simple_king_pawns(self) -> str:
+        return "Пешки перед вашим королём стали слабее."
+
+    def simple_king_line(self) -> str:
+        return "Перед вашим королём открылась линия для атаки."
+
+    def simple_king_attack(self) -> str:
+        return "Соперник получает атаку на вашего короля."
+
+    def simple_king_safer(self, b: str) -> str:
+        return f"Ход {b} лучше защищает вашего короля."
+
+    def simple_weak_pawns(self) -> str:
+        return "Ваши пешки стали слабее."
+
+    def simple_lose_runner(self) -> str:
+        return "Вы теряете пешку, которая могла дойти до ферзя."
+
+    def simple_allows_runner(self) -> str:
+        return "У соперника появляется пешка, которая может дойти до ферзя."
+
+    def simple_activity(self, b: str) -> str:
+        return f"Ваши фигуры стоят хуже, чем после {b}."
+
     def summary_best(self, p: str) -> str:
         return f"{p} — лучший ход."
 
@@ -648,6 +709,51 @@ class EnglishTexts:
 
     def generic(self, b: str, p: str) -> str:
         return f"{p} places your pieces and pawns worse than {b}."
+
+    def simple_lose_material(self, lost: dict[str, int]) -> str:
+        return f"You lose {self._pieces(lost)}."
+
+    def simple_missed_material(self, b: str) -> str:
+        return f"You could have won material: {b}."
+
+    def simple_bad_trade(self) -> str:
+        return "A bad trade: you give more than you get."
+
+    def simple_unprotected(self) -> str:
+        return "One of your pieces is left unprotected."
+
+    def simple_attacked(self) -> str:
+        return "A weaker enemy piece attacks one of yours."
+
+    def simple_missed_capture(self, b: str) -> str:
+        return f"You could have taken an unprotected piece: {b}."
+
+    def simple_safer(self, b: str) -> str:
+        return f"After {b} your pieces would be safe."
+
+    def simple_king_pawns(self) -> str:
+        return "The pawns in front of your king get weaker."
+
+    def simple_king_line(self) -> str:
+        return "A line opens towards your king."
+
+    def simple_king_attack(self) -> str:
+        return "Your opponent gets an attack on your king."
+
+    def simple_king_safer(self, b: str) -> str:
+        return f"{b} keeps your king safer."
+
+    def simple_weak_pawns(self) -> str:
+        return "Your pawns get weaker."
+
+    def simple_lose_runner(self) -> str:
+        return "You lose a pawn that could have become a queen."
+
+    def simple_allows_runner(self) -> str:
+        return "Your opponent gets a pawn that can become a queen."
+
+    def simple_activity(self, b: str) -> str:
+        return f"Your pieces stand worse than after {b}."
 
     def summary_best(self, p: str) -> str:
         return f"{p} is the best move."

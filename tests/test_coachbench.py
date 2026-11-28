@@ -107,7 +107,9 @@ def _golden(refs: list[str]) -> cb.GoldenSet:
 
 
 def _per(*rows: tuple[cb.DepthResult, cb.DepthResult, cb.DepthResult]) -> dict[str, dict[str, cb.DepthResult]]:
-    return {f"p{i}": {"8": a, "10": b, "12": c} for i, (a, b, c) in enumerate(rows)}
+    """Results per position at the three depths of cb.DEPTHS; the first is the coach's depth."""
+    assert cb.DEPTHS[0] == cb.COACH_DEPTH
+    return {f"p{i}": dict(zip(map(str, cb.DEPTHS), row, strict=True)) for i, row in enumerate(rows)}
 
 
 def test_metrics_on_known_results() -> None:
@@ -117,13 +119,13 @@ def test_metrics_on_known_results() -> None:
         (m1, m1, m1),  # stable, faithful, agrees
         (_r("blunder", "material", 500, -100), _r("blunder", "material", 500, -100), _r("blunder", "threats")),
         (_r("good"), _r("good"), _r("good", "none", 5)),  # stable (delta does not count), agrees
-        (_r("inaccuracy", "mobility", 60, -10), _r("mistake", "mobility", 90, -60), _r("mistake", "mobility")),
+        (_r("mistake", "mobility", 90, -60), _r("mistake", "mobility"), _r("inaccuracy", "mobility", 60, -10)),
     )
     m = cb.compute_metrics(golden, per)
     assert m.positions == 4
     assert m.stability == 50.0  # p0 and p2
-    assert m.agreement == 75.0  # p3 says mistake at depth 10, the reference inaccuracy
-    assert m.faithfulness_positions == 3  # p0, p1, p3 at depth 10
+    assert m.agreement == 75.0  # p3 says mistake at the coach's depth, the reference inaccuracy
+    assert m.faithfulness_positions == 3  # p0, p1, p3 at the coach's depth
     assert m.faithfulness == pytest.approx(66.7)  # p1: 100 of 500 is not half
     assert cb.explain_line(m) == "Explain: stability 50.0 %, faithfulness 66.7 %, agreement 75.0 % (4 positions)"
 
@@ -137,8 +139,8 @@ def _results(
 ) -> cb.Results:
     return cb.Results(
         golden_sha256=sha,
-        depths=[8, 10, 12],
-        coach_depth=10,
+        depths=list(cb.DEPTHS),
+        coach_depth=cb.COACH_DEPTH,
         multipv=3,
         hash_mb=16,
         engine="x",
@@ -161,15 +163,15 @@ def test_gate_tolerance_and_stale_baseline() -> None:
 
 def test_compare_two_builds() -> None:
     a = _results(
-        0, 0, 0, per=_per((_r("good"), _r("good"), _r("good")), (_r("mistake"), _r("mistake", "mobility"), _r("good")))
+        0, 0, 0, per=_per((_r("good"), _r("good"), _r("good")), (_r("mistake", "mobility"), _r("mistake"), _r("good")))
     )
     b = _results(
         0,
         0,
         0,
-        per=_per((_r("good"), _r("good"), _r("blunder")), (_r("mistake"), _r("mistake", "threats"), _r("good"))),
+        per=_per((_r("good"), _r("good"), _r("blunder")), (_r("mistake", "threats"), _r("mistake"), _r("good"))),
     )
-    assert cb.changed_positions(a, b) == ["p1"]  # depth 10 only
+    assert cb.changed_positions(a, b) == ["p1"]  # the coach's depth only
     assert cb.agreement_between(a, b) == 50.0
 
 
@@ -240,8 +242,8 @@ async def test_results_do_not_depend_on_the_number_of_engines(engine_path: Path)
     three = await cb.measure(golden, "sha", jobs=3, engine=engine_path)
     assert one.positions == three.positions
     assert one.metrics == three.metrics
-    assert set(one.positions["p0"]) == {"8", "10", "12"}
-    assert one.positions["p0"]["10"].verdict == "blunder"
+    assert set(one.positions["p0"]) == {"12", "14", "16"}
+    assert one.positions["p0"]["12"].verdict == "blunder"
 
 
 async def test_build_from_small_sources(tmp_path: Path, engine_path: Path) -> None:
@@ -306,7 +308,7 @@ def test_baseline_belongs_to_the_golden_set_and_is_consistent() -> None:
     assert baseline.golden_sha256 == cb.golden_sha256(cb.GOLDEN)
     assert set(baseline.positions) == {p.id for p in golden.positions}
     assert baseline.metrics == cb.compute_metrics(golden, baseline.positions)
-    assert (baseline.depths, baseline.coach_depth, baseline.multipv, baseline.hash_mb) == ([8, 10, 12], 10, 3, 16)
+    assert (baseline.depths, baseline.coach_depth, baseline.multipv, baseline.hash_mb) == ([12, 14, 16], 12, 3, 16)
 
 
 def test_ci_runs_the_gate() -> None:

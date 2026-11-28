@@ -1,8 +1,9 @@
 """regence-coach: coach every game of a PGN file and write it back annotated (ARCHITECTURE §7).
 
-regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--lang ru|en] [--engine PATH]
-regence-coach profile <games.pgn> [--player NAME] [--depth 10] [--multipv 3] [--lang ru|en] [--engine PATH]
-regence-coach train <games.pgn> --player NAME [-o training.pgn] [--depth 10] [--multipv 3] [--lang ru|en]
+regence-coach <in.pgn> [-o out.pgn] [--depth 12] [--multipv 3] [--side white|black] [--lang ru|en] [--elo N]
+              [--engine PATH]
+regence-coach profile <games.pgn> [--player NAME] [--depth 12] [--multipv 3] [--lang ru|en] [--elo N] [--engine PATH]
+regence-coach train <games.pgn> --player NAME [-o training.pgn] [--depth 12] [--multipv 3] [--lang ru|en] [--elo N]
                     [--engine PATH]
 regence-coach review <training.pgn> (--list | <n> right|wrong)
 regence-coach fetch <lichess username> [--max 20] [--perf blitz,rapid] [--casual] [-o games.pgn]
@@ -15,7 +16,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-from .coach_interpreter import CoachInterpreter
+from .coach_interpreter import COACH_DEPTH, CoachInterpreter
 from .coach_texts import LANGUAGES, Language
 from .engine_client import EngineClient, EngineNotFoundError, find_engine_binary
 from .lichess import LichessError, fetch_games
@@ -27,6 +28,8 @@ from .training import due, exercises, merge, review
 
 EXIT_BAD_PGN = 1
 EXIT_NO_ENGINE = 2
+DEPTH_HELP = f"search depth per move (default: {COACH_DEPTH})"
+ELO_HELP = "the player's rating: plainer words and one cause below 1200, two causes below 1800 (default: three)"
 EXIT_NO_PLAYER = 3
 EXIT_LICHESS = 4
 
@@ -40,10 +43,17 @@ def annotate(game: PgnGame, summary: list[str], tags: list[tuple[str, str]]) -> 
 
 
 async def coach_file(
-    engine: Path, games: list[PgnGame], *, depth: int, multipv: int, side: Side | None, language: Language = "ru"
+    engine: Path,
+    games: list[PgnGame],
+    *,
+    depth: int,
+    multipv: int,
+    side: Side | None,
+    language: Language = "ru",
+    player_elo: int | None = None,
 ) -> list[PgnGame]:
     out: list[PgnGame] = []
-    coach = CoachInterpreter(language=language)
+    coach = CoachInterpreter(language=language, player_elo=player_elo)
     async with EngineClient(engine) as client:
         for n, game in enumerate(games, 1):
             print(f"game {n}/{len(games)}: {len(game.moves)} moves", file=sys.stderr)
@@ -54,11 +64,18 @@ async def coach_file(
 
 
 async def coach_for_profile(
-    engine: Path, games: list[PgnGame], *, depth: int, multipv: int, player: str | None, language: Language = "ru"
+    engine: Path,
+    games: list[PgnGame],
+    *,
+    depth: int,
+    multipv: int,
+    player: str | None,
+    language: Language = "ru",
+    player_elo: int | None = None,
 ) -> list[CoachedGame]:
     """Every game of the player, coached for the player's side only (every move without a player)."""
     out: list[CoachedGame] = []
-    coach = CoachInterpreter(language=language)
+    coach = CoachInterpreter(language=language, player_elo=player_elo)
     async with EngineClient(engine) as client:
         for n, game in enumerate(games, 1):
             side = player_side(game, player) if player is not None else None
@@ -84,7 +101,8 @@ def profile_main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="regence-coach profile", description="player profile over many games (M18)")
     parser.add_argument("pgn", type=Path, help="input PGN file (UTF-8)")
     parser.add_argument("--player", help="the player's name as in the White/Black tags (default: every move)")
-    parser.add_argument("--depth", type=int, default=10)
+    parser.add_argument("--depth", type=int, default=COACH_DEPTH, help=DEPTH_HELP)
+    parser.add_argument("--elo", type=int, help=ELO_HELP)
     parser.add_argument("--multipv", type=int, default=3)
     parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the profile (default: ru)")
     parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
@@ -101,7 +119,17 @@ def profile_main(argv: list[str]) -> int:
     if engine is None:
         return EXIT_NO_ENGINE
     language: Language = args.lang
-    coached = asyncio.run(coach_for_profile(engine, games, depth=args.depth, multipv=args.multipv, player=args.player))
+    coached = asyncio.run(
+        coach_for_profile(
+            engine,
+            games,
+            depth=args.depth,
+            multipv=args.multipv,
+            player=args.player,
+            language=language,
+            player_elo=args.elo,
+        )
+    )
     profile = player_profile(coached, args.player, language)
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]  # sys.stdout is a TextIOWrapper here
     sys.stdout.write("\n".join(profile.summary) + "\n")
@@ -121,7 +149,8 @@ def train_main(argv: list[str]) -> int:
     parser.add_argument("pgn", type=Path, help="input PGN file (UTF-8)")
     parser.add_argument("--player", required=True, help="the player's name as in the White/Black tags")
     parser.add_argument("-o", "--out", type=Path, help="training PGN: merged into when it exists (default: stdout)")
-    parser.add_argument("--depth", type=int, default=10)
+    parser.add_argument("--depth", type=int, default=COACH_DEPTH, help=DEPTH_HELP)
+    parser.add_argument("--elo", type=int, help=ELO_HELP)
     parser.add_argument("--multipv", type=int, default=3)
     parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the comments (default: ru)")
     parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
@@ -143,7 +172,15 @@ def train_main(argv: list[str]) -> int:
         return EXIT_NO_ENGINE
     language: Language = args.lang
     coached = asyncio.run(
-        coach_for_profile(engine, games, depth=args.depth, multipv=args.multipv, player=args.player, language=language)
+        coach_for_profile(
+            engine,
+            games,
+            depth=args.depth,
+            multipv=args.multipv,
+            player=args.player,
+            language=language,
+            player_elo=args.elo,
+        )
     )
     fresh = exercises(coached, args.player)
     training = merge(old, fresh)
@@ -222,7 +259,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="regence-coach", description=__doc__.splitlines()[0])
     parser.add_argument("pgn", type=Path, help="input PGN file (UTF-8)")
     parser.add_argument("-o", "--out", type=Path, help="output PGN file (default: stdout)")
-    parser.add_argument("--depth", type=int, default=10)
+    parser.add_argument("--depth", type=int, default=COACH_DEPTH, help=DEPTH_HELP)
+    parser.add_argument("--elo", type=int, help=ELO_HELP)
     parser.add_argument("--multipv", type=int, default=3)
     parser.add_argument("--side", choices=["white", "black"], help="coach the moves of one side only")
     parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the comments (default: ru)")
@@ -240,7 +278,9 @@ def main(argv: list[str] | None = None) -> int:
     side: Side | None = args.side
     language: Language = args.lang
     coached = asyncio.run(
-        coach_file(engine, games, depth=args.depth, multipv=args.multipv, side=side, language=language)
+        coach_file(
+            engine, games, depth=args.depth, multipv=args.multipv, side=side, language=language, player_elo=args.elo
+        )
     )
     text = "".join(write_pgn(g) for g in coached)
     if args.out is None:

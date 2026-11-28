@@ -89,19 +89,37 @@ def _first(motifs: Iterable[Motif], keep: Callable[[Motif], bool]) -> Motif | No
 
 
 __all__ = [
+    "COACH_DEPTH",
     "MOVE_FORMS_RU",
     "PAWN_FORMS_RU",
     "PIECE_FORMS_RU",
     "TACTICAL_TERMS",
     "CoachInterpreter",
+    "Level",
     "Thresholds",
     "classify_move",
     "format_pawns",
     "join_ru",
+    "level_of",
     "ru_count",
     "ru_plural",
     "win_probability",
 ]
+
+
+COACH_DEPTH = 12  # default search depth of every coaching entry point (ARCHITECTURE §11.2, TODOME 11)
+
+
+Level = Literal["beginner", "club", "advanced"]
+# Domain causes listed per player level (ARCHITECTURE §7); beginners get one cause in all, in plain words.
+DOMAIN_CAUSES: dict[Level, int] = {"beginner": 1, "club": 2, "advanced": 3}
+
+
+def level_of(player_elo: int | None) -> Level:
+    """The coaching level of a player rating: below 1200 beginner, below 1800 club, else (or unknown) advanced."""
+    if player_elo is None or player_elo >= 1800:
+        return "advanced"
+    return "club" if player_elo >= 1200 else "beginner"
 
 
 def win_probability(cp: int) -> float:
@@ -170,7 +188,7 @@ def _net_counts(me: Side, tr: EvalTrace) -> dict[str, int]:
 
 
 def _describe_material(
-    texts: CoachTexts, me: Side, root: EvalTrace, bl: EvalTrace, pl: EvalTrace, b: str, p: str
+    texts: CoachTexts, me: Side, root: EvalTrace, bl: EvalTrace, pl: EvalTrace, b: str, p: str, *, simple: bool
 ) -> str:
     """Net material of the played line vs the best line, by piece type (trades cancel out)."""
     net_best, net_played = _net_counts(me, bl), _net_counts(me, pl)
@@ -179,15 +197,17 @@ def _describe_material(
     worse = {k: -d for k, d in diff.items() if d < 0}
     better = {k: d for k, d in diff.items() if d > 0}
     if swing >= 0:
+        if simple:
+            return texts.simple_activity(b)
         if pl.feature("bishop_pair", me) < bl.feature("bishop_pair", me):
             return texts.material_bishop_pair(b, p)
         return texts.material_worse_trades(b, p)
     if pl.material_balance(me) >= root.material_balance(me):
         # The played line loses nothing compared with the root: the best line simply wins more.
-        return texts.material_missed_win(b, p, -swing)
+        return texts.simple_missed_material(b) if simple else texts.material_missed_win(b, p, -swing)
     if better:
-        return texts.material_bad_trade(b, p, worse, better, -swing)
-    return texts.material_loss(b, p, worse)
+        return texts.simple_bad_trade() if simple else texts.material_bad_trade(b, p, worse, better, -swing)
+    return texts.simple_lose_material(worse) if simple else texts.material_loss(b, p, worse)
 
 
 def _mate_involved(best: Candidate, played: Candidate) -> bool:
@@ -197,10 +217,15 @@ def _mate_involved(best: Candidate, played: Candidate) -> bool:
 class CoachInterpreter:
     """Classifies a move and explains the evaluation delta in Russian (default) or English."""
 
-    def __init__(self, thresholds: Thresholds | None = None, *, language: Language = "ru") -> None:
+    def __init__(
+        self, thresholds: Thresholds | None = None, *, language: Language = "ru", player_elo: int | None = None
+    ) -> None:
         self.t = thresholds or Thresholds()
         self.language: Language = language
         self.texts: CoachTexts = coach_texts(language)
+        # The level changes how many causes are listed and in which words, never the judgement (§7).
+        self.player_elo = player_elo
+        self.level: Level = level_of(player_elo)
 
     # ------------------------------------------------------------------ public
     async def explain_move(
@@ -210,7 +235,7 @@ class CoachInterpreter:
         fen: str | None = None,
         moves: Iterable[str] | None = None,
         *,
-        depth: int = 10,
+        depth: int = COACH_DEPTH,
         multipv: int = 3,
     ) -> MoveExplanation:
         raw = await client.analyze_move(move, fen, moves, depth=depth, multipv=multipv)
@@ -381,7 +406,8 @@ class CoachInterpreter:
         ranked = sorted(
             (k for k in deltas if k != "tempo" and deltas[k] <= -self.t.insight_min_cp), key=lambda k: deltas[k]
         )
-        for term in ranked[: self.t.max_term_insights]:
+        simple = self.level == "beginner"
+        for term in ranked[: min(self.t.max_term_insights, DOMAIN_CAUSES[self.level])]:
             out.append(
                 CoachingInsight(
                     term=term,
@@ -396,10 +422,11 @@ class CoachInterpreter:
                         raw.played_leaf_trace,
                         best,
                         played,
+                        simple=simple,
                     ),
                 )
             )
-        return out
+        return out[:1] if simple else out
 
     @staticmethod
     def _describe_loss(
@@ -411,8 +438,11 @@ class CoachInterpreter:
         pl: EvalTrace,
         best: Candidate,
         played: Candidate,
+        *,
+        simple: bool = False,
     ) -> str:
-        """Explanation of a loss in ``term`` from feature differences of the quiet leaves."""
+        """Explanation of a loss in ``term`` from feature differences of the quiet leaves (``simple``: plain words for
+        beginners, the same case analysis)."""
         opp = opposite(me)
         b, p = best.san, played.san
 
@@ -423,40 +453,43 @@ class CoachInterpreter:
             return tr.feature(name, opp)
 
         if term == "material":
-            return _describe_material(texts, me, root, bl, pl, b, p)
+            return _describe_material(texts, me, root, bl, pl, b, p, simple=simple)
 
         if term == "threats":
             if mine(pl, "hanging_pieces") > mine(bl, "hanging_pieces"):
-                return texts.threats_hanging(p, mine(pl, "hanging_pieces"))
+                return texts.simple_unprotected() if simple else texts.threats_hanging(p, mine(pl, "hanging_pieces"))
             if mine(pl, "threatened_pieces") > mine(bl, "threatened_pieces"):
-                return texts.threats_attacked_by_cheaper(p)
+                return texts.simple_attacked() if simple else texts.threats_attacked_by_cheaper(p)
             if theirs(bl, "hanging_pieces") > theirs(pl, "hanging_pieces"):
-                return texts.threats_missed_hanging(b, p)
-            return texts.threats_generic(b, p)
+                return texts.simple_missed_capture(b) if simple else texts.threats_missed_hanging(b, p)
+            return texts.simple_safer(b) if simple else texts.threats_generic(b, p)
 
         if term == "king_safety":
             if mine(pl, "king_shield") < mine(bl, "king_shield"):
-                return texts.king_shield(p)
+                return texts.simple_king_pawns() if simple else texts.king_shield(p)
             if mine(pl, "king_open_files") > mine(bl, "king_open_files"):
-                return texts.king_open_files(p)
+                return texts.simple_king_line() if simple else texts.king_open_files(p)
             if mine(pl, "king_attack_units") > mine(bl, "king_attack_units"):
-                return texts.king_pressure(p, mine(pl, "king_attackers"))
+                return texts.simple_king_attack() if simple else texts.king_pressure(p, mine(pl, "king_attackers"))
             if theirs(pl, "king_attack_units") < theirs(bl, "king_attack_units"):
-                return texts.king_less_pressure(b, p)
-            return texts.king_generic(b, p)
+                return texts.simple_king_safer(b) if simple else texts.king_less_pressure(b, p)
+            return texts.simple_king_safer(b) if simple else texts.king_generic(b, p)
 
         if term == "pawn_structure":
             weaknesses: tuple[PawnWeakness, ...] = ("isolated_pawns", "doubled_pawns", "backward_pawns")
             for feature in weaknesses:
                 if mine(pl, feature) > mine(bl, feature):
-                    return texts.pawn_weakness(p, feature)
+                    return texts.simple_weak_pawns() if simple else texts.pawn_weakness(p, feature)
             if mine(pl, "passed_pawns") < mine(bl, "passed_pawns"):
-                return texts.pawn_lost_passer(b, p)
+                return texts.simple_lose_runner() if simple else texts.pawn_lost_passer(b, p)
             if theirs(pl, "passed_pawns") > theirs(bl, "passed_pawns"):
-                return texts.pawn_allows_passer(p)
+                return texts.simple_allows_runner() if simple else texts.pawn_allows_passer(p)
             if mine(pl, "connected_pawns") < mine(bl, "connected_pawns"):
-                return texts.pawn_chain(p)
-            return texts.pawn_generic(b, p)
+                return texts.simple_weak_pawns() if simple else texts.pawn_chain(p)
+            return texts.simple_weak_pawns() if simple else texts.pawn_generic(b, p)
+
+        if simple:  # mobility, space, outposts, open files: the pieces stand worse
+            return texts.simple_activity(b)
 
         if term == "mobility":
             diff = mine(bl, "mobility") - mine(pl, "mobility")

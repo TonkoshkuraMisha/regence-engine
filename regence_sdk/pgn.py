@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from .coach_interpreter import CoachInterpreter
+from .coach_interpreter import COACH_DEPTH, CoachInterpreter
 from .engine_client import EngineClient
 from .schemas import MoveClassification, MoveExplanation, ReplayResult, Side
 
@@ -313,7 +313,7 @@ async def coach_game(
     client: EngineClient,
     game: PgnGame,
     *,
-    depth: int = 10,
+    depth: int = COACH_DEPTH,
     multipv: int = 3,
     side: Side | None = None,
     coach: CoachInterpreter | None = None,

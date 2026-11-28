@@ -515,6 +515,18 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
   - Root causes (`insights`), for a move classified good or worse (none for **best** and **excellent**: a move within 2 points of expected score is not nit-picked, TODOME 7): the `delta_trace` terms with a loss of at least 15 cp (tempo excluded), most negative first, at most 3, each explained in Russian from leaf feature differences (pieces lost or not won, hanging/threatened pieces, pawn-shield and open files, king attack units, isolated/doubled/backward/passed pawns, mobility, outposts, open files, space). Mate insights come first.
   - The motif is **tactical** when a mate is involved, or when material + threats account for ≥ 50 % of the summed losses (negative delta_trace terms, tempo excluded: the leaf tempo flips with the parity of the PV length); **positional** otherwise; **none** for the best move.
   - `summary` is one or two Russian sentences: the classification, the loss in pawns versus the best move, and the main root cause; for an excellent move only the first sentence.
+  - **Player level** (M18, TODOME 13, 2026-11-28): `CoachInterpreter(player_elo=…)` adapts the presentation, never
+    the judgement. The classification, its thresholds, the tactics and the *term* of every insight are the same at
+    every level (so the main cause of §11.2 is too); the level sets how many causes are listed and in which words.
+    | Level | `player_elo` | Causes (`insights`) | Words |
+    |---|---|---|---|
+    | beginner | below 1200 | at most one in all (a mate insight, else the main domain) | the plain phrases (`simple_*` in `coach_texts.py`): what is lost, unprotected or attacked, no evaluation terms: never "outpost", "pawn structure", "pawn shield", "mobility", "passed pawn", "space", "semi-open" (Russian: «форпост», «пешечн…», «мобильност…», «проходн…», «пространств…», «полуоткрыт…») |
+    | club | 1200–1799 | mate insights and at most two domains | as for advanced |
+    | advanced | 1800 and above, or no `player_elo` | mate insights and at most three domains (the behaviour before levels) | the full phrases |
+
+    The plain phrase of a domain follows the same case analysis as the full one (§7 above: which feature of the
+    quiet leaves differs) and maps several cases to one phrase, about 15 per language. `regence-coach`, its
+    `profile` and `train` take `--elo N` for this.
   - **Tactics** (M16, from `analyze_move.motifs`, §6.7; empty with an engine below protocol 1.2): `tactics` lists at
     most one *allowed* and one *missed* `TacticInsight = {motif, kind: "allowed"|"missed", ply, move, san, squares,
     pieces, message}`, allowed first, for a move classified inaccuracy, mistake or blunder. The coach names only the
@@ -566,7 +578,7 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
     every game without variations.
   - `replay_game(client, game) → ReplayResult`: positions of the game from its `FEN` tag (or the start
     position).
-  - `coach_game(client, game, *, depth=10, multipv=3, side=None) → CoachedGame`: `CoachInterpreter` on every move
+  - `coach_game(client, game, *, depth=12, multipv=3, side=None) → CoachedGame`: `CoachInterpreter` on every move
     (of one side when `side` is given), with the history of the game as `position … moves`. The returned game
     keeps the original comments and appends the Russian summary as one more comment; inaccuracy, mistake and
     blunder add the NAGs `$6`, `$2` and `$4`.
@@ -600,7 +612,7 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
   - `weaknesses`: at most three, the categories with the most errors among "allowed motif M", "missed motif M"
     and "domain D", each with at least 2 errors; ties by the summed expected-score loss ΔW of those errors, then
     by name. Each has a sentence in `language` (`coach_texts.py`). `summary`: the lines the command prints.
-  - Command line `regence-coach profile <games.pgn> [--player NAME] [--depth 10] [--multipv 3] [--lang ru|en]
+  - Command line `regence-coach profile <games.pgn> [--player NAME] [--depth 12] [--multipv 3] [--lang ru|en]
     [--engine PATH]`: coaches the games (the player's side only when `--player` is given) and prints the profile
     as text (UTF-8) on stdout. Exit codes as below; 3 when `--player` occurs in none of the games.
 - **Training set** (M18, `regence_sdk/training.py`): the player's own mistakes as "find the best move" exercises in
@@ -630,7 +642,7 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
   60 s once, as the API asks, then raises `LichessError` if limited again. This request is the only data that
   leaves the machine. Command line: `regence-coach fetch <username> [--max 20] [--perf blitz,rapid] [--casual]
   [-o games.pgn]` (stdout by default); exit 4 on a Lichess error.
-- Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--lang ru|en]
+- Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 12] [--multipv 3] [--side white|black] [--lang ru|en]
   [--engine PATH]`
   (`regence_sdk/cli.py`, also `python -m regence_sdk.cli`): every game of the file is coached (`coach_game`), its
   report's tags are added (replacing tags of the same name), and the report's summary (in `--lang`, default
@@ -917,11 +929,16 @@ does not depend on the order of the positions or on how they are split across en
 
 Metrics, in percent of the positions they apply to:
 
-- **Stability** S: the verdict and the main cause are identical at depths 8, 10 and 12. All positions.
+- **Stability** S: the verdict and the main cause are identical at depths 12, 14 and 16. All positions.
 - **Faithfulness** F: the main cause explains at least half of the loss, `−delta_trace[cause] ≥ 0.5 · delta_cp`,
-  at depth 10. Positions whose verdict at depth 10 is not `good`, with a domain as main cause and no mate in the
+  at depth 12. Positions whose verdict at depth 12 is not `good`, with a domain as main cause and no mate in the
   best or played line.
-- **Agreement** A: the verdict at depth 10 (the coach's default) equals the reference verdict. All positions.
+- **Agreement** A: the verdict at depth 12 (the coach's default, `COACH_DEPTH` in `regence_sdk.coach_interpreter`)
+  equals the reference verdict. All positions.
+
+The coach's default depth is 12 (TODOME 11, 2026-11-28): at depth 10 the verdict agreed with the depth-20
+reference in 77.9 % of the golden set, at 12 in 88.8 % (games 67.5 → 88 %), for about 3.5 times the time per move
+(median 77 → 258 ms). Until then the metrics were measured at depths 8, 10 and 12 with the coach at 10.
 
 `tools.coachbench run` prints `Explain: stability S %, faithfulness F %, agreement A % (N positions)` (one
 decimal) and writes the per-position results (verdict, classification, cause, `delta_cp` and the cause's

@@ -33,6 +33,7 @@ import zstandard
 from pydantic import BaseModel, ConfigDict
 
 from regence_sdk import CoachInterpreter, EngineClient
+from regence_sdk.coach_interpreter import COACH_DEPTH as SDK_COACH_DEPTH
 from regence_sdk.engine_client import find_engine_binary
 from regence_sdk.schemas import MoveClassification, MoveExplanation
 from tools.humanlike import HumanMove, read_positions
@@ -42,8 +43,8 @@ GOLDEN = ROOT / "tests" / "data" / "coach_golden.json"
 BASELINE = ROOT / "tests" / "data" / "coachbench_baseline.json"
 PUZZLE_URL = "https://database.lichess.org/lichess_db_puzzle.csv.zst"
 
-DEPTHS = (8, 10, 12)
-COACH_DEPTH = 10
+DEPTHS = (12, 14, 16)  # stability over these; the coach's default first (ARCHITECTURE §11.2)
+COACH_DEPTH = SDK_COACH_DEPTH
 MULTIPV = 3
 HASH_MB = 16
 REFERENCE_DEPTH = 20

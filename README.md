@@ -54,7 +54,7 @@ async def main() -> None:
         coach = CoachInterpreter()
         # Scandinavian Defence after 1.e4 d5 2.exd5 Qxd5 3.Nc3: Black plays 3...Qe4+??
         fen = "rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3"
-        verdict = await coach.explain_move(engine, "d5e4", fen, depth=10)
+        verdict = await coach.explain_move(engine, "d5e4", fen)  # depth 12 by default
         print(verdict.classification.label_ru)  # грубая ошибка
         print(verdict.summary)
         for insight in verdict.insights:
@@ -76,7 +76,8 @@ The verdict (`MoveExplanation`) contains the classification (best / excellent / 
 ### Coach a whole game
 
 ```powershell
-uv run regence-coach game.pgn -o game_coached.pgn --depth 10
+uv run regence-coach game.pgn -o game_coached.pgn          # depth 12 by default; --depth 10 is about 3x faster
+uv run regence-coach game.pgn --elo 1000 --lang en         # for a beginner: one cause, in plain words
 uv run regence-coach game.pgn -o game_coached.pgn --lang en   # English comments
 ```
 

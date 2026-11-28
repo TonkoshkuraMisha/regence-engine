@@ -222,6 +222,22 @@ MUTANTS: tuple[Mutant, ...] = (
         "one caller more than max_waiting is queued",
     ),
     Mutant(
+        "coach-level-causes",
+        "regence_sdk/coach_interpreter.py",
+        'DOMAIN_CAUSES: dict[Level, int] = {"beginner": 1, "club": 2, "advanced": 3}',
+        'DOMAIN_CAUSES: dict[Level, int] = {"beginner": 1, "club": 3, "advanced": 3}',
+        ("tests/test_coach_levels.py",),
+        "a club player gets as many causes as an advanced one",
+    ),
+    Mutant(
+        "coach-level-simple",
+        "regence_sdk/coach_interpreter.py",
+        'simple = self.level == "beginner"',
+        'simple = self.level == "never"',
+        ("tests/test_coach_levels.py",),
+        "a beginner gets the full evaluation vocabulary",
+    ),
+    Mutant(
         "coach-excellent-causes",
         "regence_sdk/coach_interpreter.py",
         "no_causes = cls in (MoveClassification.BEST, MoveClassification.EXCELLENT)",

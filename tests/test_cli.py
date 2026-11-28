@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from regence_sdk import parse_pgn
 
 ROOT = Path(__file__).parents[1]
@@ -84,3 +86,20 @@ def test_english_comments(engine_path: Path, tmp_path: Path) -> None:
     assert not any("а" <= ch <= "я" for m in game.moves for c in m.comments for ch in c.lower())
     bad = _run(str(src), "--lang", "de", engine_path=engine_path)
     assert bad.returncode != 0
+
+
+def test_the_coach_searches_at_depth_12_by_default(capsys: pytest.CaptureFixture[str]) -> None:
+    """TODOME 11 (a): depth 12 agrees with the depth-20 reference far more often than 10 (88.8 vs 77.9 %)."""
+    import inspect
+
+    from regence_sdk import CoachInterpreter, coach_game
+    from regence_sdk.cli import main
+    from regence_sdk.coach_interpreter import COACH_DEPTH
+
+    assert COACH_DEPTH == 12
+    assert inspect.signature(CoachInterpreter.explain_move).parameters["depth"].default == COACH_DEPTH
+    assert inspect.signature(coach_game).parameters["depth"].default == COACH_DEPTH
+    for sub in ([], ["profile"], ["train"]):
+        with pytest.raises(SystemExit):
+            main([*sub, "--help"])
+        assert "(default: 12)" in capsys.readouterr().out
