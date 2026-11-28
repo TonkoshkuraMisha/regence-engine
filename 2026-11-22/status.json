@@ -1,7 +1,7 @@
 {
   "campaign": "2026-11-22",
-  "updated": "2026-11-29 00:01:29 +0200",
-  "running": null,
+  "updated": "2026-11-29 00:01:37 +0200",
+  "running": "smp-nonreg",
   "concurrency": 5,
   "platform": "win32",
   "jobs": [
@@ -38,7 +38,7 @@
     {
       "id": "smp-nonreg",
       "title": "M9 Lazy SMP at Threads=1 vs its parent (no slowdown of the single-thread search)",
-      "state": "pending",
+      "state": "running",
       "verdict": null,
       "games": 15758,
       "unpaired_games": 6,
