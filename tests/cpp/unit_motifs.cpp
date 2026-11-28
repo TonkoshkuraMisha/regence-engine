@@ -128,11 +128,18 @@ TEST_CASE("skewer: the front piece moves and the one behind it is taken") {
 }
 
 TEST_CASE("discovered attack and discovered check") {
-    CHECK(has(motifs_of("3q3k/8/8/8/3N4/8/8/2KR4 w - - 0 1", "d4f5 d8d1 c1d1"), "discovered_attack@0:d1,d8,d4"));
+    CHECK(has(motifs_of("3q3k/8/8/8/3N4/8/8/2KR4 w - - 0 1", "d4f5 h8g8 d1d8"), "discovered_attack@0:d1,d8,d4"));
+    // The queen escapes and the knight takes the rook instead: the uncovered attack was not what won (Lichess tags
+    // such lines differently, §11.4).
+    CHECK(motifs_of("3q3k/4r3/8/8/3N4/8/8/2KR4 w - - 0 1", "d4f5 d8a5 f5e7").empty());
     const std::vector<std::string> check = motifs_of("4k3/3q4/8/8/4N3/8/8/K3R3 w - - 0 1", "e4c5 e8d8 c5d7 d8d7");
     CHECK(has(check, "discovered_attack@0:e1,e8,e4"));
     CHECK(has(check, "discovered_check@0:e1,e8,e4"));
     CHECK_FALSE(has(check, "double_check"));
+    // A discovered check that only drives the king, the queen won two moves later: a discovered check only.
+    const std::vector<std::string> later = motifs_of("4k3/3q4/8/8/4N3/8/8/K3R3 w - - 0 1", "e4c5 e8d8 a1b1 d8c8 c5d7");
+    CHECK(has(later, "discovered_check@0:e1,e8,e4"));
+    CHECK_FALSE(has(later, "discovered_attack"));
 }
 
 TEST_CASE("double check needs no confirmation; the discovered check of the same move does") {

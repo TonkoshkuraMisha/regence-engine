@@ -394,7 +394,10 @@ private:
                 const bool qualifies = king || value_of(x.type()) > value_of(lt) ||
                                        (x.type() != PieceType::PAWN && !defended(st.after, e, h.first));
                 if (!qualifies) continue;
-                if (attack.empty()) attack = {l, h.first, st.from};
+                // Exploited: S takes X at its next or second next move, or captures anything right after a
+                // discovered check (a discovered check that only drives the king is a discovered check only).
+                const bool exploited = king ? has_step(k + 2) && steps_[k + 2].capture : captured_soon(k, h.first);
+                if (attack.empty() && exploited) attack = {l, h.first, st.from};
                 if (king && check.empty()) check = {l, h.first, st.from};
             }
         }

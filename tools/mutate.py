@@ -238,6 +238,14 @@ MUTANTS: tuple[Mutant, ...] = (
         "a sacrifice taken by a cheaper piece and taken back counts as a fork",
     ),
     Mutant(
+        "motif-discovered-exploited",
+        "core/src/motifs.cpp",
+        "if (attack.empty() && exploited) attack",
+        "if (attack.empty()) attack",
+        (UNIT,),
+        "an uncovered attack that wins nothing on its own counts as a discovered attack",
+    ),
+    Mutant(
         "motif-confirmation",
         "core/src/motifs.cpp",
         "return balance(final_, s) - balance(steps_[k].before, s) >= t;",

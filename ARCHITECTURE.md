@@ -472,8 +472,8 @@ defended. Only the first 12 plies of a line are examined.
 | `fork` | the moved piece has at least two targets in Pₖ₊₁, and either E's reply mₖ₊₁ captures the moved piece and S captures back on its square at ply k+2 (the fork forced a losing capture), or mₖ₊₁ does not capture the moved piece and S captures on the square of one of the targets (not the king) at ply k+2 or k+4 | T = 200 | moved piece, then the targets |
 | `pin` | a *pin*: in Pₖ₊₁ a bishop, rook or queen of S has on one of its rays first an E piece X (not the king, not a pawn) and right behind it an E piece Y that is the king or worth more than X. Reported when (a) the pin did not exist in Pₖ (same three squares) and S captures on X's square at ply k+2 or k+4, or the pin still stands after mₖ₊₁; or (b) the moved piece attacks a pinned X that is worth more than the moved piece or not defended; or (c) E attacks the moved piece's square, one of its attackers is pinned to the king (here X may be a pawn), and E has no legal move that captures there | T = 100 | the pinning piece, X, Y |
 | `skewer` | the moved piece is a bishop, rook or queen; on one of its rays the first piece X and the piece right behind it Y belong to E, X is the king or worth more than Y, Y is not a pawn; and at ply k+2 the same piece captures on Y's square | (the capture) | moved piece, X, Y |
-| `discovered_attack` | another bishop, rook or queen L of S attacks an E piece X in Pₖ₊₁ through the square the moved piece left, it did not attack X in Pₖ, and X is the king, or worth more than L, or not a pawn and not defended | T = 200 | L, X, the square left |
-| `discovered_check` | `discovered_attack` whose X is the king | T = 100 | L, king, the square left |
+| `discovered_attack` | an *uncovered attack*: another bishop, rook or queen L of S attacks an E piece X in Pₖ₊₁ through the square the moved piece left, it did not attack X in Pₖ, and X is the king, or worth more than L, or not a pawn and not defended. Reported when it is exploited: S captures on X's square at ply k+2 or k+4, or, when X is the king, S captures anything at ply k+2 | T = 200 | L, X, the square left |
+| `discovered_check` | an uncovered attack whose X is the king (exploited or not) | T = 100 | L, king, the square left |
 | `double_check` | the E king is attacked by two pieces of S in Pₖ₊₁ | none | the two checkers, king |
 | `removal_of_defender` | mₖ captures an E piece D with a piece worth at least as much as D (winning the defender outright is not the point); in Pₖ, D was the only defender of an E piece X (not the king); S captures on X's square at ply k+2 | T = 200 | D's square, X |
 | `deflection` | mₖ gives check, or E captures on mₖ's destination with mₖ₊₁ (a sacrifice taken); E's mₖ₊₁ moves a piece D (a king that captures on mₖ's destination is attracted, not deflected); D attacked a square z in Pₖ₊₁ (z neither mₖ's nor mₖ₊₁'s destination) and no longer attacks it in Pₖ₊₂; mₖ₊₂ moves a piece of S to z and captures there, or mates there when D is not the king (a check that only moves the king before a quiet mate is a mating pattern) | T = 200 | mₖ's destination, z |
@@ -952,7 +952,8 @@ tagged only `mate`, an exchange that removes a defender only `advantage`. Precis
 bound, and a motif is judged by reading its false positives, not by the number alone.
 `tests/data/motifbench_baseline.json` holds the numbers of `master`; `tests/test_motifbench.py` fails when they
 change, so a change of a rule is always deliberate (re-run with `--write-baseline`). Measured 2026-11-28 (`fork` after
-its take-back rule; before it 76.7 % / 84.9 %, and on the first 13,000 puzzles 77.9 / 85.7 % → 85.5 / 91.0 %):
+its take-back rule, before it 76.7 % / 84.9 %, and on the first 13,000 puzzles 77.9 / 85.7 % → 85.5 / 91.0 %;
+`discovered_attack` once exploited, before it 71.5 % / 61.8 %):
 
 | Motif | Lichess theme | Tagged | Found | Recall | Precision |
 |---|---|---|---|---|---|
@@ -960,7 +961,7 @@ its take-back rule; before it 76.7 % / 84.9 %, and on the first 13,000 puzzles 7
 | `fork` | `fork` | 434 | 400 | 82.9 % | 90.0 % |
 | `pin` | `pin` | 191 | 186 | 57.1 % | 58.6 % |
 | `skewer` | `skewer` | 79 | 108 | 97.5 % | 71.3 % |
-| `discovered_attack` | `discoveredAttack` | 165 | 191 | 71.5 % | 61.8 % |
+| `discovered_attack` | `discoveredAttack` | 165 | 112 | 63.6 % | 93.8 % |
 | `discovered_check` | `discoveredCheck` | 57 | 59 | 84.2 % | 81.4 % |
 | `double_check` | `doubleCheck` | 21 | 21 | 100.0 % | 100.0 % |
 | `removal_of_defender` | `capturingDefender` | 12 | 35 | 75.0 % | 25.7 % |
