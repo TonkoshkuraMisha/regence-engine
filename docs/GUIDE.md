@@ -210,6 +210,7 @@ PGN (`regence_sdk/pgn.py`): прочитать партии, разобрать 
 uv run regence-coach партии.pgn -o разбор.pgn                     # все ходы всех партий, глубина 12
 uv run regence-coach партия.pgn --side white > мои_ходы.pgn      # только ходы белых, в stdout
 uv run regence-coach game.pgn --lang en -o annotated.pgn         # комментарии по-английски
+uv run regence-coach партии.pgn --jobs 2 -o разбор.pgn           # партии параллельно на 2 движках (по умолчанию до 4)
 uv run regence-coach партия.pgn --elo 1000 -o для_новичка.pgn     # одна причина, простые слова
 ```
 

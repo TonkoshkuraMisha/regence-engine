@@ -99,7 +99,9 @@ def test_review_walks_the_intervals() -> None:
 
 def test_train_and_review_commands(engine_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "training.pgn"
-    args = ["train", str(GAMES), "--player", "base", "--depth", "6", "-o", str(out), "--engine", str(engine_path)]
+    # "dev" has a mistake at depths 6 and 8 whatever the table history; "base" only a borderline one that every game
+    # starting from an empty table (--jobs) no longer calls a mistake.
+    args = ["train", str(GAMES), "--player", "dev", "--depth", "6", "-o", str(out), "--engine", str(engine_path)]
     assert cli_main(args) == 0
     first = parse_pgn(out.read_text(encoding="utf-8"))
     assert first

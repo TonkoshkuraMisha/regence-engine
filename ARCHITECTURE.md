@@ -680,7 +680,9 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
   report's tags are added (replacing tags of the same name), and the report's summary (in `--lang`, default
   Russian) becomes the comment
   before the first move (followed by the original one, if any). The result is written as UTF-8 PGN to `-o` or
-  stdout; progress goes to stderr. Exit codes: 0 done, 1 the PGN is invalid (the `PgnError` with its line), 2 no
+  stdout; progress goes to stderr. `--jobs N` (default up to 4, one per processor) coaches the games on N engine
+  processes (`EnginePool`); every game starts with `ucinewgame` on its engine, so the output does not depend on N or
+  on the order the games finish in (they are written in file order). `profile` and `train` take `--jobs` as well. Exit codes: 0 done, 1 the PGN is invalid (the `PgnError` with its line), 2 no
   engine was found.
 
 ## 8. Verification matrix

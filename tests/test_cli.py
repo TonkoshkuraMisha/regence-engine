@@ -103,3 +103,16 @@ def test_the_coach_searches_at_depth_12_by_default(capsys: pytest.CaptureFixture
         with pytest.raises(SystemExit):
             main([*sub, "--help"])
         assert "(default: 12)" in capsys.readouterr().out
+
+
+def test_jobs_do_not_change_the_output(engine_path: Path, tmp_path: Path) -> None:
+    """Every game starts from an empty table on its engine, so the coached file is the same for any --jobs."""
+    src = tmp_path / "in.pgn"
+    src.write_text(SCHOLAR + "\n" + SHORT + "\n" + SCHOLAR.replace('"t"', '"t2"'), encoding="utf-8")
+    outputs = []
+    for jobs in ("1", "3"):
+        proc = _run(str(src), "--depth", "6", "--multipv", "2", "--jobs", jobs, engine_path=engine_path)
+        assert proc.returncode == 0, proc.stderr
+        outputs.append(proc.stdout)
+    assert outputs[0] == outputs[1]
+    assert [dict(g.tags)["Event"] for g in parse_pgn(outputs[0])] == ["t", "u", "t2"]  # file order

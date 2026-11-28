@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
 from pathlib import Path
 
 from .coach_interpreter import COACH_DEPTH, CoachInterpreter
 from .coach_texts import LANGUAGES, Language, coach_texts
 from .engine_client import EngineClient, EngineCommandError, EngineNotFoundError, find_engine_binary
+from .engine_pool import EnginePool
 from .lichess import LichessError, fetch_games
 from .pgn import CoachedGame, PgnError, PgnGame, coach_game, parse_pgn, write_pgn
 from .profile import player_profile, player_side
@@ -32,6 +34,7 @@ from .training import due, exercises, merge, review
 EXIT_BAD_PGN = 1
 EXIT_NO_ENGINE = 2
 DEPTH_HELP = f"search depth per move (default: {COACH_DEPTH})"
+JOBS_HELP = "engine processes for the games (default: one per processor, at most 4); the output does not change"
 ELO_HELP = "the player's rating: plainer words and one cause below 1200, two causes below 1800 (default: three)"
 EXIT_NO_PLAYER = 3
 EXIT_LICHESS = 4
@@ -46,6 +49,40 @@ def annotate(game: PgnGame, summary: list[str], tags: list[tuple[str, str]]) -> 
     return game.model_copy(update={"tags": (*kept, *tags), "comment": comment or None})
 
 
+def default_jobs() -> int:
+    """Engine processes for coaching many games: one per processor, at most 4."""
+    return max(1, min(4, os.cpu_count() or 1))
+
+
+async def coach_games(
+    engine: Path,
+    games: list[tuple[PgnGame, Side | None]],
+    *,
+    depth: int,
+    multipv: int,
+    coach: CoachInterpreter,
+    jobs: int,
+) -> list[CoachedGame]:
+    """Coaches (game, side) pairs on `jobs` engines; each game after ucinewgame, results in input order."""
+    done = 0
+
+    async with EnginePool(jobs, path=engine, max_waiting=len(games)) as pool:
+
+        async def one(game: PgnGame, side: Side | None) -> CoachedGame:
+            nonlocal done
+
+            async def job(client: EngineClient) -> CoachedGame:
+                await client.new_game()  # an empty table: the result does not depend on --jobs or the order
+                return await coach_game(client, game, depth=depth, multipv=multipv, side=side, coach=coach)
+
+            coached = await pool.run(job)
+            done += 1
+            print(f"game {done}/{len(games)}: {len(game.moves)} moves", file=sys.stderr)
+            return coached
+
+        return list(await asyncio.gather(*(one(g, s) for g, s in games)))
+
+
 async def coach_file(
     engine: Path,
     games: list[PgnGame],
@@ -55,15 +92,16 @@ async def coach_file(
     side: Side | None,
     language: Language = "ru",
     player_elo: int | None = None,
+    jobs: int = 1,
 ) -> list[PgnGame]:
-    out: list[PgnGame] = []
     coach = CoachInterpreter(language=language, player_elo=player_elo)
-    async with EngineClient(engine) as client:
-        for n, game in enumerate(games, 1):
-            print(f"game {n}/{len(games)}: {len(game.moves)} moves", file=sys.stderr)
-            coached = await coach_game(client, game, depth=depth, multipv=multipv, side=side, coach=coach)
-            report = game_report(coached, language)
-            out.append(annotate(coached.game, report.summary, report_tags(report)))
+    coached = await coach_games(
+        engine, [(g, side) for g in games], depth=depth, multipv=multipv, coach=coach, jobs=jobs
+    )
+    out: list[PgnGame] = []
+    for c in coached:
+        report = game_report(c, language)
+        out.append(annotate(c.game, report.summary, report_tags(report)))
     return out
 
 
@@ -76,18 +114,16 @@ async def coach_for_profile(
     player: str | None,
     language: Language = "ru",
     player_elo: int | None = None,
+    jobs: int = 1,
 ) -> list[CoachedGame]:
     """Every game of the player, coached for the player's side only (every move without a player)."""
-    out: list[CoachedGame] = []
+    chosen: list[tuple[PgnGame, Side | None]] = []
+    for game in games:
+        side = player_side(game, player) if player is not None else None
+        if player is None or side is not None:
+            chosen.append((game, side))
     coach = CoachInterpreter(language=language, player_elo=player_elo)
-    async with EngineClient(engine) as client:
-        for n, game in enumerate(games, 1):
-            side = player_side(game, player) if player is not None else None
-            if player is not None and side is None:
-                continue
-            print(f"game {n}/{len(games)}: {len(game.moves)} moves", file=sys.stderr)
-            out.append(await coach_game(client, game, depth=depth, multipv=multipv, side=side, coach=coach))
-    return out
+    return await coach_games(engine, chosen, depth=depth, multipv=multipv, coach=coach, jobs=jobs)
 
 
 def _engine(path: Path | None) -> Path | None:
@@ -107,6 +143,7 @@ def profile_main(argv: list[str]) -> int:
     parser.add_argument("--player", help="the player's name as in the White/Black tags (default: every move)")
     parser.add_argument("--depth", type=int, default=COACH_DEPTH, help=DEPTH_HELP)
     parser.add_argument("--elo", type=int, help=ELO_HELP)
+    parser.add_argument("--jobs", type=int, default=default_jobs(), help=JOBS_HELP)
     parser.add_argument("--multipv", type=int, default=3)
     parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the profile (default: ru)")
     parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
@@ -132,6 +169,7 @@ def profile_main(argv: list[str]) -> int:
             player=args.player,
             language=language,
             player_elo=args.elo,
+            jobs=args.jobs,
         )
     )
     profile = player_profile(coached, args.player, language)
@@ -155,6 +193,7 @@ def train_main(argv: list[str]) -> int:
     parser.add_argument("-o", "--out", type=Path, help="training PGN: merged into when it exists (default: stdout)")
     parser.add_argument("--depth", type=int, default=COACH_DEPTH, help=DEPTH_HELP)
     parser.add_argument("--elo", type=int, help=ELO_HELP)
+    parser.add_argument("--jobs", type=int, default=default_jobs(), help=JOBS_HELP)
     parser.add_argument("--multipv", type=int, default=3)
     parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the comments (default: ru)")
     parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
@@ -184,6 +223,7 @@ def train_main(argv: list[str]) -> int:
             player=args.player,
             language=language,
             player_elo=args.elo,
+            jobs=args.jobs,
         )
     )
     fresh = exercises(coached, args.player)
@@ -354,6 +394,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-o", "--out", type=Path, help="output PGN file (default: stdout)")
     parser.add_argument("--depth", type=int, default=COACH_DEPTH, help=DEPTH_HELP)
     parser.add_argument("--elo", type=int, help=ELO_HELP)
+    parser.add_argument("--jobs", type=int, default=default_jobs(), help=JOBS_HELP)
     parser.add_argument("--multipv", type=int, default=3)
     parser.add_argument("--side", choices=["white", "black"], help="coach the moves of one side only")
     parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the comments (default: ru)")
@@ -372,7 +413,14 @@ def main(argv: list[str] | None = None) -> int:
     language: Language = args.lang
     coached = asyncio.run(
         coach_file(
-            engine, games, depth=args.depth, multipv=args.multipv, side=side, language=language, player_elo=args.elo
+            engine,
+            games,
+            depth=args.depth,
+            multipv=args.multipv,
+            side=side,
+            language=language,
+            player_elo=args.elo,
+            jobs=args.jobs,
         )
     )
     text = "".join(write_pgn(g) for g in coached)

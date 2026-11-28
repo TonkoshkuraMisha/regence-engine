@@ -31,6 +31,9 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
   the verdict, the tactics and the main cause are the same at every level.
 - With a rating the coach also reads the human opening book: in a book position it says how often players of
   that level chose the move and what players rated 2200+ (Lichess) choose most often (`MoveExplanation.typical`).
+- `regence-coach`, `profile` and `train` coach the games in parallel (`--jobs N`, default one engine per processor,
+  at most 4): the 4 test games at depth 12 in 36 s instead of 94 s. Every game starts from an empty table, so the
+  output does not depend on `--jobs` (and no longer on the games before it in the file).
 - Sparring: `regence-coach spar --elo N` plays a game against a bot of your level from the start, a FEN, an
   opening (`--opening "e4 c5"`) or an exercise of your training file, then reviews your moves at your level and
   writes the commented game (`regence_sdk.sparring.Sparring` in the SDK).
