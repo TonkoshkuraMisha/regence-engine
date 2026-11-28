@@ -160,3 +160,18 @@ async def test_pieces_name_the_captured_piece_and_empty_squares(engine: EngineCl
     # Deflection: the sacrifice square holds the defender that took it, z (h5) the queen it no longer guards.
     deflection = await engine.motifs(["a4e4", "f6e4", "e2h5"], fen="4k3/8/5n2/7q/R7/8/4B3/6K1 w - - 0 1")
     assert [(m.squares, m.pieces) for m in deflection.motifs if m.motif == "deflection"] == [(["e4", "h5"], ["R", "q"])]
+
+
+async def test_analyze_move_reports_the_threat_of_a_pass(engine: EngineClient) -> None:
+    await engine.new_game()
+    result = await engine.analyze_move("h7h6", "r3k3/7p/8/1N6/8/8/8/4K3 b - - 0 1", depth=6)
+    assert result.threat is not None
+    assert (result.threat.move, result.threat.san) == ("b5c7", "Nc7+")
+    assert result.threat.pv[0] == "b5c7"
+    assert result.threat.gain_cp == result.best.normalized_cp + (
+        result.threat.score_cp if result.threat.mate is None else 0
+    )
+    assert [(m.motif, m.ply, m.side) for m in result.threat.motifs][:1] == [("fork", 0, "white")]
+    # In check a pass is illegal: no threat.
+    in_check = await engine.analyze_move("e1e2", "4k3/8/8/8/8/8/4q3/4K3 w - - 0 1", depth=4)
+    assert in_check.threat is None

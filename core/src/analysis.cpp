@@ -173,11 +173,33 @@ std::optional<MoveAnalysis> analyze_move(Searcher& searcher, const Board& root, 
             // A dedicated search can show that the played move is in fact the best.
             if (a.played_line.score > a.best.score) a.best = a.played_line;
         }
-        a.time_ms =
-            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
         a.is_best = a.best.move == played;
         a.best_moves = quiet_line(searcher, root, a.best.pv);
         a.played_moves = a.is_best ? a.best_moves : quiet_line(searcher, root, a.played_line.pv);
+        // Step 4, the threat: last, in the same neutral scope (a second personality swap would clear the table).
+        if (!root.inCheck()) {
+            a.threat_root = root;
+            a.threat_root.makeNullMove();
+            SearchLimits tl = limits;
+            tl.multipv = 1;
+            tl.searchmoves.clear();
+            tl.depth = limits.depth > 0 ? std::max(1, limits.depth - 2) : 0;
+            tl.movetime = limits.movetime > 0 ? std::max<std::int64_t>(1, limits.movetime / 4) : 0;
+            // The threat search must not train the histories with the opponent's moves of a position after a pass:
+            // the next analysis of the game would order its moves differently.
+            const Searcher::Histories saved = searcher.histories();
+            const SearchResult tr = searcher.search(a.threat_root, tl);
+            a.nodes += tr.nodes;
+            if (!tr.lines.empty()) {
+                a.has_threat = true;
+                a.threat = tr.lines.front();
+                a.threat_moves = quiet_line(searcher, a.threat_root, a.threat.pv);
+                a.threat_motifs = detect_motifs(a.threat_root, a.threat_moves);
+            }
+            searcher.set_histories(saved);
+        }
+        a.time_ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count();
     }
     a.best_leaf = played_out(root, a.best_moves);
     a.played_leaf = played_out(root, a.played_moves);
@@ -270,7 +292,21 @@ std::string move_analysis_json(const MoveAnalysis& a, const Evaluator& evaluator
     write_motifs(w, a.root, a.best_moves, a.best_motifs, chess960);
     w.key("played");
     write_motifs(w, a.root, a.played_moves, a.played_motifs, chess960);
-    w.end_object().end_object();
+    w.end_object().key("threat");
+    if (!a.has_threat) {
+        w.null();
+    } else {
+        w.begin_object()
+            .field("move", uci::moveToUci(a.threat.move, chess960))
+            .field("san", uci::moveToSan(a.threat_root, a.threat.move));
+        write_score(w, a.threat.score);
+        w.field("gain_cp", normalized_cp(a.best.score) + normalized_cp(a.threat.score)).key("pv").begin_array();
+        for (const Move& m : a.threat.pv) w.value(uci::moveToUci(m, chess960));
+        w.end_array().key("motifs");
+        write_motifs(w, a.threat_root, a.threat_moves, a.threat_motifs, chess960);
+        w.end_object();
+    }
+    w.end_object();
     return w.str();
 }
 

@@ -108,6 +108,7 @@ class Thresholds:
     insight_min_cp: int = 15
     max_term_insights: int = 3
     tactical_share: float = 0.5
+    threat_min_cp: int = 100  # an ignored threat is named when a pass is at least this much worse (M16)
 
 
 def classify_move(
@@ -255,8 +256,11 @@ class CoachInterpreter:
             return []
         mover = raw.side_to_move
         out: list[TacticInsight] = []
+        threat = self._ignored_threat(raw)
+        if threat is not None:
+            out.append(threat)
         allowed = _first(raw.motifs.played, lambda m: m.side != mover and (m.ply in (1, 3) or m.motif in MATE_PATTERNS))
-        if allowed is not None:
+        if allowed is not None and not (threat is not None and allowed.ply == 1 and allowed.move == threat.move):
             out.append(self._tactic(allowed, "allowed", raw.played))
         own = {m.motif for m in raw.motifs.played if m.side == mover}
         missed = _first(
@@ -266,6 +270,24 @@ class CoachInterpreter:
         if missed is not None:
             out.append(self._tactic(missed, "missed", raw.best))
         return out
+
+    def _ignored_threat(self, raw: AnalyzeMoveResult) -> TacticInsight | None:
+        """The threat of the root when the played line lets the opponent carry it out at once (§7)."""
+        t = raw.threat
+        reply = raw.played.pv[1] if len(raw.played.pv) > 1 else None
+        if t is None or t.gain_cp < self.t.threat_min_cp or reply != t.move:
+            return None
+        motif = _first(t.motifs, lambda m: m.ply == 0)
+        return TacticInsight(
+            motif=motif.motif if motif else None,
+            kind="threat",
+            ply=1,
+            move=t.move,
+            san=t.san,
+            squares=motif.squares if motif else [],
+            pieces=motif.pieces if motif else [],
+            message=self.texts.threat_ignored(t.san, motif.motif if motif else None),
+        )
 
     def _tactic(self, m: Motif, kind: TacticKind, line: Candidate) -> TacticInsight:
         return TacticInsight(

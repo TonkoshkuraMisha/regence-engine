@@ -71,6 +71,13 @@ struct MoveAnalysis {
     std::vector<chess::Move> played_moves;
     std::vector<Motif> best_motifs;
     std::vector<Motif> played_motifs;
+    // The threat (§6.4): the opponent's best line if the mover could pass, from `threat_root` (the root after a
+    // null move); has_threat is false in check or without a line.
+    bool has_threat = false;
+    chess::Board threat_root;
+    RootLine threat;
+    std::vector<chess::Move> threat_moves;  // the threat's PV and its quiescence extension
+    std::vector<Motif> threat_motifs;
     EvalTrace best_trace;
     EvalTrace played_trace;
     // played_leaf_trace - best_leaf_trace from the side to move's point of view, per term and in total.

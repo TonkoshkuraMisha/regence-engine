@@ -389,17 +389,31 @@ Output: `analyze_move <json>`:
  "delta_trace":{"perspective":"white|black","total":int,
                 "terms":{"material":int,"psqt":int,"pawn_structure":int,"mobility":int,
                          "king_safety":int,"threats":int,"space_and_outposts":int,"tempo":int}},
- "motifs":{"best":[Motif...],"played":[Motif...]}}
+ "motifs":{"best":[Motif...],"played":[Motif...]},
+ "threat":null | {"move":uci,"san":SAN,"score_cp":int,"mate":int|null,"gain_cp":int,"pv":[uci...],
+            "motifs":[Motif...]}}
 ```
 
 `motifs` (protocol 1.2, §6.7): the motifs of the best line and of the played line, each line being the candidate's
 `pv` followed by the quiescence extension that leads to its quiet leaf (step 3). With `is_best` both lists are equal.
 
+`threat` (protocol 1.2, M16): what the opponent would play if the mover could pass. Step 4, after the leaves: from
+the root with a null move (the opponent to move, no en passant square), a MultiPV-1 search with the neutral
+personality to depth max(1, d − 2), or a quarter of `movetime` when no depth is given. `move`, `san`, `score_cp`,
+`mate` and `pv` describe its line from the opponent's point of view; `gain_cp = normalized(best) + normalized(threat)`
+is how much worse passing is for the mover than the best move (≥ 0 up to search noise); `motifs` are the motifs of the
+threat line (`pv` plus its quiescence extension) played from the null-move position, ply 0 being the threat move.
+`null` when the mover is in check (a pass is illegal) or the search gives no line. `nodes` and `time_ms` cover all
+searches. The threat search runs last (after the leaf lines are fixed), so it changes nothing else in the reply,
+and the searcher's move-ordering and correction histories are saved before it and restored after it
+(`Searcher::histories`), so it does not change the next analysis either beyond what it leaves in the shared
+transposition table.
+
 `Candidate = {"move":uci,"san":SAN,"score_cp":int,"mate":int|null,"normalized_cp":int,"depth":int,"pv":[uci...],"pv_san":[SAN...]}` (side-to-move POV; a mate maps to `score_cp = ±(10000 − m)`).
 
 `delta_trace.terms[d] = σ·(played_leaf_trace.terms[d].cp − best_leaf_trace.terms[d].cp)`, with σ = +1 if the mover is white, −1 if black (mover POV: negative means the played move is worse in that domain). `delta_trace.total = Σ_d delta_trace.terms[d] = σ·(played_leaf_trace.total − best_leaf_trace.total)`. `delta_cp = max(0, normalized(best) − normalized(played))`.
 
-`depth` is the deepest completed iteration of the MultiPV search; `multipv` is the effective number of lines (= `len(candidates)`); `nodes` and `time_ms` cover both searches; `best` equals `candidates[0]` unless step 2 promoted the played move. The reply is emitted as soon as the searches finish (no buffering); traces and JSON formatting take well under 50 ms.
+`depth` is the deepest completed iteration of the MultiPV search; `multipv` is the effective number of lines (= `len(candidates)`); `nodes` and `time_ms` cover all searches (including the threat search); `best` equals `candidates[0]` unless step 2 promoted the played move. The reply is emitted as soon as the searches finish (no buffering); traces and JSON formatting take well under 50 ms.
 
 `explain <uci> [depth N] [movetime MS]` is kept unchanged as the legacy precursor (keyword `explain`, fields `best`/`user`); new code uses `analyze_move`.
 
@@ -514,6 +528,10 @@ threat of the position before the move (null-move search).
     sentence of `summary` is the first tactic's message instead of the first insight's: the motif comes first, the
     `delta_trace` domains stay in `insights` as supporting detail. The classification, `motif` (tactical /
     positional) and `insights` do not change, so the M15 metrics (§11.2) do not either.
+  - **Ignored threat** (kind `"threat"`, listed first): the played move is an inaccuracy or worse, `threat.gain_cp`
+    ≥ 100 and the opponent's reply in the played line (`played.pv[1]`) is the threat move. The message names the
+    threat move and, when the threat line has one at ply 0, the named motif of it ("the move ignores the threat
+    Nc7+ (a fork)"). An *allowed* motif made by that same move is then not listed again.
   - Language: `CoachInterpreter(language="ru" | "en")`, Russian by default. The language changes only the words: the
     classification, motif, root causes and their order are the same. Every phrase lives in `regence_sdk/coach_texts.py`
     (`RussianTexts`, `EnglishTexts`, one method per phrase, the `CoachTexts` protocol). English writes pawns with a

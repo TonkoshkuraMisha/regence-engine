@@ -277,6 +277,22 @@ MUTANTS: tuple[Mutant, ...] = (
         ("tests/test_coach_tactics.py",),
         "a motif of the opponent in the best line is called a missed chance",
     ),
+    Mutant(
+        "coach-threat-reply",
+        "regence_sdk/coach_interpreter.py",
+        "or reply != t.move:",
+        "or reply == t.move:",
+        ("tests/test_coach_tactics.py",),
+        "a threat the played move met is reported as ignored, an ignored one is not",
+    ),
+    Mutant(
+        "threat-null-move",
+        "core/src/analysis.cpp",
+        "        a.threat_root.makeNullMove();",
+        "",
+        (UNIT, "tests/test_motifs.py"),
+        "the threat search runs for the mover instead of the opponent",
+    ),
 )
 
 

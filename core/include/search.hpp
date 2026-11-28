@@ -91,6 +91,14 @@ public:
 
     void set_hash(std::size_t mb) { tt_.resize(mb); }
     void clear();
+    // The move-ordering and correction histories, for a search that must not train them (the threat search of
+    // analyze_move, ARCHITECTURE.md §6.4): save before it, restore after it. Root level only (allocates).
+    struct Histories {
+        std::vector<std::int16_t> quiet, cont, capture, corr;
+        std::vector<chess::Move> counter;
+    };
+    [[nodiscard]] Histories histories() const;
+    void set_histories(const Histories& h);
     void set_features(const SearchFeatures& f) { features_ = f; }
     [[nodiscard]] const SearchFeatures& features() const { return features_; }
     // This searcher's evaluation (and its tunable parameters, ARCHITECTURE.md §10.2).

@@ -233,6 +233,18 @@ class MotifsResult(_Model):
     motifs: list[Motif]
 
 
+class Threat(_Model):
+    """The opponent's best line if the mover could pass (ARCHITECTURE.md §6.4, M16)."""
+
+    move: str
+    san: str
+    score_cp: int = Field(description="Opponent POV")
+    mate: int | None
+    gain_cp: int = Field(description="How much worse a pass is than the best move, normalized centipawns")
+    pv: list[str]
+    motifs: list[Motif] = Field(description="Motifs of the threat line from the null-move position (ply 0 = move)")
+
+
 class AnalyzeMoveResult(_Model):
     """Reply to ``analyze_move`` (ARCHITECTURE.md §6.4)."""
 
@@ -255,6 +267,7 @@ class AnalyzeMoveResult(_Model):
     played_leaf_trace: EvalTrace
     delta_trace: DeltaTrace
     motifs: MotifLines | None = Field(default=None, description="Protocol 1.2; None from older engines")
+    threat: Threat | None = Field(default=None, description="Protocol 1.2; None in check or from older engines")
 
 
 class BotSettings(_Model):
@@ -423,8 +436,10 @@ class CoachingInsight(_Model):
 class TacticInsight(_Model):
     """A tactical motif the coach names (ARCHITECTURE.md §7, M16)."""
 
-    motif: MotifName
-    kind: Literal["allowed", "missed"] = Field(description="allowed by the played move, or missed by it")
+    motif: MotifName | None = Field(description="None for an ignored threat without a named motif")
+    kind: Literal["threat", "allowed", "missed"] = Field(
+        description="an ignored threat, a motif the played move allowed, or one the best move had"
+    )
     ply: int = Field(ge=0, description="Ply of the motif in its line (played line for allowed, best for missed)")
     move: str
     san: str

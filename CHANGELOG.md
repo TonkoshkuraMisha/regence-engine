@@ -33,6 +33,9 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
   smothered mate), with the move, squares, pieces and a sentence in Russian or English; that sentence is the
   second sentence of the summary when no mate is involved. `tools.motifbench` measures the motifs against the
   Lichess puzzle themes.
+- `analyze_move` reports the threat (`threat`): the opponent's best move if the mover could pass, with its gain
+  and motifs; the coach says "the move ignores the threat Nc7+ (a fork)" when the played move lets the opponent
+  carry it out at once.
 - English coaching texts (`CoachInterpreter(language="en")`, `regence-coach --lang en`); Russian stays the default.
 - Game coaching from PGN: `regence-coach` command line, `parse_pgn`, `coach_game`, `write_pgn`, game report with
   accuracy, ACPL and key moments; engine command `replay`.

@@ -173,12 +173,37 @@ class CoachTexts(Protocol):
     def tactic_attraction(self, kind: TacticKind, san: str, square: str, lured: PieceName) -> str: ...
     def tactic_back_rank_mate(self, kind: TacticKind, san: str) -> str: ...
     def tactic_smothered_mate(self, kind: TacticKind, san: str) -> str: ...
+    def threat_ignored(self, san: str, motif: str | None) -> str: ...
     # game report
     def side_name(self, side: Literal["white", "black"]) -> str: ...
     def report_side(
         self, side: Literal["white", "black"], accuracy: int, errors: dict[MoveClassification, int]
     ) -> str: ...
 
+
+# The motif an ignored threat carries out, as a noun phrase.
+_MOTIF_NOUNS_RU: dict[str, str] = {
+    "hanging_piece": "взятие незащищённой фигуры",
+    "fork": "вилка",
+    "skewer": "сквозной удар",
+    "discovered_attack": "вскрытое нападение",
+    "discovered_check": "вскрытый шах",
+    "double_check": "двойной шах",
+    "attraction": "завлечение",
+    "back_rank_mate": "мат по последней горизонтали",
+    "smothered_mate": "спёртый мат",
+}
+_MOTIF_NOUNS_EN: dict[str, str] = {
+    "hanging_piece": "winning an undefended piece",
+    "fork": "a fork",
+    "skewer": "a skewer",
+    "discovered_attack": "a discovered attack",
+    "discovered_check": "a discovered check",
+    "double_check": "a double check",
+    "attraction": "a decoy",
+    "back_rank_mate": "a back-rank mate",
+    "smothered_mate": "a smothered mate",
+}
 
 # --------------------------------------------------------------------------- Russian
 _WEAKNESS_RU: dict[PawnWeakness, str] = {
@@ -350,6 +375,10 @@ class RussianTexts:
 
     def tactic_smothered_mate(self, kind: TacticKind, san: str) -> str:
         return f"Соперник ставит спёртый мат: {san}." if kind == "allowed" else f"Был спёртый мат: {san}."
+
+    def threat_ignored(self, san: str, motif: str | None) -> str:
+        noun = _MOTIF_NOUNS_RU.get(motif or "")
+        return f"Ход не отвечает на угрозу {san} ({noun})." if noun else f"Ход не отвечает на угрозу {san}."
 
     def side_name(self, side: Literal["white", "black"]) -> str:
         return "Белые" if side == "white" else "Чёрные"
@@ -543,6 +572,10 @@ class EnglishTexts:
         if kind == "allowed":
             return f"Your opponent gives a smothered mate: {san}."
         return f"There was a smothered mate: {san}."
+
+    def threat_ignored(self, san: str, motif: str | None) -> str:
+        noun = _MOTIF_NOUNS_EN.get(motif or "")
+        return f"The move ignores the threat {san} ({noun})." if noun else f"The move ignores the threat {san}."
 
     def side_name(self, side: Literal["white", "black"]) -> str:
         return "White" if side == "white" else "Black"

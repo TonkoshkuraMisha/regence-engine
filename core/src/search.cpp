@@ -74,6 +74,27 @@ void Searcher::clear_histories() {
     std::memset(corr_, 0, sizeof(corr_));
 }
 
+Searcher::Histories Searcher::histories() const {
+    Histories h;
+    h.quiet.resize(sizeof(history_) / sizeof(std::int16_t));
+    std::memcpy(h.quiet.data(), history_, sizeof(history_));
+    h.cont = cont_hist_;
+    h.capture.resize(sizeof(capture_hist_) / sizeof(std::int16_t));
+    std::memcpy(h.capture.data(), capture_hist_, sizeof(capture_hist_));
+    h.corr.resize(sizeof(corr_) / sizeof(std::int16_t));
+    std::memcpy(h.corr.data(), corr_, sizeof(corr_));
+    h.counter.assign(std::begin(counter_), std::end(counter_));
+    return h;
+}
+
+void Searcher::set_histories(const Histories& h) {
+    std::memcpy(history_, h.quiet.data(), sizeof(history_));
+    cont_hist_ = h.cont;
+    std::memcpy(capture_hist_, h.capture.data(), sizeof(capture_hist_));
+    std::memcpy(corr_, h.corr.data(), sizeof(corr_));
+    std::copy(h.counter.begin(), h.counter.end(), std::begin(counter_));
+}
+
 std::size_t Searcher::corr_index() const {
     const U64 white = board_.pieces(PieceType::PAWN, Color::WHITE).getBits();
     const U64 black = board_.pieces(PieceType::PAWN, Color::BLACK).getBits();

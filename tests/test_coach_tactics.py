@@ -23,19 +23,36 @@ async def _explain(engine: EngineClient, fen: str, move: str, language: str = "r
     return CoachInterpreter(language="en" if language == "en" else "ru").interpret(raw)
 
 
-async def test_allowed_fork_comes_first_in_the_summary(engine: EngineClient) -> None:
+async def test_ignored_threat_comes_first_in_the_summary(engine: EngineClient) -> None:
+    # Nc7+ was already threatened before ...h6: the coach says the move ignores it, and does not repeat the fork.
     e = await _explain(engine, ALLOWS_FORK, "h7h6")
     assert e.classification == MoveClassification.BLUNDER
+    assert [(t.motif, t.kind, t.ply, t.san, t.squares, t.pieces) for t in e.tactics] == [
+        ("fork", "threat", 1, "Nc7+", ["c7", "a8", "e8"], ["N", "r", "k"])
+    ]
+    assert e.tactics[0].message == "Ход не отвечает на угрозу Nc7+ (вилка)."
+    assert e.summary.startswith("h6 — грубая ошибка: на ")
+    assert e.summary.endswith("Ход не отвечает на угрозу Nc7+ (вилка).")
+    # The evaluation domains stay as the supporting detail.
+    assert e.insights
+    assert e.insights[0].term == "material"
+    en = await _explain(engine, ALLOWS_FORK, "h7h6", "en")
+    assert en.tactics[0].message == "The move ignores the threat Nc7+ (a fork)."
+
+
+async def test_allowed_fork_without_a_threat(engine: EngineClient) -> None:
+    await engine.new_game()
+    raw = await engine.analyze_move("h7h6", ALLOWS_FORK, depth=DEPTH, multipv=3)
+    assert raw.threat is not None
+    assert raw.threat.move == "b5c7"
+    assert raw.threat.gain_cp >= 100
+    e = CoachInterpreter().interpret(raw.model_copy(update={"threat": None}))  # e.g. an engine below 1.2
     assert [(t.motif, t.kind, t.ply, t.san, t.squares, t.pieces) for t in e.tactics] == [
         ("fork", "allowed", 1, "Nc7+", ["c7", "a8", "e8"], ["N", "r", "k"])
     ]
     message = "Соперник отвечает вилкой конём: Nc7+ бьёт сразу по ладье на a8 и королю на e8."
     assert e.tactics[0].message == message
     assert e.summary.endswith(message)
-    assert e.summary.startswith("h6 — грубая ошибка: на ")
-    # The evaluation domains stay as the supporting detail.
-    assert e.insights
-    assert e.insights[0].term == "material"
 
 
 async def test_missed_fork_and_missed_skewer(engine: EngineClient) -> None:
@@ -76,7 +93,7 @@ async def test_good_and_best_moves_have_no_tactics(engine: EngineClient) -> None
 
 async def test_an_engine_without_motifs_gives_no_tactics(engine: EngineClient) -> None:
     raw = await engine.analyze_move("h7h6", ALLOWS_FORK, depth=DEPTH, multipv=3)
-    old = raw.model_copy(update={"motifs": None})  # as from an engine below protocol 1.2
+    old = raw.model_copy(update={"motifs": None, "threat": None})  # as from an engine below protocol 1.2
     e = CoachInterpreter().interpret(old)
     assert e.tactics == []
     assert e.summary == CoachInterpreter().interpret(raw).summary.split(". ")[0] + ". " + e.insights[0].message
@@ -103,6 +120,8 @@ def test_every_tactic_phrase_in_both_languages(kind: str) -> None:
             texts.tactic_attraction(k, "Rh8+", "h8", "king"),
             texts.tactic_back_rank_mate(k, "Ra8#"),
             texts.tactic_smothered_mate(k, "Nf7#"),
+            texts.threat_ignored("Nc7+", "fork"),
+            texts.threat_ignored("Qxh7#", None),
         ]
         for text in phrases:
             assert text.endswith("."), text

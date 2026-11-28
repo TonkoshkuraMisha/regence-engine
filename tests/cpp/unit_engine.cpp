@@ -229,3 +229,50 @@ TEST_CASE("analyze_move of the best move has a zero delta") {
     CHECK(a->delta_total == 0);
     CHECK(is_mate_score(a->best.score));
 }
+
+TEST_CASE("analyze_move: the threat is the opponent's best move after a pass, with its motifs") {
+    Searcher s(1);
+    const Board root("r3k3/7p/8/1N6/8/8/8/4K3 b - - 0 1");  // ...h6?? ignores Nc7+, the fork of king and rook
+    SearchLimits lim;
+    lim.depth = 6;
+    const auto a = analyze_move(s, root, uci(root, "h7h6"), lim);
+    REQUIRE(a);
+    REQUIRE(a->has_threat);
+    CHECK(a->threat_root.sideToMove() == chess::Color::WHITE);
+    CHECK(chess::uci::moveToUci(a->threat.move) == "b5c7");
+    CHECK(normalized_cp(a->best.score) + normalized_cp(a->threat.score) > 300);  // passing loses the rook
+    REQUIRE_FALSE(a->threat_motifs.empty());
+    CHECK(a->threat_motifs.front().kind == MotifKind::FORK);
+    CHECK(a->threat_motifs.front().ply == 0);
+    // The played move does not meet it: the played line goes on with the threat move.
+    REQUIRE(a->played_line.pv.size() > 1);
+    CHECK(a->played_line.pv[1] == a->threat.move);
+}
+
+TEST_CASE("Searcher histories: a saved state comes back exactly, a search trains it") {
+    Searcher s(1);
+    SearchLimits lim;
+    lim.depth = 6;
+    (void)s.search(Board(KIWIPETE), lim);
+    const Searcher::Histories saved = s.histories();
+    (void)s.search(Board("r3k3/7p/8/1N6/8/8/8/4K3 w - - 0 1"), lim);
+    const Searcher::Histories trained = s.histories();
+    CHECK((trained.quiet != saved.quiet || trained.cont != saved.cont || trained.corr != saved.corr));
+    s.set_histories(saved);
+    const Searcher::Histories back = s.histories();
+    CHECK(back.quiet == saved.quiet);
+    CHECK(back.cont == saved.cont);
+    CHECK(back.capture == saved.capture);
+    CHECK(back.corr == saved.corr);
+    CHECK(back.counter == saved.counter);
+}
+
+TEST_CASE("analyze_move: no threat when the mover is in check") {
+    Searcher s(1);
+    const Board root("4k3/8/8/8/8/8/4q3/4K3 w - - 0 1");  // the white king is in check from the queen
+    SearchLimits lim;
+    lim.depth = 4;
+    const auto a = analyze_move(s, root, uci(root, "e1e2"), lim);
+    REQUIRE(a);
+    CHECK_FALSE(a->has_threat);
+}
