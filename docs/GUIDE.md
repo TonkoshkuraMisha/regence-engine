@@ -655,6 +655,16 @@ Workflow `.github/workflows/nightly.yml` запускается раз в сут
 
 Релиз публикует CI по тегу, из артефактов того же зелёного run'а; локальные сборки в релиз не попадают.
 
+**Какой номер выбрать** (семантическое версионирование, `CHANGELOG.md` ведётся по [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)):
+
+| Изменение | Версия |
+|---|---|
+| несовместимое изменение протокола (мажорная версия `protocol`) или схемы ответа SDK, удалённая команда или опция | мажорная `X` (до 1.0 — минорная `Y`) |
+| новая команда, опция движка, поле ответа, инструмент `tools.*`, минорная версия протокола (как номера запросов в 1.1) | минорная `Y` |
+| исправление без изменения интерфейса | патч `Z` |
+
+Каждое видимое пользователю изменение сразу попадает в раздел `[X.Y.Z] — unreleased` файла `CHANGELOG.md`; при выпуске раздел получает дату (шаг 2).
+
 1. **Номер версии**: единый источник — файл `VERSION` (одна строка `X.Y.Z`); из него CMake берёт версию проекта и строку `id name` движка. Рядом с ним нужно вручную поднять `pyproject.toml` (`version`) и `regence_sdk/__init__.py` (`__version__`): сборщик `uv_build` не умеет брать версию из файла. Тест `test_versions_are_consistent` и `tools.release check` не дадут закоммитить или выпустить частично обновлённую версию.
 2. **README**: актуальный рейтинг (свежий gauntlet) и команда для его воспроизведения.
    **CHANGELOG.md**: у раздела версии дата вместо «unreleased», `## [X.Y.Z] — ГГГГ-ММ-ДД`; этот раздел становится заметками к релизу.
@@ -716,8 +726,8 @@ export REGENCE_ENGINE_PATH=/opt/regence/regence_engine
 
 ```
 core/include, core/src   движок на C++20: оценка, поиск, TT, JSON-парсер и JSON-писатель; анализы коуча (`analysis.cpp`) и разбор
-                         команд (`uci_parse.cpp`); протокол по группам команд: `uci_ext.cpp` (цикл, `setoption`, `go`),
-                         `uci_position.cpp`, `uci_analysis.cpp`, `uci_bot.cpp`, `uci_tools.cpp`
+                         команд (`uci_parse.cpp`); протокол по группам команд: `uci_ext.cpp` (цикл, `go`),
+                         `uci_options.cpp` (`uci`, `setoption`), `uci_position.cpp`, `uci_analysis.cpp`, `uci_bot.cpp`, `uci_tools.cpp`
 regence_sdk/             Python SDK: клиент, схемы, коуч, боты, пресеты личностей
 tests/                   pytest
 tools/                   SPRT, кампании SPRT (`campaign.py`, `campaigns/*.json`), gauntlet, сборка коммитов, GUI-партии с пондерингом,

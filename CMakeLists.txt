@@ -47,6 +47,7 @@ add_library(regence_core STATIC
     core/src/evaluator.cpp
     core/src/search.cpp
     core/src/uci_ext.cpp
+    core/src/uci_options.cpp
     core/src/uci_position.cpp
     core/src/uci_analysis.cpp
     core/src/uci_bot.cpp

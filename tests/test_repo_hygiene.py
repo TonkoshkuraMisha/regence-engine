@@ -75,3 +75,12 @@ def test_contributing_commands_are_the_ones_of_the_constitution() -> None:
     for command in ("uv run mypy regence_sdk tests tools", "uv run pytest -v", "cmake --build build"):
         assert command in contributing
         assert command in claude
+
+
+def test_protocol_and_analysis_units_stay_below_500_lines() -> None:
+    # M14 split uci_ext.cpp so that every unit stays reviewable; a unit that grows past the limit is split again.
+    units = [*sorted((ROOT / "core" / "src").glob("uci_*.cpp")), ROOT / "core" / "src" / "analysis.cpp"]
+    assert len(units) >= 7
+    for unit in units:
+        lines = unit.read_text(encoding="utf-8").count("\n")
+        assert lines < 500, f"{unit.name} has {lines} lines"
