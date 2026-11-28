@@ -187,6 +187,8 @@ MOTIF_NAMES: tuple[str, ...] = (
     "back_rank_mate",
     "smothered_mate",
     "intermezzo",
+    "x_ray",
+    "overloaded_defender",
 )
 MotifName = Literal[
     "hanging_piece",
@@ -204,6 +206,8 @@ MotifName = Literal[
     "back_rank_mate",
     "smothered_mate",
     "intermezzo",
+    "x_ray",
+    "overloaded_defender",
 ]
 
 

@@ -63,7 +63,10 @@ THEMES: dict[str, str] = {
     "backRankMate": "back_rank_mate",
     "smotheredMate": "smothered_mate",
     "intermezzo": "intermezzo",
+    "xRayAttack": "x_ray",
 }
+# Motifs without a Lichess theme of their own, measured against the themes Lichess gives them instead.
+PROXY_THEMES: dict[str, tuple[str, ...]] = {"overloaded_defender": ("deflection", "attraction")}
 
 
 class _Model(BaseModel):
@@ -133,8 +136,10 @@ def solver_motifs(result: MotifsResult) -> set[str]:
 
 def score(puzzles: Sequence[MotifPuzzle], found: Sequence[set[str]]) -> MotifBench:
     scores = []
-    for theme, motif in THEMES.items():
-        tagged = [theme in p.themes for p in puzzles]
+    pairs = [(motif, (theme,)) for theme, motif in THEMES.items()] + list(PROXY_THEMES.items())
+    for motif, themes in pairs:
+        theme = "+".join(themes)
+        tagged = [any(t in p.themes for t in themes) for p in puzzles]
         shown = [motif in f for f in found]
         scores.append(
             MotifScore(

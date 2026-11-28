@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <string>
 #include <utility>
 
@@ -123,6 +124,18 @@ RayHits walk(const Board& b, int from, Direction d, int via = -1) {
     return h;
 }
 
+// Whether `sq` lies strictly between `a` and `b` on one rank, file or diagonal.
+bool between(int a, int b, int sq) {
+    const int df = (b & 7) - (a & 7);
+    const int dr = (b >> 3) - (a >> 3);
+    if (df != 0 && dr != 0 && std::abs(df) != std::abs(dr)) return false;
+    const int sf = (df > 0) - (df < 0);
+    const int sr = (dr > 0) - (dr < 0);
+    for (int f = (a & 7) + sf, r = (a >> 3) + sr; f != (b & 7) || r != (b >> 3); f += sf, r += sr)
+        if (r * 8 + f == sq) return true;
+    return false;
+}
+
 struct Pin {
     int pinner;
     int pinned;
@@ -196,6 +209,8 @@ public:
             trapped_piece(k);
             mates(k);
             intermezzo(k);
+            x_ray(k);
+            overloaded_defender(k);
         }
         std::stable_sort(found_.begin(), found_.end(), [](const Motif& a, const Motif& b) {
             return std::pair(a.ply, static_cast<int>(a.kind)) < std::pair(b.ply, static_cast<int>(b.kind));
@@ -425,6 +440,9 @@ private:
             return;
         if (!piece_attacks(st.before, st.captured_sq).check(x)) return;
         if (value_of(st.moved) < value_of(st.captured)) return;  // winning the defender outright is not the point
+        // A king that collects a defender, a pawn as the defender, or a capture with check (the tempo of the check
+        // wins X, not the missing defender) is not the motif.
+        if (st.moved == PieceType::KING || st.captured == PieceType::PAWN || st.after.inCheck()) return;
         if (attackers_of(st.before, e, x) != Bitboard::fromSquare(st.captured_sq)) return;
         if (confirms(k, 200)) add(MotifKind::REMOVAL_OF_DEFENDER, k, {st.captured_sq, x});
     }
@@ -554,21 +572,59 @@ private:
         }
     }
 
-    // E has just captured on c; instead of taking back at once, S plays a check or a capture elsewhere and takes
-    // back on c at its next or second next move.
+    // E has just captured on c with the line's first move; S could take back at once but plays a check or a capture
+    // elsewhere first, and takes back on c with its next move. Deeper in a line the same pattern is usually part of
+    // a combination, and a take-back two moves later rarely is the point.
     void intermezzo(int k) {
-        if (k == 0) return;
-        const Step& prev = steps_[k - 1];
-        const Step& st = steps_[k];
+        if (k != 1) return;
+        const Step& prev = steps_[0];
+        const Step& st = steps_[1];
         if (!prev.capture) return;
         const int c = prev.dest;
         if (st.capture && st.captured_sq == c) return;  // the plain recapture
         if (!st.capture && !st.after.inCheck()) return;
-        if (!defended(prev.after, st.side, c)) return;  // a recapture was possible
-        bool back = false;
-        for (const int j : {k + 2, k + 4})
-            back = back || (has_step(j) && steps_[j].capture && steps_[j].captured_sq == c);
+        Movelist replies;
+        movegen::legalmoves(replies, prev.after);
+        const bool could_take_back =
+            std::any_of(replies.begin(), replies.end(), [&](const Move& m) { return m.to().index() == c; });
+        if (!could_take_back) return;
+        // E takes a quiet checking piece: a sacrifice that drew a defender of c away is a deflection.
+        if (!st.capture && has_step(2) && steps_[2].capture && steps_[2].captured_sq == st.dest) return;
+        const bool back = has_step(3) && steps_[3].capture && steps_[3].captured_sq == c;
         if (back && confirms(k, 100)) add(MotifKind::INTERMEZZO, k, {st.dest, c});
+    }
+
+    // S captures on c; E takes back with a piece that stood between a bishop, rook or queen L of S and c; L takes
+    // on c through the square that piece left: L attacked c through an enemy piece.
+    void x_ray(int k) {
+        const Step& st = steps_[k];
+        if (!has_step(k + 2)) return;
+        const Step& reply = steps_[k + 1];
+        const Step& next = steps_[k + 2];
+        const int c = st.dest;
+        if (!reply.capture || reply.dest != c || reply.moved == PieceType::KING) return;
+        if (!next.capture || next.dest != c || next.from == st.dest || !is_slider(next.moved)) return;
+        if (!between(next.from, c, reply.from)) return;
+        if (confirms(k, 100)) add(MotifKind::X_RAY, k, {next.from, c, reply.from});
+    }
+
+    // An E piece D guards two pieces: S takes one of them on x with a more valuable piece (a plain trade is not the
+    // point), D takes back there and no longer guards the other one (on y), which only D guarded and S then takes.
+    void overloaded_defender(int k) {
+        const Step& st = steps_[k];
+        if (!st.capture || !has_step(k + 2) || value_of(st.moved) <= value_of(st.captured)) return;
+        const Step& reply = steps_[k + 1];
+        const Step& next = steps_[k + 2];
+        const Color e = ~st.side;
+        const int x = st.dest;
+        const int d = reply.from;
+        if (!reply.capture || reply.dest != x || !next.capture) return;
+        const int y = next.captured_sq;
+        const Piece target = st.before.at(Square(y));
+        if (y == x || target == Piece::NONE || target.color() != e || target.type() == PieceType::KING) return;
+        if (!piece_attacks(st.before, d).check(x) || attackers_of(st.before, e, y) != Bitboard::fromSquare(d)) return;
+        if (piece_attacks(reply.after, x).check(y)) return;  // D still guards y from x
+        if (confirms(k, 200)) add(MotifKind::OVERLOADED_DEFENDER, k, {d, x, y});
     }
 
     std::vector<Step> steps_;

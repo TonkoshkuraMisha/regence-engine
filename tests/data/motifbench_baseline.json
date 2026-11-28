@@ -54,7 +54,7 @@
    "motif": "removal_of_defender",
    "theme": "capturingDefender",
    "tagged": 12,
-   "found": 35,
+   "found": 13,
    "both": 9
   },
   {
@@ -103,8 +103,22 @@
    "motif": "intermezzo",
    "theme": "intermezzo",
    "tagged": 33,
-   "found": 72,
-   "both": 31
+   "found": 35,
+   "both": 27
+  },
+  {
+   "motif": "x_ray",
+   "theme": "xRayAttack",
+   "tagged": 7,
+   "found": 7,
+   "both": 7
+  },
+  {
+   "motif": "overloaded_defender",
+   "theme": "deflection+attraction",
+   "tagged": 246,
+   "found": 10,
+   "both": 10
   }
  ]
 }

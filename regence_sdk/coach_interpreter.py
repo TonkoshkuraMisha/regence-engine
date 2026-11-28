@@ -58,6 +58,9 @@ COACH_MOTIFS = frozenset(
         "trapped_piece",
         "back_rank_mate",
         "smothered_mate",
+        "intermezzo",
+        "x_ray",
+        "overloaded_defender",
     }
 )
 MATE_PATTERNS = frozenset({"back_rank_mate", "smothered_mate"})
@@ -75,8 +78,9 @@ def _piece(letter: str | None) -> PieceName:
     return _PIECE_NAMES.get(letter.lower(), "piece") if letter else "piece"
 
 
-# Within one ply the more specific motif is named: a double or discovered check is also a discovered attack.
-_SPECIFIC_FIRST = ("double_check", "discovered_check")
+# Within one ply the more specific motif is named: a double or discovered check is also a discovered attack, an
+# overloaded defender also a deflection.
+_SPECIFIC_FIRST = ("double_check", "discovered_check", "overloaded_defender")
 
 
 def _rank(m: Motif) -> tuple[int, int, int, int]:
@@ -417,6 +421,12 @@ class CoachInterpreter:
             return t.tactic_back_rank_mate(kind, m.san)
         if m.motif == "smothered_mate":
             return t.tactic_smothered_mate(kind, m.san)
+        if m.motif == "intermezzo":
+            return t.tactic_intermezzo(kind, m.san, sq[1])
+        if m.motif == "x_ray":
+            return t.tactic_x_ray(kind, m.san, (pc[0], sq[0]), sq[1])
+        if m.motif == "overloaded_defender":
+            return t.tactic_overloaded(kind, m.san, (pc[0], sq[0]), sq[1], sq[2])
         raise ValueError(f"the coach does not name the motif {m.motif}")
 
     # ------------------------------------------------------------------ insights

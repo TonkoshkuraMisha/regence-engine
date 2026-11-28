@@ -12,3 +12,9 @@ motifs moves h1h8 g8h8 e5f7 h8g8 f7d8
 position fen 6k1/5ppp/8/8/8/8/r7/R5K1 b - - 0 1
 analyze_move move a2b2 depth 3
 id 7 motifs moves a2b2 a1a8
+position fen 5rk1/2Q2ppp/pp2r3/2p2R2/2PpP3/3q4/PP4PP/5R1K w - - 0 24
+motifs moves f5f7 d3f1 f7f1 f8f1
+position fen 3Rb1k1/2q3pp/4r3/pp1Q4/2p5/2P4P/PP3PP1/6K1 b - - 1 33
+motifs moves g8f7 d8e8 f7e8 d5e6
+position fen 4r1k1/5pp1/2R4p/1p6/8/1PP3QP/2q2PP1/6K1 w - - 0 29
+motifs moves c6h6 c2c1 g1h2 c1h6

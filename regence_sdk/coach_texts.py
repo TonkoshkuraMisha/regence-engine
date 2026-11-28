@@ -203,6 +203,11 @@ class CoachTexts(Protocol):
     def tactic_attraction(self, kind: TacticKind, san: str, square: str, lured: PieceName) -> str: ...
     def tactic_back_rank_mate(self, kind: TacticKind, san: str) -> str: ...
     def tactic_smothered_mate(self, kind: TacticKind, san: str) -> str: ...
+    def tactic_intermezzo(self, kind: TacticKind, san: str, square: str) -> str: ...
+    def tactic_x_ray(self, kind: TacticKind, san: str, slider: tuple[PieceName, str], square: str) -> str: ...
+    def tactic_overloaded(
+        self, kind: TacticKind, san: str, guard: tuple[PieceName, str], first: str, second: str
+    ) -> str: ...
     def threat_ignored(self, san: str, motif: str | None) -> str: ...
     # player profile (M18)
     def profile_header(self, player: str | None, games: int, moves: int, accuracy: float | None, acpl: int) -> str: ...
@@ -233,6 +238,9 @@ _MOTIF_NOUNS_RU: dict[str, str] = {
     "attraction": "завлечение",
     "back_rank_mate": "мат по последней горизонтали",
     "smothered_mate": "спёртый мат",
+    "intermezzo": "промежуточный ход",
+    "x_ray": "рентген",
+    "overloaded_defender": "перегрузка защитника",
 }
 _MOTIF_NOUNS_EN: dict[str, str] = {
     "hanging_piece": "winning an undefended piece",
@@ -247,6 +255,9 @@ _MOTIF_NOUNS_EN: dict[str, str] = {
     "attraction": "a decoy",
     "back_rank_mate": "a back-rank mate",
     "smothered_mate": "a smothered mate",
+    "intermezzo": "an intermezzo",
+    "x_ray": "an x-ray",
+    "overloaded_defender": "an overloaded defender",
 }
 
 # Player profile (M18): motifs as plural nouns (what one keeps allowing or missing), domains, phases, time.
@@ -266,6 +277,8 @@ _MOTIF_PLURAL_RU: dict[str, str] = {
     "back_rank_mate": "маты по последней горизонтали",
     "smothered_mate": "спёртые маты",
     "intermezzo": "промежуточные ходы",
+    "x_ray": "удары рентгеном",
+    "overloaded_defender": "перегрузку защитников",
 }
 _MOTIF_PLURAL_EN: dict[str, str] = {
     "hanging_piece": "hanging pieces",
@@ -283,6 +296,8 @@ _MOTIF_PLURAL_EN: dict[str, str] = {
     "back_rank_mate": "back-rank mates",
     "smothered_mate": "smothered mates",
     "intermezzo": "intermezzos",
+    "x_ray": "x-rays",
+    "overloaded_defender": "overloaded defenders",
 }
 _DOMAINS_RU: dict[str, str] = {
     "material": "материал",
@@ -583,6 +598,32 @@ class RussianTexts:
 
     def tactic_smothered_mate(self, kind: TacticKind, san: str) -> str:
         return f"Соперник ставит спёртый мат: {san}." if kind == "allowed" else f"Был спёртый мат: {san}."
+
+    def tactic_intermezzo(self, kind: TacticKind, san: str, square: str) -> str:
+        if kind == "allowed":
+            return f"Соперник не берёт на {square} сразу: сначала промежуточный ход {san}."
+        return f"Был промежуточный ход {san}: сначала он, и только потом взятие на {square}."
+
+    def tactic_x_ray(self, kind: TacticKind, san: str, slider: tuple[PieceName, str], square: str) -> str:
+        who = f"{PIECE_CASES_RU[slider[0]][0]} на {slider[1]}"
+        if kind == "allowed":
+            return f"Соперник берёт на {square} с рентгеном ({san}): {who} бьёт это поле сквозь вашу фигуру."
+        hit = "била" if slider[0] in _FEMININE_RU else "бил"
+        return f"Был рентген {san}: {who} {hit} поле {square} сквозь фигуру соперника."
+
+    def tactic_overloaded(
+        self, kind: TacticKind, san: str, guard: tuple[PieceName, str], first: str, second: str
+    ) -> str:
+        fem = guard[0] in _FEMININE_RU
+        name = PIECE_CASES_RU[guard[0]][0]
+        if kind == "allowed":
+            yours, loaded, it = ("Ваша", "перегружена", "она") if fem else ("Ваш", "перегружен", "он")
+            return f"{yours} {name} на {guard[1]} {loaded}: после {san} {it} не может защищать и {first}, и {second}."
+        could = "могла" if fem else "мог"
+        return (
+            f"Был перегруженный защитник: после {san} {name} соперника на {guard[1]} не {could} защищать "
+            f"и {first}, и {second}."
+        )
 
     def threat_ignored(self, san: str, motif: str | None) -> str:
         noun = _MOTIF_NOUNS_RU.get(motif or "")
@@ -906,6 +947,31 @@ class EnglishTexts:
         if kind == "allowed":
             return f"Your opponent gives a smothered mate: {san}."
         return f"There was a smothered mate: {san}."
+
+    def tactic_intermezzo(self, kind: TacticKind, san: str, square: str) -> str:
+        if kind == "allowed":
+            return f"Your opponent does not take back on {square} at once: first the intermezzo {san}."
+        return f"There was an intermezzo, {san}, before taking back on {square}."
+
+    def tactic_x_ray(self, kind: TacticKind, san: str, slider: tuple[PieceName, str], square: str) -> str:
+        if kind == "allowed":
+            return (
+                f"Your opponent takes on {square} with an x-ray, {san}: the {slider[0]} on {slider[1]} hits that "
+                "square through your piece."
+            )
+        return f"There was an x-ray, {san}: the {slider[0]} on {slider[1]} hit {square} through the opponent's piece."
+
+    def tactic_overloaded(
+        self, kind: TacticKind, san: str, guard: tuple[PieceName, str], first: str, second: str
+    ) -> str:
+        if kind == "allowed":
+            return (
+                f"Your {guard[0]} on {guard[1]} is overloaded: after {san} it cannot guard both {first} and {second}."
+            )
+        return (
+            f"There was an overloaded defender: after {san} the opponent's {guard[0]} on {guard[1]} could not "
+            f"guard both {first} and {second}."
+        )
 
     def threat_ignored(self, san: str, motif: str | None) -> str:
         noun = _MOTIF_NOUNS_EN.get(motif or "")

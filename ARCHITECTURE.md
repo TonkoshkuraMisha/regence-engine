@@ -475,14 +475,16 @@ defended. Only the first 12 plies of a line are examined.
 | `discovered_attack` | an *uncovered attack*: another bishop, rook or queen L of S attacks an E piece X in Pₖ₊₁ through the square the moved piece left, it did not attack X in Pₖ, and X is the king, or worth more than L, or not a pawn and not defended. Reported when it is exploited: S captures on X's square at ply k+2 or k+4, or, when X is the king, S captures anything at ply k+2 | T = 200 | L, X, the square left |
 | `discovered_check` | an uncovered attack whose X is the king (exploited or not) | T = 100 | L, king, the square left |
 | `double_check` | the E king is attacked by two pieces of S in Pₖ₊₁ | none | the two checkers, king |
-| `removal_of_defender` | mₖ captures an E piece D with a piece worth at least as much as D (winning the defender outright is not the point); in Pₖ, D was the only defender of an E piece X (not the king); S captures on X's square at ply k+2 | T = 200 | D's square, X |
+| `removal_of_defender` | mₖ captures an E piece D that is not a pawn, with a piece other than the king worth at least as much as D (winning the defender outright is not the point), and does not give check (with a check, its tempo wins X, not the missing defender); in Pₖ, D was the only defender of an E piece X (not the king); S captures on X's square at ply k+2 | T = 200 | D's square, X |
 | `deflection` | mₖ gives check, or E captures on mₖ's destination with mₖ₊₁ (a sacrifice taken); E's mₖ₊₁ moves a piece D (a king that captures on mₖ's destination is attracted, not deflected); D attacked a square z in Pₖ₊₁ (z neither mₖ's nor mₖ₊₁'s destination) and no longer attacks it in Pₖ₊₂; mₖ₊₂ moves a piece of S to z and captures there, or mates there when D is not the king (a check that only moves the king before a quiet mate is a mating pattern) | T = 200 | mₖ's destination, z |
 | `attraction` | E answers mₖ by capturing on its destination with the king or the queen; mₖ₊₂ gives check to that king or attacks that queen | T = 200 | the sacrifice square |
 | `trapped_piece` | E is not in check in Pₖ₊₁ and has a knight, bishop, rook or queen X attacked by S such that its own square and every square X can legally move to are *lost*: attacked by an S piece worth less than X, or attacked by S and not defended by E (after X has moved there); S's move created the threat (X stood elsewhere in Pₖ or was not attacked there), X has at least one legal move (without one it is pinned or simply hanging), and S captures X at ply k+2 (where it stands or where mₖ₊₁ moved it). A piece is reported once | T = 200 | X |
 | `mate` | Pₖ₊₁ is checkmate (k is the last ply of the line) | none | E king, mating piece |
 | `back_rank_mate` | `mate` with the E king on E's first rank, given by a rook or queen of S on that rank that is not next to the king, and every square on E's second rank at most one file from the king occupied by an E piece | none | E king, mating piece |
 | `smothered_mate` | `mate` by a knight with every square next to the E king occupied by an E piece | none | E king, knight |
-| `intermezzo` | k ≥ 1; E's mₖ₋₁ captured on a square c that S defends after it; mₖ is not the recapture but gives check or captures; S captures on c at ply k+2 or k+4 | T = 100 | mₖ's destination, c |
+| `intermezzo` | k = 1: E's m₀ captured on a square c and S has a legal move that takes back on c, but m₁ is not the recapture: it gives check or captures (deeper in a line the pattern is part of a combination); a quiet check that E captures with m₂ is not one (a sacrifice that draws a defender away is a deflection); S captures on c at ply 3 | T = 100 | m₁'s destination, c |
+| `x_ray` | mₖ moves to a square c; E's mₖ₊₁ captures on c with a piece other than the king, from a square r; S's mₖ₊₂ captures on c with a bishop, rook or queen L, not the piece of mₖ, and r lies between L's square and c (L attacked c through an E piece) | T = 100 | L's square, c, r |
+| `overloaded_defender` | mₖ captures an E piece on x with a more valuable piece (a plain trade is not the point); E's mₖ₊₁ captures on x with the piece D from square d; in Pₖ, D guarded x and was the only defender of another E piece Y (not the king) on y; from x, D no longer attacks y; S captures on y at ply k+2 | T = 200 | d, x, y |
 
 `Motif = {"motif":name,"ply":k,"side":"white|black","move":uci,"san":SAN,"squares":[sq...],"pieces":[p...]}`
 (`side` = S, `move` = mₖ; `pieces[i]` is the FEN letter of the piece on `squares[i]` in Pₖ₊₁, `null` for an empty
@@ -492,7 +494,7 @@ ordered by ply, then by the table's order; one ply has each motif at most once. 
 side whose first move in the line is ply f (0 or 1) is a mate in (k − f) / 2 + 1 moves (the coach derives *mate in
 N* from it).
 
-Not detected yet (planned in M16): overloaded defender, interference, clearance and x-ray.
+Not detected: interference, and clearance (tried in M16: 64.6 % recall at 9.2 % precision against the `clearance` tag; the pattern is part of most combinations and Lichess tags only the cases where the vacated square is the point).
 
 ## 7. Python SDK contracts
 
@@ -562,15 +564,19 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
   - **Tactics** (M16, from `analyze_move.motifs`, §6.7; empty with an engine below protocol 1.2): `tactics` lists at
     most one *allowed* and one *missed* `TacticInsight = {motif, kind: "allowed"|"missed", ply, move, san, squares,
     pieces, message}`, allowed first, for a move classified inaccuracy, mistake or blunder. The coach names only the
-    motifs whose precision against the Lichess tags is at least 50 % (§11.4): `hanging_piece`, `fork`, `pin`, `skewer`,
+    motifs whose precision against the Lichess tags is at least 50 % (§11.4), both on the puzzles' solution lines and
+    among what it would name through `analyze_move` at depth 10: `hanging_piece`, `fork`, `pin`, `skewer`,
     `discovered_attack`, `discovered_check`, `double_check`, `deflection`, `attraction`, `trapped_piece`,
-    `back_rank_mate`, `smothered_mate`
+    `back_rank_mate`, `smothered_mate`, `intermezzo`, `x_ray` and `overloaded_defender` (no Lichess tag of its own:
+    Lichess tags it `deflection` or `attraction`, its precision is measured against those). Not named:
+    `removal_of_defender` (60.3 % on solution lines, 40.1 % through `analyze_move`: the quiescence tail of a line is a
+    run of exchanges, where a captured defender is rarely the point)
     (a mate itself is the mate insight above). *Allowed*: the first such motif of the played line made by the
     opponent at ply 1 or 3 (the two replies to the played move; mate patterns at any ply). *Missed*: the first such
     motif of the best line made by the mover at ply 0 or 2, unless the played line has the same motif made by the
     mover. "First": a mate pattern (`back_rank_mate`, `smothered_mate`) before anything else (the line ends in it),
     then by ply, then the more specific motif first (`double_check`, then `discovered_check`, which are also
-    discovered attacks), then the table of §6.7 (measured through `analyze_move`, §11.4: by table order alone the coach
+    discovered attacks; `overloaded_defender`, which is also a deflection), then the table of §6.7 (measured through `analyze_move`, §11.4: by table order alone the coach
     never named a discovered or double check). The message names the move, the squares and the
     pieces (`coach_texts.py`, both languages). When no mate is involved and `tactics` is not empty, the second
     sentence of `summary` is the first tactic's message instead of the first insight's: the motif comes first, the
@@ -1002,7 +1008,8 @@ whole line (the opponent's move that allowed the tactic, then the solution). `to
 to `motifs` (§6.7) and compares, per motif, the puzzles where a motif appears at one of the solver's plies (odd
 plies) with the puzzles tagged with its Lichess theme (`hangingPiece`, `fork`, `pin`, `skewer`, `discoveredAttack`,
 `discoveredCheck`, `doubleCheck`, `capturingDefender`, `deflection`, `attraction`, `trappedPiece`, `mate`,
-`backRankMate`, `smotheredMate`): **recall** = both / tagged, **precision** = both / found. The puzzle's own solution
+`backRankMate`, `smotheredMate`, `intermezzo`, `xRayAttack`; `overloaded_defender` has no theme of its own,
+Lichess tags it `deflection` or `attraction`, so it is measured against either of them): **recall** = both / tagged, **precision** = both / found. The puzzle's own solution
 is used, not the engine's line, so the numbers measure the detector alone; no search is run.
 
 Lichess's tags come from its own detector and are incomplete: a line that ends in a classic back-rank mate is often
@@ -1023,11 +1030,32 @@ its take-back rule, before it 76.7 % / 84.9 %, and on the first 13,000 puzzles 7
 | `discovered_attack` | `discoveredAttack` | 165 | 112 | 63.6 % | 93.8 % |
 | `discovered_check` | `discoveredCheck` | 57 | 59 | 84.2 % | 81.4 % |
 | `double_check` | `doubleCheck` | 21 | 21 | 100.0 % | 100.0 % |
-| `removal_of_defender` | `capturingDefender` | 12 | 35 | 75.0 % | 25.7 % |
+| `removal_of_defender` | `capturingDefender` | 12 | 13 | 75.0 % | 69.2 % |
 | `deflection` | `deflection` | 145 | 140 | 66.2 % | 68.6 % |
 | `attraction` | `attraction` | 107 | 105 | 73.8 % | 75.2 % |
 | `trapped_piece` | `trappedPiece` | 33 | 51 | 87.9 % | 56.9 % |
 | `mate` | `mate` | 862 | 864 | 100.0 % | 99.8 % |
 | `back_rank_mate` | `backRankMate` | 40 | 72 | 100.0 % | 55.6 % |
 | `smothered_mate` | `smotheredMate` | 19 | 19 | 100.0 % | 100.0 % |
-| `intermezzo` | `intermezzo` | 33 | 72 | 93.9 % | 43.1 % |
+| `intermezzo` | `intermezzo` | 33 | 35 | 81.8 % | 77.1 % |
+| `x_ray` | `xRayAttack` | 7 | 7 | 100.0 % | 100.0 % |
+| `overloaded_defender` | `deflection+attraction` | 246 | 10 | 4.1 % | 100.0 % |
+
+The four motifs added or sharpened last have few tagged puzzles among these 3,000, so they were tuned and are
+judged on the first 100,000 puzzles of the same filter (`tools.motifbench build --count 100000 -o FILE`, then
+`run --set FILE`; about 6 s): `removal_of_defender` 57.6 / 25.3 % → **51.9 / 60.3 %** (no capture with check,
+no king collecting the defender, no pawn as the defender; leaving out recaptures as well gave 46.2 / 64.1 %,
+and Lichess tags many of them), `intermezzo` 93.3 / 40.1 % → **80.7 / 70.9 %** (only as S's first move: 18 %
+precision deeper in a line; only with a legal take-back and the take-back at S's next move: 0 % otherwise;
+not a quiet check that E takes), `x_ray` **98.5 / 99.5 %**, `overloaded_defender` **5.1 / 89.5 %** against
+`deflection` or `attraction` (a narrow motif by design; with plain trades counted 13.9 % precision). All
+other motifs on these 100,000: hanging piece 73.0 / 85.2 %, fork 85.4 / 90.4 %, pin 50.4 / 73.1 %, skewer
+95.3 / 76.5 %, discovered attack 64.5 / 91.8 %, discovered check 89.1 / 90.5 %, double check 100 / 99.5 %,
+deflection 65.4 / 67.1 %, attraction 73.4 / 86.4 %, trapped piece 82.1 / 49.6 %, mate 100 / 99.6 %,
+back-rank mate 100 / 59.2 %, smothered mate 100 / 100 %.
+
+Through `analyze_move` at depth 10 on puzzles 3,001–23,000 (`run --analyze-depth 10 --set FILE`, 3.7 min), recall /
+precision of the played line, then of what the coach names: `intermezzo` 78.8 / 65.5 → 35.4 / 82.9 %, `x_ray`
+85.9 / 84.0 → 38.0 / 94.6 %, `overloaded_defender` 5.5 / 80.2 → 4.7 / 84.0 %, `removal_of_defender` 47.8 / 18.4 →
+38.4 / 40.1 % (so it is not named, §7); for comparison `pin` 55.6 / 59.7 → 34.5 / 65.9 %, `deflection` 65.4 / 50.5
+→ 36.8 / 57.6 %, `trapped_piece` 64.5 / 36.7 → 53.6 / 52.6 %.

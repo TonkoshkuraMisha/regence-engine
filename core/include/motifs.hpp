@@ -30,8 +30,10 @@ enum class MotifKind : std::uint8_t {
     BACK_RANK_MATE,
     SMOTHERED_MATE,
     INTERMEZZO,
+    X_RAY,
+    OVERLOADED_DEFENDER,
 };
-inline constexpr std::size_t MOTIF_NB = 15;
+inline constexpr std::size_t MOTIF_NB = 17;
 inline constexpr std::array<const char*, MOTIF_NB> MOTIF_NAMES = {
     "hanging_piece",
     "fork",
@@ -48,6 +50,8 @@ inline constexpr std::array<const char*, MOTIF_NB> MOTIF_NAMES = {
     "back_rank_mate",
     "smothered_mate",
     "intermezzo",
+    "x_ray",
+    "overloaded_defender",
 };
 // Only the first plies of a line are examined (the tactic a coach names starts near the root).
 inline constexpr int MOTIF_MAX_PLIES = 12;

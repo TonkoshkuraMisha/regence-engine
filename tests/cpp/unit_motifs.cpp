@@ -93,9 +93,10 @@ TEST_CASE("fork: two targets and the line wins material") {
     CHECK(motifs_of(fen, "b5c7").empty());
     // One attacked piece that is then won is not a fork.
     CHECK(motifs_of("4k3/8/8/3n4/8/8/8/R3K3 w - - 0 1", "a1a5 e8e7 a5d5").empty());
-    // The queen takes the forking knight and is taken back on f7: the fork won the queen.
+    // The queen takes the forking knight and is taken back on f7: the fork won the queen. The rook took back
+    // through the square the queen left, so it is also an x-ray (listed after the fork, which the coach names).
     CHECK(motifs_of("3r3k/6pp/8/4N3/5q2/8/8/5RK1 w - - 0 1", "e5f7 f4f7 f1f7") ==
-          std::vector<std::string>{"fork@0:f7,d8,h8"});
+          std::vector<std::string>{"fork@0:f7,d8,h8", "x_ray@0:f1,f7,f4"});
     // The queen is taken by a rook and taken back with mate: a sacrifice for the back rank, not a fork.
     CHECK_FALSE(has(motifs_of("3r2k1/5ppp/8/8/8/8/4QPPP/4R1K1 w - - 0 1", "e2e8 d8e8 e1e8"), "fork"));
     // The knight is taken at once and the queen falls to the rook it uncovered: a discovered attack, not a fork.
@@ -154,6 +155,16 @@ TEST_CASE("removal of the defender") {
     const std::vector<std::string> m = motifs_of("4k3/2n5/8/B2r4/8/8/8/3RK3 w - - 0 1", "a5c7 e8e7 d1d5");
     CHECK(has(m, "removal_of_defender@0:c7,d5"));
     CHECK(has(m, "hanging_piece@0:c7"));
+    // Not with check: the tempo of the check wins the piece (Lichess 002VP: ...Bd5 Bxf6+ Kf5 Bxd5).
+    CHECK_FALSE(
+        has(motifs_of("8/6p1/2B1bn2/6k1/3B4/6K1/4P3/8 b - - 4 44", "e6d5 d4f6 g5f5 c6d5"), "removal_of_defender"));
+    // Not by the king (Lichess 00Wyh: Rd2+ Kxe4 is the king collecting a knight, then Nd6).
+    CHECK_FALSE(has(motifs_of("2r5/8/8/pNp1r2p/3kNppP/1P1P4/2R2K2/8 b - - 2 42", "d4d3 c2d2 d3e4 b5d6"),
+                    "removal_of_defender"));
+    // Not a pawn as the defender (Lichess 0128O: Rxd7 Qxd7 Be6+ takes the pawn that guarded e6).
+    CHECK_FALSE(
+        has(motifs_of("r4rk1/1q1p2pp/p1b1p3/2p1Q3/8/1B6/PPP2PPP/3RR1K1 b - - 0 21", "c6g2 d1d7 b7d7 b3e6 g8h8 e6d7"),
+            "removal_of_defender"));
 }
 
 TEST_CASE("deflection: the defender takes the sacrifice and leaves the square it guarded") {
@@ -211,6 +222,40 @@ TEST_CASE("intermezzo: a check before the recapture") {
     CHECK(has(m, "intermezzo@1:a8,d5"));
     // The plain recapture is no intermezzo.
     CHECK_FALSE(has(motifs_of("6k1/5pp1/5n2/3B4/8/8/8/Q2R2K1 b - - 0 1", "f6d5 d1d5"), "intermezzo"));
+    // Only as S's first move: deeper it is part of the combination (Lichess 009hH, ...Nf3 Rxe7 Nd4+ cxd4 Rxe7).
+    CHECK_FALSE(has(motifs_of("k3r3/p3q3/1pp5/3pnB2/1P1Q4/1KPP4/P4R2/8 w - - 0 41", "f2e2 e5f3 e2e7 f3d4 c3d4 e8e7"),
+                    "intermezzo"));
+    // Only when S could take back at once: g7xh6 is pinned (Lichess 00HzX: Rxh6 Qc1+ Kh2 Qxh6).
+    CHECK_FALSE(
+        has(motifs_of("4r1k1/5pp1/2R4p/1p6/8/1PP3QP/2q2PP1/6K1 w - - 0 29", "c6h6 c2c1 g1h2 c1h6"), "intermezzo"));
+    // A quiet check that E takes is a deflection, not an intermezzo (Lichess 00Zit: Qxg4 Nf3+ Nxf3 Qxg4).
+    CHECK_FALSE(
+        has(motifs_of("r3kb1r/ppp2pp1/3p4/1P2p3/2P3pn/2N1P2q/PB1P1P1N/R2Q1RK1 w kq - 0 15", "d1g4 h4f3 h2f3 h3g4"),
+            "intermezzo"));
+    // The take-back must be S's next move (Lichess 00hxr: Bxg7 Qh5 Qd1 Qxd1 Rxd1 Kxg7).
+    CHECK_FALSE(
+        has(motifs_of("r4rk1/pp3ppp/4p3/3pB1qB/Q1p5/2PbP3/PP1N1P1P/R3K2R w KQ - 0 15", "e5g7 g5h5 a4d1 h5d1 a1d1 g8g7"),
+            "intermezzo"));
+}
+
+TEST_CASE("x-ray: the recapturing piece stood between the slider and the square") {
+    // Lichess 0hcSy: ...Qxf1+ Rxf1 Rxf1#: the rook on f8 attacked f1 through the white rook on f7.
+    const std::vector<std::string> m =
+        motifs_of("5rk1/2Q2ppp/pp2r3/2p2R2/2PpP3/3q4/PP4PP/5R1K w - - 0 24", "f5f7 d3f1 f7f1 f8f1");
+    CHECK(has(m, "x_ray@1:f8,f1,f7"));
+    // Doubled rooks are no x-ray: the rook that takes back came from a8, not from between d1 and d8.
+    CHECK_FALSE(has(motifs_of("r2r2k1/5ppp/8/8/8/8/3R4/3R2K1 w - - 0 1", "d2d8 a8d8 d1d8"), "x_ray"));
+}
+
+TEST_CASE("overloaded defender: one piece guards two, a sacrifice on one wins the other") {
+    // Lichess 0lhYf: ...Kf7 Rxe8 Kxe8 Qxe6: the king guarded both e8 and the rook on e6.
+    const std::vector<std::string> m =
+        motifs_of("3Rb1k1/2q3pp/4r3/pp1Q4/2p5/2P4P/PP3PP1/6K1 b - - 1 33", "g8f7 d8e8 f7e8 d5e6");
+    CHECK(has(m, "overloaded_defender@1:f7,e8,e6"));
+    // A plain trade is not the point (Lichess 0Iy6k: Rxc8 Qxc8 Bxa5).
+    CHECK_FALSE(
+        has(motifs_of("2rq1rk1/5ppp/p1nbpn2/1p1p4/3P1P2/P3PB2/1P1BN1PP/2RQ1RK1 b - - 0 14", "c6a5 c1c8 d8c8 d2a5"),
+            "overloaded_defender"));
 }
 
 TEST_CASE("motifs are colour symmetric") {

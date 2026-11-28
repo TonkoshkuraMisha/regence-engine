@@ -8,7 +8,7 @@
  "coach_depth": 12,
  "multipv": 3,
  "hash_mb": 16,
- "engine": "v0.1.1-122-gf2343a9-dirty",
+ "engine": "v0.1.1-131-g8c84e61-dirty",
  "metrics": {
   "stability": 65.5,
   "faithfulness": 80.4,

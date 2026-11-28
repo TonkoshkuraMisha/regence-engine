@@ -50,11 +50,12 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 - Tactical motifs (protocol 1.2, ARCHITECTURE §6.7): `analyze_move` reports the motifs of the best and of the played
   line (`motifs`), and the engine command `motifs [moves …]` those of any line: hanging piece, fork, pin, skewer,
   discovered attack and check, double check, removal of the defender, deflection, attraction, trapped piece, mate,
-  back-rank and smothered mate, intermezzo, each with its ply, side, move and squares. SDK: `EngineClient.motifs`, `Motif`,
+  back-rank and smothered mate, intermezzo, x-ray, overloaded defender, each with its ply, side, move and squares. SDK: `EngineClient.motifs`, `Motif`,
   `AnalyzeMoveResult.motifs` (`None` from older engines).
 - The coach names the tactic: `MoveExplanation.tactics` holds the motif the played move allowed and the one the
-  best move had (fork, hanging piece, pin, skewer, discovered attack and check, double check, deflection,
-  attraction, trapped piece, back-rank and smothered mate), with the move, squares, pieces and a sentence in Russian or English; that sentence is the
+  best move had (fork, hanging piece, pin, skewer, discovered attack and check, double check, overloaded
+  defender, deflection, attraction, trapped piece, intermezzo, x-ray, back-rank and smothered
+  mate), with the move, squares, pieces and a sentence in Russian or English; that sentence is the
   second sentence of the summary when no mate is involved. `tools.motifbench` measures the motifs against the
   Lichess puzzle themes.
 - `analyze_move` reports the threat (`threat`): the opponent's best move if the mover could pass, with its gain

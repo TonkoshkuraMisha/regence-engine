@@ -12,6 +12,7 @@ from regence_sdk.schemas import MOTIF_NAMES, Motif, MotifName, MotifsResult
 from tools import motifbench
 from tools.motifbench import (
     BASELINE,
+    PROXY_THEMES,
     PUZZLES,
     THEMES,
     MotifBench,
@@ -43,7 +44,7 @@ def _row(pid: str, rating: int = 1500, popularity: int = 90, plays: int = 500, t
 
 
 def test_every_motif_has_its_lichess_theme() -> None:
-    assert sorted(THEMES.values()) == sorted(MOTIF_NAMES)
+    assert sorted([*THEMES.values(), *PROXY_THEMES]) == sorted(MOTIF_NAMES)
     assert len(set(THEMES)) == len(THEMES)
 
 

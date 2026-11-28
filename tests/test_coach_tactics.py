@@ -121,12 +121,18 @@ def test_a_mate_pattern_and_the_more_specific_check_are_named_first() -> None:
     chosen = _first([motif("pin", 3), motif("fork", 1)], lambda m: True)
     assert chosen is not None
     assert chosen.motif == "fork"
+    # An overloaded defender is also a deflection.
+    chosen = _first([motif("deflection", 1), motif("overloaded_defender", 1)], lambda m: True)
+    assert chosen is not None
+    assert chosen.motif == "overloaded_defender"
 
 
 def test_the_coach_names_only_reliable_motifs() -> None:
     assert set(MOTIF_NAMES) >= COACH_MOTIFS
-    # Below 50 % precision against the Lichess tags (ARCHITECTURE §11.4): not named.
-    assert not COACH_MOTIFS & {"removal_of_defender", "mate"}
+    # A mate is the mate insight, not a tactic. Removal of the defender: 60.3 % on solution lines, but only 40.1 %
+    # of what the coach would name through analyze_move (20,000 puzzles), so not named (ARCHITECTURE §7, §11.4).
+    assert set(MOTIF_NAMES) - COACH_MOTIFS == {"mate", "removal_of_defender"}
+    assert "intermezzo" in COACH_MOTIFS  # 70.9 % as S's first move with a possible take-back
     assert "trapped_piece" in COACH_MOTIFS  # 56.9 % since the trapping move must create the attack
     assert "deflection" in COACH_MOTIFS  # 68.6 % since a check that only moves the king needs a capture
     assert "pin" in COACH_MOTIFS  # 58.6 % since the pinned-pawn rule (c)
@@ -150,6 +156,9 @@ def test_every_tactic_phrase_in_both_languages(kind: str) -> None:
             texts.tactic_attraction(k, "Rh8+", "h8", "king"),
             texts.tactic_back_rank_mate(k, "Ra8#"),
             texts.tactic_smothered_mate(k, "Nf7#"),
+            texts.tactic_intermezzo(k, "Qa8+", "d5"),
+            texts.tactic_x_ray(k, "Qxf1+", ("rook", "f8"), "f1"),
+            texts.tactic_overloaded(k, "Rxe8", ("king", "f7"), "e8", "e6"),
             texts.threat_ignored("Nc7+", "fork"),
             texts.threat_ignored("Qxh7#", None),
         ]
@@ -161,3 +170,53 @@ def test_every_tactic_phrase_in_both_languages(kind: str) -> None:
     # Feminine pieces take "вашу", masculine "вашего".
     assert "вашу ладью" in ru.tactic_attraction("allowed", "Bxh7", "h7", "rook")
     assert "вашего короля" in ru.tactic_attraction("allowed", "Rh8+", "h8", "king")
+
+
+def test_the_new_motif_phrases_name_pieces_and_squares() -> None:
+    ru, en = RussianTexts(), EnglishTexts()
+    assert ru.tactic_intermezzo("allowed", "Qa8+", "d5") == (
+        "Соперник не берёт на d5 сразу: сначала промежуточный ход Qa8+."
+    )
+    assert ru.tactic_x_ray("missed", "Qxf1+", ("rook", "f8"), "f1") == (
+        "Был рентген Qxf1+: ладья на f8 била поле f1 сквозь фигуру соперника."
+    )
+    assert ru.tactic_overloaded("allowed", "Rxe8", ("king", "f7"), "e8", "e6") == (
+        "Ваш король на f7 перегружен: после Rxe8 он не может защищать и e8, и e6."
+    )
+    assert ru.tactic_overloaded("missed", "Bxe5", ("rook", "d6"), "e5", "c6") == (
+        "Был перегруженный защитник: после Bxe5 ладья соперника на d6 не могла защищать и e5, и c6."
+    )
+    assert en.tactic_x_ray("allowed", "Qxf1+", ("rook", "f8"), "f1") == (
+        "Your opponent takes on f1 with an x-ray, Qxf1+: the rook on f8 hits that square through your piece."
+    )
+    assert en.tactic_overloaded("allowed", "Rxe8", ("king", "f7"), "e8", "e6") == (
+        "Your king on f7 is overloaded: after Rxe8 it cannot guard both e8 and e6."
+    )
+
+
+def test_the_coach_words_each_new_motif_from_its_squares() -> None:
+    from regence_sdk.schemas import Candidate, Motif
+
+    def motif(name: str, san: str, squares: list[str], pieces: list[str]) -> Motif:
+        return Motif.model_validate(
+            {"motif": name, "ply": 1, "side": "black", "move": "a1a2", "san": san, "squares": squares, "pieces": pieces}
+        )
+
+    line = Candidate(
+        move="f5f7",
+        san="Rf7",
+        score_cp=-9998,
+        normalized_cp=-1000,
+        depth=8,
+        pv=["f5f7", "d3f1", "f7f1", "f8f1"],
+        pv_san=["Rf7", "Qxf1+", "Rxf1", "Rxf1#"],
+    )
+    coach = CoachInterpreter()
+    cases = [
+        (motif("x_ray", "Qxf1+", ["f8", "f1", "f7"], ["r", "q", "R"]), "Соперник берёт на f1 с рентгеном"),
+        (motif("intermezzo", "Qa8+", ["a8", "d5"], ["Q", "R"]), "Соперник не берёт на d5 сразу"),
+        (motif("overloaded_defender", "Rxe8", ["f7", "e8", "e6"], ["k", "R", "r"]), "Ваш король на f7"),
+    ]
+    for m, start in cases:
+        message = coach._tactic(m, "allowed", line).message
+        assert start in message, message
