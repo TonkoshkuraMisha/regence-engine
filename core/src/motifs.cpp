@@ -315,11 +315,10 @@ private:
                   now.end());
         if (all.empty() || !confirms(k, 100)) return;
         const std::vector<Pin> before = pins_of(st.before, st.side);
-        // (a) A new pin whose piece is won soon after, or that E cannot break with its reply.
-        const std::vector<Pin> later = has_step(k + 1) ? pins_of(steps_[k + 1].after, st.side) : std::vector<Pin>{};
+        // (a) A new pin whose piece is won soon after (a pin that merely stands is often beside the point, e.g. on
+        // the way to a mate).
         for (const Pin& p : now) {
-            const bool stands = std::find(later.begin(), later.end(), p) != later.end();
-            if (std::find(before.begin(), before.end(), p) == before.end() && (captured_soon(k, p.pinned) || stands)) {
+            if (std::find(before.begin(), before.end(), p) == before.end() && captured_soon(k, p.pinned)) {
                 add(MotifKind::PIN, k, {p.pinner, p.pinned, p.behind});
                 return;
             }

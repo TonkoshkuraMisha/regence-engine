@@ -246,6 +246,14 @@ MUTANTS: tuple[Mutant, ...] = (
         "an uncovered attack that wins nothing on its own counts as a discovered attack",
     ),
     Mutant(
+        "motif-pin-exploited",
+        "core/src/motifs.cpp",
+        "std::find(before.begin(), before.end(), p) == before.end() && captured_soon(k, p.pinned)",
+        "std::find(before.begin(), before.end(), p) == before.end()",
+        (UNIT,),
+        "a new pin counts although the pinned piece is never won",
+    ),
+    Mutant(
         "motif-confirmation",
         "core/src/motifs.cpp",
         "return balance(final_, s) - balance(steps_[k].before, s) >= t;",

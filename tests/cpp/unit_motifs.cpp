@@ -114,6 +114,8 @@ TEST_CASE("pin: a new pin, or an attack on a pinned piece, that wins material") 
     CHECK(motifs_of("4k3/3n4/8/1B2b3/8/8/8/4R1K1 w - - 0 1", "e1e5") == std::vector<std::string>{"pin@0:b5,d7,e8"});
     // The f7 pawn is pinned, so it cannot take the queen on e6 (Qe6+ Kd8 Qxh3).
     CHECK(has(motifs_of("4k3/5p2/8/7B/2Q5/7r/8/4K3 w - - 0 1", "c4e6 e8d8 e6h3"), "pin@0:h5,f7,e8"));
+    // The new pin stands but the line wins the a7 rook instead: the pin is beside the point.
+    CHECK(motifs_of("4k3/r2n3p/8/8/8/8/8/R3KB2 w - - 0 1", "f1b5 h7h6 a1a7").empty());
     // A newly pinned pawn is not reported.
     CHECK_FALSE(has(motifs_of("4k3/3p4/8/8/8/8/8/4KB2 w - - 0 1", "f1b5 e8f8 b5d7"), "pin"));
 }
