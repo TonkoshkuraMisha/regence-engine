@@ -472,9 +472,13 @@ private:
                 continue;  // reported at an earlier ply
             const int v = value_of(pt);
             if (!lost(st.after, s, x, v)) continue;
+            if (st.before.at(Square(x)) == st.after.at(Square(x)) && defended(st.before, s, x))
+                continue;  // already attacked
             bool escape = false;
+            int moves = 0;
             for (const Move& m : legal) {
                 if (m.from().index() != x) continue;
+                ++moves;
                 Board b = st.after;
                 b.makeMove(m);
                 if (!lost(b, s, m.to().index(), v)) {
@@ -482,7 +486,8 @@ private:
                     break;
                 }
             }
-            if (escape || !confirms(k, 200)) continue;
+            // A piece without a legal move is pinned or simply hanging, not trapped.
+            if (escape || moves == 0 || !confirms(k, 200)) continue;
             // The piece is taken at S's next move, where it stands or where it went.
             if (!has_step(k + 2)) continue;
             const int there = has_step(k + 1) && steps_[k + 1].from == x ? steps_[k + 1].dest : x;

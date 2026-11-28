@@ -309,6 +309,14 @@ MUTANTS: tuple[Mutant, ...] = (
         (UNIT,),
         "a pinned pawn that cannot take is not seen as a pin",
     ),
+    Mutant(
+        "motif-trapped-new-attack",
+        "core/src/motifs.cpp",
+        "            if (st.before.at(Square(x)) == st.after.at(Square(x)) && defended(st.before, s, x))",
+        "            if (false)",
+        (UNIT,),
+        "a piece that was already attacked counts as trapped by the next move",
+    ),
 )
 
 

@@ -166,6 +166,8 @@ TEST_CASE("attraction: the king takes the sacrifice and is checked on its new sq
 
 TEST_CASE("trapped piece: attacked, and every square it can reach is lost") {
     CHECK(has(motifs_of("k7/8/8/8/8/8/8/5K1n w - - 0 1", "f1g2 a8b8 g2h1"), "trapped_piece@0:h1"));
+    // Already attacked before the move: the piece was simply lost, the move did not trap it.
+    CHECK_FALSE(has(motifs_of("k7/8/8/8/8/8/P5K1/7n w - - 0 1", "a2a3 a8b8 g2h1"), "trapped_piece"));
     // Not taken at the next move: not reported.
     CHECK_FALSE(has(motifs_of("k7/8/8/8/8/8/8/5K1n w - - 0 1", "f1g2 a8b8 g2g1"), "trapped_piece"));
     // The bishop on e5 guards g3, so the knight has a way out.

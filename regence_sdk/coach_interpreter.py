@@ -53,6 +53,7 @@ COACH_MOTIFS = frozenset(
         "double_check",
         "deflection",
         "attraction",
+        "trapped_piece",
         "back_rank_mate",
         "smothered_mate",
     }
@@ -319,6 +320,8 @@ class CoachInterpreter:
             return t.tactic_discovered_check(kind, m.san)
         if m.motif == "double_check":
             return t.tactic_double_check(kind, m.san)
+        if m.motif == "trapped_piece":
+            return t.tactic_trapped(kind, m.san, pc[0], sq[0])
         if m.motif == "deflection":
             # The defender is the piece that answered: the SAN of the next move of the line names it.
             reply = line.pv_san[m.ply + 1] if m.ply + 1 < len(line.pv_san) else ""

@@ -172,6 +172,7 @@ class CoachTexts(Protocol):
         self, kind: TacticKind, san: str, source: tuple[PieceName, str], target: tuple[PieceName, str]
     ) -> str: ...
     def tactic_discovered_check(self, kind: TacticKind, san: str) -> str: ...
+    def tactic_trapped(self, kind: TacticKind, san: str, piece: PieceName, square: str) -> str: ...
     def tactic_deflection(self, kind: TacticKind, san: str, defender: PieceName, square: str) -> str: ...
     def tactic_double_check(self, kind: TacticKind, san: str) -> str: ...
     def tactic_attraction(self, kind: TacticKind, san: str, square: str, lured: PieceName) -> str: ...
@@ -191,6 +192,7 @@ _MOTIF_NOUNS_RU: dict[str, str] = {
     "fork": "вилка",
     "pin": "связка",
     "deflection": "отвлечение",
+    "trapped_piece": "ловля фигуры",
     "skewer": "сквозной удар",
     "discovered_attack": "вскрытое нападение",
     "discovered_check": "вскрытый шах",
@@ -204,6 +206,7 @@ _MOTIF_NOUNS_EN: dict[str, str] = {
     "fork": "a fork",
     "pin": "a pin",
     "deflection": "a deflection",
+    "trapped_piece": "trapping a piece",
     "skewer": "a skewer",
     "discovered_attack": "a discovered attack",
     "discovered_check": "a discovered check",
@@ -374,6 +377,12 @@ class RussianTexts:
 
     def tactic_discovered_check(self, kind: TacticKind, san: str) -> str:
         return f"Соперник отвечает вскрытым шахом {san}." if kind == "allowed" else f"Был вскрытый шах {san}."
+
+    def tactic_trapped(self, kind: TacticKind, san: str, piece: PieceName, square: str) -> str:
+        what = PIECE_CASES_RU[piece][_ACC]
+        if kind == "allowed":
+            return f"Соперник ловит {what} на {square} ходом {san}: безопасных полей не остаётся."
+        return f"Можно было поймать {what} соперника на {square} ходом {san}: безопасных полей не оставалось."
 
     def tactic_deflection(self, kind: TacticKind, san: str, defender: PieceName, square: str) -> str:
         whom = PIECE_CASES_RU[defender][_ACC]
@@ -589,6 +598,11 @@ class EnglishTexts:
         if kind == "allowed":
             return f"Your opponent replies with a discovered check, {san}."
         return f"There was a discovered check, {san}."
+
+    def tactic_trapped(self, kind: TacticKind, san: str, piece: PieceName, square: str) -> str:
+        if kind == "allowed":
+            return f"Your opponent traps your {piece} on {square} with {san}: it has no safe square."
+        return f"You could have trapped the {piece} on {square} with {san}: it had no safe square."
 
     def tactic_deflection(self, kind: TacticKind, san: str, defender: PieceName, square: str) -> str:
         if kind == "allowed":
