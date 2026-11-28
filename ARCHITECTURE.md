@@ -603,6 +603,24 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
   - Command line `regence-coach profile <games.pgn> [--player NAME] [--depth 10] [--multipv 3] [--lang ru|en]
     [--engine PATH]`: coaches the games (the player's side only when `--player` is given) and prints the profile
     as text (UTF-8) on stdout. Exit codes as below; 3 when `--player` occurs in none of the games.
+- **Training set** (M18, `regence_sdk/training.py`): the player's own mistakes as "find the best move" exercises in
+  a PGN file; the schedule lives in the file's tags, there is no database.
+  - `exercises(games, player=None, language="ru", today) → list[PgnGame]`: one game per move of the player (as in
+    the profile) classified mistake or blunder: tags `Event "Regence training"`, `Site` = the source game's `Site`,
+    `Date` = its `Date`, `White`/`Black` as in the source, `Result "*"`, `SetUp "1"`, `FEN` = the position before
+    the move, `PlyCount`, then `Mistake` (the SAN played), `Solution` (the best move's SAN), `Due` (today,
+    `YYYY.MM.DD`), `Interval "0"` and `Reps "0"`. The movetext is the best line (`best_line_san`), with the coach's
+    summary of the mistake as the comment before the first move.
+  - Merge (`merge(old, new)`): an exercise is identified by its `FEN` tag; an exercise already in the file keeps
+    its schedule tags, new ones are appended; the result is ordered by `Due`, then by file order.
+  - Review (`review(exercise, correct, today)`): Leitner-style intervals in days 1, 3, 7, 14, 30, 60, 120: a correct
+    answer moves to the next interval (staying at 120), a wrong one back to 1; `Due` = today + interval,
+    `Reps` + 1. `due(exercises, today)` lists the exercises whose `Due` is not after today, in order.
+  - Command line: `regence-coach train <games.pgn> --player NAME [-o training.pgn] [--depth] [--multipv] [--lang]
+    [--engine]` coaches the player's moves and writes (or merges into an existing `-o` file) the exercises;
+    `regence-coach review <training.pgn> --list` prints the due exercises (number, FEN, mistake) and
+    `regence-coach review <training.pgn> <n> right|wrong` records the answer to the n-th due one (1-based) and
+    rewrites the file.
 - Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--lang ru|en]
   [--engine PATH]`
   (`regence_sdk/cli.py`, also `python -m regence_sdk.cli`): every game of the file is coached (`coach_game`), its

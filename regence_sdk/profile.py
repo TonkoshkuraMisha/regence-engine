@@ -13,9 +13,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from .coach_texts import Language, coach_texts
-from .pgn import CoachedGame
+from .pgn import CoachedGame, PgnGame
 from .report import move_accuracy
-from .schemas import MoveClassification, MoveExplanation
+from .schemas import MoveClassification, MoveExplanation, Side
 
 Phase = Literal["opening", "middlegame", "endgame"]
 TimeBucket = Literal["fast", "normal", "slow"]
@@ -100,12 +100,15 @@ def bucket_of(seconds: float) -> TimeBucket:
     return "fast" if seconds < FAST_S else ("slow" if seconds > SLOW_S else "normal")
 
 
-def _side_of(game: CoachedGame, player: str) -> str | None:
+def player_side(game: PgnGame, player: str | None) -> Side | None:
+    """The side whose White/Black tag is `player` (case and surrounding blanks ignored), or None."""
+    if player is None:
+        return None
     wanted = player.strip().lower()
     for side, tag in (("white", "White"), ("black", "Black")):
-        value = game.game.tag(tag)
+        value = game.tag(tag)
         if value is not None and value.strip().lower() == wanted:
-            return side
+            return "white" if side == "white" else "black"
     return None
 
 
@@ -126,7 +129,7 @@ def player_profile(games: Sequence[CoachedGame], player: str | None = None, lang
     used: dict[int, float] = {}  # index in `mine` -> seconds spent on the move
     games_counted = 0
     for game in games:
-        side = _side_of(game, player) if player is not None else None
+        side = player_side(game.game, player)
         if player is not None and side is None:
             continue
         games_counted += 1

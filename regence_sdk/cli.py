@@ -2,6 +2,9 @@
 
 regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--lang ru|en] [--engine PATH]
 regence-coach profile <games.pgn> [--player NAME] [--depth 10] [--multipv 3] [--lang ru|en] [--engine PATH]
+regence-coach train <games.pgn> --player NAME [-o training.pgn] [--depth 10] [--multipv 3] [--lang ru|en]
+                    [--engine PATH]
+regence-coach review <training.pgn> (--list | <n> right|wrong)
 """
 
 from __future__ import annotations
@@ -15,9 +18,10 @@ from .coach_interpreter import CoachInterpreter
 from .coach_texts import LANGUAGES, Language
 from .engine_client import EngineClient, EngineNotFoundError, find_engine_binary
 from .pgn import CoachedGame, PgnError, PgnGame, coach_game, parse_pgn, write_pgn
-from .profile import player_profile
+from .profile import player_profile, player_side
 from .report import game_report, report_tags
 from .schemas import Side
+from .training import due, exercises, merge, review
 
 EXIT_BAD_PGN = 1
 EXIT_NO_ENGINE = 2
@@ -46,28 +50,19 @@ async def coach_file(
     return out
 
 
-def player_side(game: PgnGame, player: str) -> Side | None:
-    """The side whose White/Black tag is `player` (case and blanks ignored), or None."""
-    wanted = player.strip().lower()
-    for side, tag in (("white", "White"), ("black", "Black")):
-        value = game.tag(tag)
-        if value is not None and value.strip().lower() == wanted:
-            return "white" if side == "white" else "black"
-    return None
-
-
 async def coach_for_profile(
-    engine: Path, games: list[PgnGame], *, depth: int, multipv: int, player: str | None
+    engine: Path, games: list[PgnGame], *, depth: int, multipv: int, player: str | None, language: Language = "ru"
 ) -> list[CoachedGame]:
     """Every game of the player, coached for the player's side only (every move without a player)."""
     out: list[CoachedGame] = []
+    coach = CoachInterpreter(language=language)
     async with EngineClient(engine) as client:
         for n, game in enumerate(games, 1):
             side = player_side(game, player) if player is not None else None
             if player is not None and side is None:
                 continue
             print(f"game {n}/{len(games)}: {len(game.moves)} moves", file=sys.stderr)
-            out.append(await coach_game(client, game, depth=depth, multipv=multipv, side=side))
+            out.append(await coach_game(client, game, depth=depth, multipv=multipv, side=side, coach=coach))
     return out
 
 
@@ -110,10 +105,92 @@ def profile_main(argv: list[str]) -> int:
     return 0
 
 
+def _read_games(path: Path) -> list[PgnGame] | None:
+    try:
+        return parse_pgn(path.read_text(encoding="utf-8"))
+    except PgnError as e:
+        print(f"{path}: {e}", file=sys.stderr)
+        return None
+
+
+def train_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="regence-coach train", description="exercises from the player's mistakes")
+    parser.add_argument("pgn", type=Path, help="input PGN file (UTF-8)")
+    parser.add_argument("--player", required=True, help="the player's name as in the White/Black tags")
+    parser.add_argument("-o", "--out", type=Path, help="training PGN: merged into when it exists (default: stdout)")
+    parser.add_argument("--depth", type=int, default=10)
+    parser.add_argument("--multipv", type=int, default=3)
+    parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the comments (default: ru)")
+    parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
+    args = parser.parse_args(argv)
+    games = _read_games(args.pgn)
+    old: list[PgnGame] = []
+    if games is None:
+        return EXIT_BAD_PGN
+    if args.out is not None and args.out.exists():
+        existing = _read_games(args.out)
+        if existing is None:
+            return EXIT_BAD_PGN
+        old = existing
+    if not any(player_side(g, args.player) for g in games):
+        print(f"no game of {args.player} in {args.pgn}", file=sys.stderr)
+        return EXIT_NO_PLAYER
+    engine = _engine(args.engine)
+    if engine is None:
+        return EXIT_NO_ENGINE
+    language: Language = args.lang
+    coached = asyncio.run(
+        coach_for_profile(engine, games, depth=args.depth, multipv=args.multipv, player=args.player, language=language)
+    )
+    fresh = exercises(coached, args.player)
+    training = merge(old, fresh)
+    text = "".join(write_pgn(g) for g in training)
+    if args.out is None:
+        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]  # sys.stdout is a TextIOWrapper here
+        sys.stdout.write(text)
+    else:
+        args.out.write_text(text, encoding="utf-8", newline="\n")
+    print(f"{len(training) - len(old)} new exercises, {len(training)} in total", file=sys.stderr)
+    return 0
+
+
+def review_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="regence-coach review", description="answer the due training exercises")
+    parser.add_argument("training", type=Path, help="training PGN written by `regence-coach train`")
+    parser.add_argument("--list", action="store_true", help="print the due exercises")
+    parser.add_argument("n", nargs="?", type=int, help="number of the due exercise (1-based, as --list prints)")
+    parser.add_argument("answer", nargs="?", choices=["right", "wrong"])
+    args = parser.parse_args(argv)
+    training = _read_games(args.training)
+    if training is None:
+        return EXIT_BAD_PGN
+    pending = due(training)
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]  # sys.stdout is a TextIOWrapper here
+    if args.list or args.n is None:
+        for i, g in enumerate(pending, 1):
+            sys.stdout.write(f"{i}. {g.tag('FEN')} (played {g.tag('Mistake')})\n")
+        print(f"{len(pending)} due of {len(training)}", file=sys.stderr)
+        return 0
+    if args.answer is None or not 1 <= args.n <= len(pending):
+        print(f"give the number of a due exercise (1..{len(pending)}) and right or wrong", file=sys.stderr)
+        return EXIT_BAD_PGN
+    target = pending[args.n - 1]
+    i = next(k for k, g in enumerate(training) if g is target)
+    training[i] = review(target, args.answer == "right")
+    text = "".join(write_pgn(g) for g in merge(training, []))
+    args.training.write_text(text, encoding="utf-8", newline="\n")
+    sys.stdout.write(f"next {training[i].tag('Due')} (in {training[i].tag('Interval')} d)\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args_in = sys.argv[1:] if argv is None else argv
     if args_in[:1] == ["profile"]:
         return profile_main(args_in[1:])
+    if args_in[:1] == ["train"]:
+        return train_main(args_in[1:])
+    if args_in[:1] == ["review"]:
+        return review_main(args_in[1:])
     parser = argparse.ArgumentParser(prog="regence-coach", description=__doc__.splitlines()[0])
     parser.add_argument("pgn", type=Path, help="input PGN file (UTF-8)")
     parser.add_argument("-o", "--out", type=Path, help="output PGN file (default: stdout)")

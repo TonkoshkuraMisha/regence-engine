@@ -333,6 +333,14 @@ MUTANTS: tuple[Mutant, ...] = (
         ("tests/test_profile.py",),
         "a cause that occurred once is reported as a main weakness",
     ),
+    Mutant(
+        "training-wrong-resets",
+        "regence_sdk/training.py",
+        "        interval = INTERVALS[0]",
+        "        interval = max(current, INTERVALS[0])",
+        ("tests/test_training.py",),
+        "a wrong answer keeps the exercise in its box instead of starting again",
+    ),
 )
 
 
