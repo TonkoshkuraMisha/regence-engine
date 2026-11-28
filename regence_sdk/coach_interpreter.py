@@ -222,7 +222,9 @@ class CoachInterpreter:
             is_best=raw.is_best, delta_cp=raw.delta_cp, best=best, played=played, thresholds=self.t
         )
         deltas = dict(raw.delta_trace.terms)
-        insights = [] if cls == MoveClassification.BEST else self._insights(raw, deltas)
+        # A best or excellent move gets no causes: within 2 points of expected score they would only nit-pick.
+        no_causes = cls in (MoveClassification.BEST, MoveClassification.EXCELLENT)
+        insights = [] if no_causes else self._insights(raw, deltas)
         tactics = self._tactics(raw, cls)
         return MoveExplanation(
             fen=raw.fen,
@@ -497,4 +499,6 @@ class CoachInterpreter:
             return f"{head} {tactics[0].message}"
         if insights:
             return f"{head} {insights[0].message}"
+        if cls == MoveClassification.EXCELLENT:
+            return head
         return f"{head} {texts.summary_fallback(best.san)}"

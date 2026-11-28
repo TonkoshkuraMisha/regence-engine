@@ -222,6 +222,14 @@ MUTANTS: tuple[Mutant, ...] = (
         "one caller more than max_waiting is queued",
     ),
     Mutant(
+        "coach-excellent-causes",
+        "regence_sdk/coach_interpreter.py",
+        "no_causes = cls in (MoveClassification.BEST, MoveClassification.EXCELLENT)",
+        "no_causes = cls in (MoveClassification.BEST,)",
+        ("tests/test_coach_explanations.py",),
+        "an excellent move is nit-picked with causes",
+    ),
+    Mutant(
         "analysis-context-hash",
         "core/include/search.hpp",
         "        analysis_.reset();",

@@ -268,6 +268,29 @@ async def test_root_causes_are_ranked_by_loss(engine: EngineClient) -> None:
     assert all(i.impact_cp == e.term_deltas[i.term] for i in term_insights)
 
 
+async def test_excellent_moves_get_no_causes(engine: EngineClient) -> None:
+    """TODOME 7 (a): a move within 2 points of expected score of the best is not nit-picked; a good one still is."""
+    await engine.new_game()
+    raw = await engine.analyze_move("d5e4", SCANDINAVIAN, depth=8, multipv=3)
+    assert any(v <= -15 for v in raw.delta_trace.terms.values())  # the domains would give causes
+    best = raw.best.model_copy(update={"normalized_cp": 30, "score_cp": 30, "mate": None})
+
+    def scored(cp: int) -> MoveExplanation:
+        played = raw.played.model_copy(update={"normalized_cp": cp, "score_cp": cp, "mate": None})
+        changed = raw.model_copy(update={"best": best, "played": played, "delta_cp": 30 - cp})
+        return CoachInterpreter().interpret(changed)
+
+    excellent = scored(25)
+    assert excellent.classification == MoveClassification.EXCELLENT
+    assert excellent.insights == []
+    assert excellent.tactics == []
+    assert excellent.summary == f"{raw.played.san} — отличный ход: на {format_pawns(5)} слабее, чем {raw.best.san}."
+    good = scored(-20)
+    assert good.classification == MoveClassification.GOOD
+    assert good.insights
+    assert good.summary.endswith(good.insights[0].message)
+
+
 async def test_explain_move_convenience(engine: EngineClient) -> None:
     e = await CoachInterpreter().explain_move(engine, "d5e4", SCANDINAVIAN, depth=6)
     assert e.classification == MoveClassification.BLUNDER

@@ -23,6 +23,8 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 
 ### Coaching
 
+- An excellent move (within 2 points of expected score of the best) gets no causes: the coach no longer
+  nit-picks it ("e4 weakens your king's pawn shield").
 - Player profile over many games: `regence-coach profile games.pgn --player NAME` (and `player_profile` in the
   SDK) prints accuracy and errors by game phase and by time per move (Lichess `[%clk]`), the tactics the player
   allows and misses, the evaluation domains of the errors and the three main weaknesses, in Russian or English.
