@@ -425,13 +425,13 @@ private:
         const Step& reply = steps_[k + 1];
         const Step& next = steps_[k + 2];
         // A forcing move (a check or a capture); a king that takes the sacrifice is attracted, not deflected.
-        if (!st.capture && !st.after.inCheck()) return;
+        if (!st.after.inCheck() && !(reply.capture && reply.captured_sq == st.dest)) return;
         if (reply.moved == PieceType::KING && reply.capture && reply.captured_sq == st.dest) return;
         const int z = next.dest;
         if (z == st.dest || z == reply.dest) return;
         if (!piece_attacks(reply.before, reply.from).check(z) || piece_attacks(reply.after, reply.dest).check(z))
             return;
-        if (!next.capture && !next.after.inCheck()) return;
+        if (!next.capture && (reply.moved == PieceType::KING || !checkmated(next.after))) return;
         if (confirms(k, 200)) add(MotifKind::DEFLECTION, k, {st.dest, z});
     }
 

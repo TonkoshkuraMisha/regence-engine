@@ -51,6 +51,7 @@ COACH_MOTIFS = frozenset(
         "discovered_attack",
         "discovered_check",
         "double_check",
+        "deflection",
         "attraction",
         "back_rank_mate",
         "smothered_mate",
@@ -318,6 +319,14 @@ class CoachInterpreter:
             return t.tactic_discovered_check(kind, m.san)
         if m.motif == "double_check":
             return t.tactic_double_check(kind, m.san)
+        if m.motif == "deflection":
+            # The defender is the piece that answered: the SAN of the next move of the line names it.
+            reply = line.pv_san[m.ply + 1] if m.ply + 1 < len(line.pv_san) else ""
+            letter = reply[:1]
+            defender: PieceName = (
+                _PIECE_NAMES[letter.lower()] if letter and letter in "KQRBN" else "pawn" if reply else "piece"
+            )
+            return t.tactic_deflection(kind, m.san, defender, sq[1])
         if m.motif == "attraction":
             # The piece that took the sacrifice: the SAN of the next move of the line names it (Kxh8, Qxf7).
             reply = line.pv_san[m.ply + 1] if m.ply + 1 < len(line.pv_san) else ""

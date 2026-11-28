@@ -143,6 +143,14 @@ TEST_CASE("deflection: the defender takes the sacrifice and leaves the square it
     CHECK(has(m, "deflection@0:e4,h5"));
     CHECK_FALSE(has(m, "hanging_piece"));
     CHECK_FALSE(has(m, "attraction"));
+    // A check that only drives the king off a square it guarded, mate there without a capture, is a mating
+    // pattern, not a deflection (Lichess 002p5: Nd5 Qh7+ Kf8 Qh8#).
+    const std::vector<std::string> mate =
+        motifs_of("r1bqr1k1/pp1nbpp1/2p2n2/6P1/2BP4/P7/1PQNNPP1/R3K2R b KQ - 0 13", "f6d5 c2h7 g8f8 h7h8");
+    CHECK(has(mate, "mate@3"));
+    CHECK_FALSE(has(mate, "deflection"));
+    // A quiet capture that is not taken back on its square deflects nothing.
+    CHECK_FALSE(has(motifs_of("4k3/p7/5n2/7q/R7/8/4B3/6K1 w - - 0 1", "a4a7 e8d8 e2h5"), "deflection"));
     // A check deflects the king from g7 (Lichess puzzle 002Mm): Qh8+ Ke7 Qxg7#.
     CHECK(has(motifs_of("rn1qr1k1/ppp3pQ/3p1pP1/3Pp3/2P1P3/8/PP3PP1/R1B1K3 b Q - 2 16", "g8f8 h7h8 f8e7 h8g7"),
               "deflection@1:h8,g7"));

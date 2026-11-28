@@ -476,7 +476,7 @@ defended. Only the first 12 plies of a line are examined.
 | `discovered_check` | `discovered_attack` whose X is the king | T = 100 | L, king, the square left |
 | `double_check` | the E king is attacked by two pieces of S in Pₖ₊₁ | none | the two checkers, king |
 | `removal_of_defender` | mₖ captures an E piece D with a piece worth at least as much as D (winning the defender outright is not the point); in Pₖ, D was the only defender of an E piece X (not the king); S captures on X's square at ply k+2 | T = 200 | D's square, X |
-| `deflection` | mₖ is a capture or gives check; E answers with mₖ₊₁ moving a piece D (a king that captures on mₖ's destination is attracted, not deflected); D attacked a square z in Pₖ₊₁ (z neither mₖ's nor mₖ₊₁'s destination) and no longer attacks it in Pₖ₊₂; mₖ₊₂ moves a piece of S to z and captures there or gives check | T = 200 | mₖ's destination, z |
+| `deflection` | mₖ gives check, or E captures on mₖ's destination with mₖ₊₁ (a sacrifice taken); E's mₖ₊₁ moves a piece D (a king that captures on mₖ's destination is attracted, not deflected); D attacked a square z in Pₖ₊₁ (z neither mₖ's nor mₖ₊₁'s destination) and no longer attacks it in Pₖ₊₂; mₖ₊₂ moves a piece of S to z and captures there, or mates there when D is not the king (a check that only moves the king before a quiet mate is a mating pattern) | T = 200 | mₖ's destination, z |
 | `attraction` | E answers mₖ by capturing on its destination with the king or the queen; mₖ₊₂ gives check to that king or attacks that queen | T = 200 | the sacrifice square |
 | `trapped_piece` | E is not in check in Pₖ₊₁ and has a knight, bishop, rook or queen X attacked by S such that its own square and every square X can legally move to are *lost*: attacked by an S piece worth less than X, or attacked by S and not defended by E (after X has moved there); and S captures X at ply k+2 (where it stands or where mₖ₊₁ moved it). A piece is reported once | T = 200 | X |
 | `mate` | Pₖ₊₁ is checkmate (k is the last ply of the line) | none | E king, mating piece |
@@ -519,7 +519,8 @@ threat of the position before the move (null-move search).
     most one *allowed* and one *missed* `TacticInsight = {motif, kind: "allowed"|"missed", ply, move, san, squares,
     pieces, message}`, allowed first, for a move classified inaccuracy, mistake or blunder. The coach names only the
     motifs whose precision against the Lichess tags is at least 50 % (§11.4): `hanging_piece`, `fork`, `pin`, `skewer`,
-    `discovered_attack`, `discovered_check`, `double_check`, `attraction`, `back_rank_mate`, `smothered_mate`
+    `discovered_attack`, `discovered_check`, `double_check`, `deflection`, `attraction`, `back_rank_mate`,
+    `smothered_mate`
     (a mate itself is the mate insight above). *Allowed*: the first such motif of the played line made by the
     opponent at ply 1 or 3 (the two replies to the played move; mate patterns at any ply). *Missed*: the first such
     motif of the best line made by the mover at ply 0 or 2, unless the played line has the same motif made by the
@@ -910,7 +911,7 @@ change, so a change of a rule is always deliberate (re-run with `--write-baselin
 | `discovered_check` | `discoveredCheck` | 57 | 59 | 84.2 % | 81.4 % |
 | `double_check` | `doubleCheck` | 21 | 21 | 100.0 % | 100.0 % |
 | `removal_of_defender` | `capturingDefender` | 12 | 35 | 75.0 % | 25.7 % |
-| `deflection` | `deflection` | 145 | 263 | 63.4 % | 35.0 % |
+| `deflection` | `deflection` | 145 | 140 | 66.2 % | 68.6 % |
 | `attraction` | `attraction` | 107 | 105 | 73.8 % | 75.2 % |
 | `trapped_piece` | `trappedPiece` | 33 | 80 | 100.0 % | 41.2 % |
 | `mate` | `mate` | 862 | 864 | 100.0 % | 99.8 % |

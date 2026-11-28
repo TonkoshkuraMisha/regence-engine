@@ -102,7 +102,8 @@ async def test_an_engine_without_motifs_gives_no_tactics(engine: EngineClient) -
 def test_the_coach_names_only_reliable_motifs() -> None:
     assert set(MOTIF_NAMES) >= COACH_MOTIFS
     # Below 50 % precision against the Lichess tags (ARCHITECTURE §11.4): not named.
-    assert not COACH_MOTIFS & {"removal_of_defender", "deflection", "trapped_piece", "mate"}
+    assert not COACH_MOTIFS & {"removal_of_defender", "trapped_piece", "mate"}
+    assert "deflection" in COACH_MOTIFS  # 68.6 % since a check that only moves the king needs a capture
     assert "pin" in COACH_MOTIFS  # 58.6 % since the pinned-pawn rule (c)
 
 
@@ -118,6 +119,7 @@ def test_every_tactic_phrase_in_both_languages(kind: str) -> None:
             texts.tactic_pin(k, "Bb5", ("bishop", "b5"), ("queen", "d7")),
             texts.tactic_discovered(k, "Nf5", ("rook", "d1"), ("queen", "d8")),
             texts.tactic_discovered_check(k, "Nc5+"),
+            texts.tactic_deflection(k, "Rxe4+", "knight", "h5"),
             texts.tactic_double_check(k, "Nf6+"),
             texts.tactic_attraction(k, "Rh8+", "h8", "king"),
             texts.tactic_back_rank_mate(k, "Ra8#"),

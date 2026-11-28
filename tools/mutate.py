@@ -293,6 +293,22 @@ MUTANTS: tuple[Mutant, ...] = (
         (UNIT, "tests/test_motifs.py"),
         "the threat search runs for the mover instead of the opponent",
     ),
+    Mutant(
+        "motif-deflection-king-mate",
+        "core/src/motifs.cpp",
+        "        if (!next.capture && (reply.moved == PieceType::KING || !checkmated(next.after))) return;",
+        "        if (!next.capture && !checkmated(next.after)) return;",
+        (UNIT,),
+        "a check that drives the king aside before a quiet mate counts as a deflection",
+    ),
+    Mutant(
+        "motif-pinned-pawn-defender",
+        "core/src/motifs.cpp",
+        "            for (const Pin& p : all) {",
+        "            for (const Pin& p : now) {",
+        (UNIT,),
+        "a pinned pawn that cannot take is not seen as a pin",
+    ),
 )
 
 

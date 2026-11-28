@@ -325,6 +325,7 @@ _SAMPLE_ARGS: dict[str, object] = {
     "motif": "fork",
     "pinner": ("bishop", "b5"),
     "pinned": ("queen", "d7"),
+    "defender": "knight",
 }
 _PHRASES = sorted(name for name in vars(CoachTexts) if not name.startswith("_") and callable(vars(CoachTexts)[name]))
 
