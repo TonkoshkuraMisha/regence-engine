@@ -226,6 +226,7 @@ class MotifsResult(_Model):
 
     fen: str
     moves: list[str]
+    quiet_moves: list[str] = Field(description="The quiescence extension (only with quiet=True); plies continue here")
     motifs: list[Motif]
 
 

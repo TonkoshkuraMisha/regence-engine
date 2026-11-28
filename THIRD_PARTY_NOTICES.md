@@ -60,3 +60,5 @@ only, no games or player names.
 [Lichess open database](https://database.lichess.org), both released under the
 [Creative Commons CC0](https://creativecommons.org/publicdomain/zero/1.0/) licence. It is built by
 `tools/coachbench.py` and keeps puzzle ids, positions, moves, themes and ratings only, no player names.
+`tests/data/motif_puzzles.json` (built by `tools/motifbench.py`) holds the same kind of data for 3,000 puzzles of
+the same database: ids, positions, moves, themes and ratings.

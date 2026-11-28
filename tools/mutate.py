@@ -237,12 +237,20 @@ MUTANTS: tuple[Mutant, ...] = (
         "a motif is reported although the line wins nothing",
     ),
     Mutant(
-        "motif-hanging-left-by-e",
+        "motif-hanging-first-move",
         "core/src/motifs.cpp",
-        "            if (already) return;  // S's own earlier move won it, E's last move did not leave it hanging",
+        "        if (k > 1) return;",
         "",
         (UNIT,),
-        "a piece won by the attacker's own fork counts as hanging",
+        "a piece won by the attacker's own fork or skewer counts as hanging",
+    ),
+    Mutant(
+        "motif-back-rank-occupied",
+        "core/src/motifs.cpp",
+        "                blocked = own;",
+        "                blocked = own || defended(b, st.side, sq);",
+        (UNIT,),
+        "a mate on the back rank with a free but attacked escape square counts as a back-rank mate",
     ),
     Mutant(
         "motif-played-line",

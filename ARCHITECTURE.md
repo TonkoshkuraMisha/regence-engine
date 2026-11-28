@@ -314,7 +314,7 @@ book of §5.6; an empty value or `<empty>` unloads it; a file that cannot be rea
 | `replay [quiet] (startpos\|fen <FEN>) [moves <m>...]` | `replay {"fen":start,"plies":[{"uci":u,"san":s,"fen":after,"check":b[,"quiet":b]},...],"outcome":o}`: replays a game without touching the current position (below) |
 | `book [elo <n>]` | `book {"loaded":b,"band":lo,"total":t,"moves":[{"move":uci,"san":s,"count":c},...]}`: the book moves of the current position for the band of *n* (default `TargetElo`), most frequent first (ties: move code order); `band` is the lower bound of that band, `null` with no book loaded (then `moves` is empty) |
 | `allocs` | `allocs {"count":n}`: global `operator new` calls since process start (diagnostic) |
-| `motifs [moves <m>...]` | `motifs {"fen":FEN,"moves":[uci...],"motifs":[Motif...]}`: the tactical motifs of a line played from the current position (§6.7); moves are UCI or SAN as in `replay`; the current position does not change. An illegal move → `error {"command":"motifs","message":"ply <n>: illegal move <m>"}` |
+| `motifs [quiet] [moves <m>...]` | `motifs {"fen":FEN,"moves":[uci...],"quiet_moves":[uci...],"motifs":[Motif...]}`: the tactical motifs of a line played from the current position (§6.7); moves are UCI or SAN as in `replay`; the current position does not change. With `quiet` the line continues by the neutral quiescence search to a quiet leaf, like an `analyze_move` line: those moves are `quiet_moves` (empty without `quiet`) and the plies count over `moves` then `quiet_moves`. An illegal move → `error {"command":"motifs","message":"ply <n>: illegal move <m>"}` |
 | `bot_sample seed <s> draws <n> (weights <w>... \| elo <e> temperature <t0> complexity <c> scores <E>...)` | `bot_sample {"weights":[w,...],"draws":[{"u":u,"choice":i},...]}`: the bot sampler of §5.5 on given input, for parity tests (diagnostic). *s* 0..2⁶⁴−1 is used as is (0 is a valid seed here), *n* 1..1000, at most 256 weights or scores; with `scores` the weights come from §5.3 exactly as in a bot `go`. Weights and `u` are printed with 17 significant digits (exact round trip). Does not touch the bot's own stream |
 | `bench [depth <d>]` | `bench {"depth":d,"positions":8,"nodes":n,"time_ms":t,"nps":r,"per_position":[n1,...,n8]}` |
 
@@ -454,19 +454,19 @@ defended. Only the first 12 plies of a line are examined.
 
 | Motif | Rule at ply k (S makes mₖ, Pₖ₊₁ after it) | Confirmation | `squares` |
 |---|---|---|---|
-| `hanging_piece` | mₖ captures a knight, bishop, rook or queen of E that no E piece defended in Pₖ; when k > 0, E's last move left it so (in Pₖ₋₁ that square was not both attacked by S and undefended: a piece won by S's own fork or skewer is not "hanging") and mₖ₋₁ was not a capture on the same square (a recapture is an exchange) | T = 200 | captured piece |
-| `fork` | the moved piece has at least two targets in Pₖ₊₁ | T = 200 | moved piece, then the targets |
-| `pin` | in Pₖ₊₁ a bishop, rook or queen of S has on one of its rays first an E piece X (not the king) and right behind it an E piece Y that is the king or worth more than X, and this pin (same three squares) did not exist in Pₖ; or the moved piece attacks an E piece X that is pinned in this sense and is worth more than the moved piece or not defended | T = 100 | the pinning piece, X, Y |
+| `hanging_piece` | k ≤ 1 (S's first move in the line: later captures of undefended pieces collect what a tactic won); mₖ captures a knight, bishop, rook or queen of E that no E piece defended in Pₖ, and is not a recapture (m₀ was not a capture on the same square) | T = 200 | captured piece |
+| `fork` | the moved piece has at least two targets in Pₖ₊₁, and S captures on the square of one of them (not the king) at ply k+2 or k+4 | T = 200 | moved piece, then the targets |
+| `pin` | a *pin*: in Pₖ₊₁ a bishop, rook or queen of S has on one of its rays first an E piece X (not the king, not a pawn) and right behind it an E piece Y that is the king or worth more than X. Reported when (a) the pin did not exist in Pₖ (same three squares) and S captures on X's square at ply k+2 or k+4, or the pin still stands after mₖ₊₁; or (b) the moved piece attacks a pinned X that is worth more than the moved piece or not defended; or (c) E attacks the moved piece's square only with pieces including a piece pinned to the king and has no legal move that captures there | T = 100 | the pinning piece, X, Y |
 | `skewer` | the moved piece is a bishop, rook or queen; on one of its rays the first piece X and the piece right behind it Y belong to E, X is the king or worth more than Y, Y is not a pawn; and at ply k+2 the same piece captures on Y's square | (the capture) | moved piece, X, Y |
 | `discovered_attack` | another bishop, rook or queen L of S attacks an E piece X in Pₖ₊₁ through the square the moved piece left, it did not attack X in Pₖ, and X is the king, or worth more than L, or not a pawn and not defended | T = 200 | L, X, the square left |
 | `discovered_check` | `discovered_attack` whose X is the king | T = 100 | L, king, the square left |
 | `double_check` | the E king is attacked by two pieces of S in Pₖ₊₁ | none | the two checkers, king |
-| `removal_of_defender` | mₖ captures an E piece D; in Pₖ, D was the only defender of an E piece X (not the king); S captures on X's square at ply k+2 | T = 200 | D's square, X |
-| `deflection` | E answers mₖ by capturing on its destination (mₖ₊₁) with a piece D other than the king; D defended a square z ≠ that square in Pₖ₊₁ and no longer attacks it in Pₖ₊₂; mₖ₊₂ moves a piece of S to z and captures there, gives check or mates | T = 200 | the sacrifice square, z |
+| `removal_of_defender` | mₖ captures an E piece D with a piece worth at least as much as D (winning the defender outright is not the point); in Pₖ, D was the only defender of an E piece X (not the king); S captures on X's square at ply k+2 | T = 200 | D's square, X |
+| `deflection` | mₖ is a capture or gives check; E answers with mₖ₊₁ moving a piece D (a king that captures on mₖ's destination is attracted, not deflected); D attacked a square z in Pₖ₊₁ (z neither mₖ's nor mₖ₊₁'s destination) and no longer attacks it in Pₖ₊₂; mₖ₊₂ moves a piece of S to z and captures there or gives check | T = 200 | mₖ's destination, z |
 | `attraction` | E answers mₖ by capturing on its destination with the king or the queen; mₖ₊₂ gives check to that king or attacks that queen | T = 200 | the sacrifice square |
-| `trapped_piece` | E is not in check in Pₖ₊₁ and has a knight, bishop, rook or queen X attacked by S such that its own square and every square X can legally move to are *lost*: attacked by an S piece worth less than X, or attacked by S and not defended by E (after X has moved there) | T = 200 | X |
+| `trapped_piece` | E is not in check in Pₖ₊₁ and has a knight, bishop, rook or queen X attacked by S such that its own square and every square X can legally move to are *lost*: attacked by an S piece worth less than X, or attacked by S and not defended by E (after X has moved there); and S captures X at ply k+2 (where it stands or where mₖ₊₁ moved it). A piece is reported once | T = 200 | X |
 | `mate` | Pₖ₊₁ is checkmate (k is the last ply of the line) | none | E king, mating piece |
-| `back_rank_mate` | `mate` with the E king on E's first rank, a rook or queen of S on that rank giving the check, and every square on E's second rank at most one file from the king occupied by an E piece or attacked by S, at least one of them occupied | none | E king, mating piece |
+| `back_rank_mate` | `mate` with the E king on E's first rank, given by a rook or queen of S on that rank that is not next to the king, and every square on E's second rank at most one file from the king occupied by an E piece | none | E king, mating piece |
 | `smothered_mate` | `mate` by a knight with every square next to the E king occupied by an E piece | none | E king, knight |
 
 `Motif = {"motif":name,"ply":k,"side":"white|black","move":uci,"san":SAN,"squares":[sq...]}` (`side` = S,
@@ -850,3 +850,37 @@ the baseline or the golden set differs from the baseline's, and names the positi
 changed. CI runs it in the Linux job. A commit that changes search or evaluation re-measures (`--write-baseline`),
 commits the new baseline and adds the `Explain:` line under `Bench:` in its message. `tools.coachbench compare A B`
 gives the share of positions whose depth-10 verdict and cause agree between two result files (two builds).
+
+### 11.4 Motif accuracy (M16, `tools/motifbench.py`)
+
+`tests/data/motif_puzzles.json` holds the first 3,000 puzzles of the Lichess puzzle database (CC0) that pass the
+filter of §11.1 (rating 800–2400, popularity ≥ 50, plays ≥ 100), in file order, with **all** their themes and the
+whole line (the opponent's move that allowed the tactic, then the solution). `tools.motifbench run` sends each line
+to `motifs` (§6.7) and compares, per motif, the puzzles where a motif appears at one of the solver's plies (odd
+plies) with the puzzles tagged with its Lichess theme (`hangingPiece`, `fork`, `pin`, `skewer`, `discoveredAttack`,
+`discoveredCheck`, `doubleCheck`, `capturingDefender`, `deflection`, `attraction`, `trappedPiece`, `mate`,
+`backRankMate`, `smotheredMate`): **recall** = both / tagged, **precision** = both / found. The puzzle's own solution
+is used, not the engine's line, so the numbers measure the detector alone; no search is run.
+
+Lichess's tags come from its own detector and are incomplete: a line that ends in a classic back-rank mate is often
+tagged only `mate`, an exchange that removes a defender only `advantage`. Precision against them is therefore a lower
+bound, and a motif is judged by reading its false positives, not by the number alone.
+`tests/data/motifbench_baseline.json` holds the numbers of `master`; `tests/test_motifbench.py` fails when they
+change, so a change of a rule is always deliberate (re-run with `--write-baseline`). Measured 2026-11-28:
+
+| Motif | Lichess theme | Tagged | Found | Recall | Precision |
+|---|---|---|---|---|---|
+| `hanging_piece` | `hangingPiece` | 96 | 77 | 67.7 % | 84.4 % |
+| `fork` | `fork` | 434 | 392 | 76.7 % | 84.9 % |
+| `pin` | `pin` | 191 | 131 | 28.8 % | 42.0 % |
+| `skewer` | `skewer` | 79 | 108 | 97.5 % | 71.3 % |
+| `discovered_attack` | `discoveredAttack` | 165 | 191 | 71.5 % | 61.8 % |
+| `discovered_check` | `discoveredCheck` | 57 | 59 | 84.2 % | 81.4 % |
+| `double_check` | `doubleCheck` | 21 | 21 | 100.0 % | 100.0 % |
+| `removal_of_defender` | `capturingDefender` | 12 | 35 | 75.0 % | 25.7 % |
+| `deflection` | `deflection` | 145 | 263 | 63.4 % | 35.0 % |
+| `attraction` | `attraction` | 107 | 105 | 73.8 % | 75.2 % |
+| `trapped_piece` | `trappedPiece` | 33 | 80 | 100.0 % | 41.2 % |
+| `mate` | `mate` | 862 | 864 | 100.0 % | 99.8 % |
+| `back_rank_mate` | `backRankMate` | 40 | 72 | 100.0 % | 55.6 % |
+| `smothered_mate` | `smotheredMate` | 19 | 19 | 100.0 % | 100.0 % |

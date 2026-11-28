@@ -155,10 +155,10 @@ Additional rules:
 CMakeLists.txt            C++20 build (FetchContent chess-library, static MinGW, bin/ output)
 pyproject.toml            uv project, ruff/mypy/pytest config
 core/include/             eval_trace.hpp eval_params.hpp evaluator.hpp personality.hpp tt.hpp search.hpp uci_ext.hpp book.hpp
-                          bot_sampler.hpp analysis.hpp (analyses as structs) uci_parse.hpp (input parsing)
+                          bot_sampler.hpp analysis.hpp (analyses as structs) motifs.hpp (M16 tactical motifs) uci_parse.hpp (input parsing)
                           personality_json.hpp json.hpp (reader) json_writer.hpp (typed writer) diagnostics.hpp
 core/src/                 evaluator.cpp eval_params_default.inc (generated) search.cpp main.cpp json.cpp json_writer.cpp
-                          diagnostics.cpp book.cpp analysis.cpp uci_parse.cpp personality_json.cpp
+                          diagnostics.cpp book.cpp analysis.cpp motifs.cpp uci_parse.cpp personality_json.cpp
                           UciEngine by command group: uci_ext.cpp (loop, dispatch, go) uci_options.cpp (uci, setoption) uci_position.cpp
                           uci_analysis.cpp uci_bot.cpp uci_tools.cpp
 regence_sdk/              schemas.py engine_client.py engine_pool.py coach_interpreter.py coach_texts.py bot_selector.py fen.py pgn.py
@@ -170,12 +170,13 @@ tests/                    conftest.py test_smoke.py test_engine_uci.py test_eval
                           test_pgn.py test_dataset.py test_eval_params.py test_tune.py test_search_features.py test_report.py test_cli.py
                           test_book.py test_humanlike.py test_cpp_selftest.py test_release.py test_coachbench.py
                           test_cpp_unit.py test_properties.py (Hypothesis) test_mutate.py test_nightly.py (-m nightly)
-                          test_request_ids.py test_engine_pool.py test_protocol_version.py test_wheel.py
+                          test_request_ids.py test_engine_pool.py test_protocol_version.py test_wheel.py test_motifs.py test_motifbench.py
                           (+ cpp/: evaluator_instances.cpp = regence_selftest, unit_*.cpp = regence_unit (doctest);
                           raw_engine.py: line-level engine access for protocol tests)
                           (+ data/fastchess_games.pgn)
 tools/                    strength measurement: sprt.py pgn.py pins.py fetch.py build.py match.py campaign.py; release.py (tag-driven release);
                           coachbench.py (M15 coach metrics; golden set tests/data/coach_golden.json, baseline coachbench_baseline.json)
+                          motifbench.py (M16 motif recall/precision vs Lichess themes; tests/data/motif_puzzles.json, motifbench_baseline.json)
                           dataset.py tune.py (M10 tuning positions, Texel tuner); book.py humanlike.py (M11 human opening book, human-likeness)
                           (campaigns/*.json, syzygy_345.json; downloads in .cache/);
                           gui_games.py (GUI-style referee for pondering and clock tests); mutate.py (mutation testing)

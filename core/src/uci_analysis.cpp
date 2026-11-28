@@ -122,9 +122,11 @@ void UciEngine::cmd_analyze_move(const std::vector<std::string>& t) {
 
 void UciEngine::cmd_motifs(const std::vector<std::string>& t) {
     std::size_t i = 1;
+    const bool with_quiet = i < t.size() && lower(t[i]) == "quiet";
+    if (with_quiet) ++i;
     if (i < t.size()) {
         if (lower(t[i]) != "moves") {
-            emit_error("motifs", "unknown parameter: " + t[i] + " (usage: motifs [moves <m>...])");
+            emit_error("motifs", "unknown parameter: " + t[i] + " (usage: motifs [quiet] [moves <m>...])");
             return;
         }
         ++i;
@@ -141,10 +143,21 @@ void UciEngine::cmd_motifs(const std::vector<std::string>& t) {
         line.push_back(m);
         b.makeMove(m);
     }
+    // `quiet`: the line continues by the neutral quiescence search to a quiet leaf, like an analyze_move line.
+    std::vector<Move> extension;
+    if (with_quiet) {
+        const Personality saved = searcher_.personality();
+        searcher_.set_personality(Personality{});
+        extension = searcher_.quiescence_line(b);
+        searcher_.set_personality(saved);
+    }
     JsonWriter w;
     w.begin_object().field("fen", board_.getFen()).key("moves").begin_array();
     for (const Move& m : line) w.value(move_str(m));
+    w.end_array().key("quiet_moves").begin_array();
+    for (const Move& m : extension) w.value(move_str(m));
     w.end_array().key("motifs");
+    line.insert(line.end(), extension.begin(), extension.end());
     write_motifs(w, board_, line, detect_motifs(board_, line), chess960_);
     w.end_object();
     emit("motifs " + w.str());

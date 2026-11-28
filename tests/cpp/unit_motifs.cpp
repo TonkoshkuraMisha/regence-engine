@@ -91,6 +91,8 @@ TEST_CASE("fork: two targets and the line wins material") {
     CHECK(motifs_of(fen, "b5c7 e8e7 c7a8") == std::vector<std::string>{"fork@0:c7,a8,e8"});
     // The same move without the win of the rook in the line is not confirmed.
     CHECK(motifs_of(fen, "b5c7").empty());
+    // One attacked piece that is then won is not a fork.
+    CHECK(motifs_of("4k3/8/8/3n4/8/8/8/R3K3 w - - 0 1", "a1a5 e8e7 a5d5").empty());
 }
 
 TEST_CASE("pin: a new pin, or an attack on a pinned piece, that wins material") {
@@ -99,12 +101,17 @@ TEST_CASE("pin: a new pin, or an attack on a pinned piece, that wins material") 
     CHECK_FALSE(has(motifs_of("4k3/3q3p/8/1B6/P7/8/8/4K3 w - - 0 1", "e1e2 h7h6 b5d7 e8d7"), "pin@0"));
     // The pawn attacks the pinned knight.
     CHECK(has(motifs_of("4k3/3n4/8/1B2P3/8/8/8/4K3 w - - 0 1", "e5e6 e8e7 e6d7"), "pin@0:b5,d7,e8"));
+    // The bishop's only defender is the pinned knight, so Rxe5+ cannot be answered by Nxe5.
+    CHECK(motifs_of("4k3/3n4/8/1B2b3/8/8/8/4R1K1 w - - 0 1", "e1e5") == std::vector<std::string>{"pin@0:b5,d7,e8"});
+    // A pinned pawn is not reported.
+    CHECK_FALSE(has(motifs_of("4k3/3p4/8/8/8/8/8/4KB2 w - - 0 1", "f1b5 e8f8 b5d7"), "pin"));
 }
 
 TEST_CASE("skewer: the front piece moves and the one behind it is taken") {
     const std::vector<std::string> m = motifs_of("8/8/8/8/4k1q1/8/8/R3K3 w - - 0 1", "a1a4 e4e5 a4g4");
     CHECK(has(m, "skewer@0:a4,e4,g4"));
-    CHECK(has(m, "hanging_piece@2:g4"));
+    // The queen is undefended when it is taken, but the skewer won it: only a first move takes a hanging piece.
+    CHECK_FALSE(has(m, "hanging_piece"));
     // Without the capture behind the king there is no skewer.
     CHECK_FALSE(has(motifs_of("8/8/8/8/4k1q1/8/8/R3K3 w - - 0 1", "a1a4 e4e5 a4a5"), "skewer"));
 }
@@ -132,20 +139,25 @@ TEST_CASE("removal of the defender") {
 TEST_CASE("deflection: the defender takes the sacrifice and leaves the square it guarded") {
     const std::vector<std::string> m = motifs_of("4k3/8/5n2/7q/R7/8/4B3/6K1 w - - 0 1", "a4e4 f6e4 e2h5");
     CHECK(has(m, "deflection@0:e4,h5"));
-    CHECK(has(m, "hanging_piece@2:h5"));
+    CHECK_FALSE(has(m, "hanging_piece"));
     CHECK_FALSE(has(m, "attraction"));
+    // A check deflects the king from g7 (Lichess puzzle 002Mm): Qh8+ Ke7 Qxg7#.
+    CHECK(has(motifs_of("rn1qr1k1/ppp3pQ/3p1pP1/3Pp3/2P1P3/8/PP3PP1/R1B1K3 b Q - 2 16", "g8f8 h7h8 f8e7 h8g7"),
+              "deflection@1:h8,g7"));
 }
 
 TEST_CASE("attraction: the king takes the sacrifice and is checked on its new square") {
     const std::vector<std::string> m = motifs_of("3q2k1/8/8/4N3/8/8/8/6KR w - - 0 1", "h1h8 g8h8 e5f7 h8g8 f7d8");
     CHECK(has(m, "attraction@0:h8"));
     CHECK(has(m, "fork@2:f7,d8,h8"));
-    // The king is not a deflected defender.
+    // A king that takes the sacrifice is attracted, not deflected.
     CHECK_FALSE(has(m, "deflection"));
 }
 
 TEST_CASE("trapped piece: attacked, and every square it can reach is lost") {
     CHECK(has(motifs_of("k7/8/8/8/8/8/8/5K1n w - - 0 1", "f1g2 a8b8 g2h1"), "trapped_piece@0:h1"));
+    // Not taken at the next move: not reported.
+    CHECK_FALSE(has(motifs_of("k7/8/8/8/8/8/8/5K1n w - - 0 1", "f1g2 a8b8 g2g1"), "trapped_piece"));
     // The bishop on e5 guards g3, so the knight has a way out.
     CHECK_FALSE(has(motifs_of("k7/8/8/4b3/8/8/8/5K1n w - - 0 1", "f1g2 a8b8 g2h1"), "trapped_piece"));
 }
@@ -155,6 +167,10 @@ TEST_CASE("mates: back-rank and smothered patterns") {
           std::vector<std::string>{"mate@0:g8,a8", "back_rank_mate@0:g8,a8"});
     CHECK(motifs_of("6rk/6pp/7N/8/8/8/8/6K1 w - - 0 1", "h6f7") ==
           std::vector<std::string>{"mate@0:h8,f7", "smothered_mate@0:h8,f7"});
+    // f7 is free (only covered by the bishop): the king is not walled in by its own pieces.
+    CHECK(motifs_of("6k1/6pp/6B1/8/8/8/8/R5K1 w - - 0 1", "a1a8") == std::vector<std::string>{"mate@0:g8,a8"});
+    // The queen mates next to the king (supported by the rook): not a back-rank mate.
+    CHECK(motifs_of("6k1/6pp/8/8/5Q2/8/8/5RK1 w - - 0 1", "f4f8") == std::vector<std::string>{"mate@0:g8,f8"});
     // A rook mate along a file is not a back-rank mate.
     CHECK(motifs_of("k7/2K5/8/8/8/8/8/7R w - - 0 1", "h1a1") == std::vector<std::string>{"mate@0:a8,a1"});
 }

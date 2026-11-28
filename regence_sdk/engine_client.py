@@ -644,16 +644,23 @@ class EngineClient:
         return ReplayResult.model_validate(data)
 
     async def motifs(
-        self, line: Iterable[str], fen: str | None = None, moves: Iterable[str] | None = None
+        self,
+        line: Iterable[str],
+        fen: str | None = None,
+        moves: Iterable[str] | None = None,
+        *,
+        quiet: bool = False,
     ) -> MotifsResult:
         """Tactical motifs of ``line`` (UCI or SAN) played from the position ``fen`` + ``moves`` (ARCHITECTURE §6.7).
 
-        An illegal move raises :class:`EngineCommandError` naming its ply (counted from 1).
+        ``quiet`` continues the line by the quiescence search to a quiet leaf, as ``analyze_move`` does. An illegal
+        move raises :class:`EngineCommandError` naming its ply (counted from 1).
         """
         tokens = list(line)
+        command = "motifs" + (" quiet" if quiet else "") + (" moves " + " ".join(tokens) if tokens else "")
         async with self._lock:
             await self._position_locked(fen, moves)
-            data = await self._json_command("motifs" + (" moves " + " ".join(tokens) if tokens else ""), "motifs")
+            data = await self._json_command(command, "motifs")
         return MotifsResult.model_validate(data)
 
     async def load_book(self, path: str | os.PathLike[str] | None) -> None:

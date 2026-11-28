@@ -35,7 +35,7 @@ async def test_motifs_command_reports_the_motifs_of_a_line(raw: RawEngine) -> No
     await raw.send("motifs moves b5c7 e8e7 c7a8")
     line, _ = await raw.expect("motifs ")
     assert line == (
-        'motifs {"fen":"r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1","moves":["b5c7","e8e7","c7a8"],"motifs":['
+        'motifs {"fen":"r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1","moves":["b5c7","e8e7","c7a8"],"quiet_moves":[],"motifs":['
         '{"motif":"fork","ply":0,"side":"white","move":"b5c7","san":"Nc7+","squares":["c7","a8","e8"]}]}'
     )
 
@@ -56,6 +56,7 @@ async def test_motifs_accepts_san_and_keeps_the_position(raw: RawEngine) -> None
         ("motifs moves b5c7 e8e9", "ply 2: illegal move e8e9"),
         ("motifs moves Nb5", "ply 1: illegal move Nb5"),
         ("motifs foo", "unknown parameter: foo"),
+        ("motifs quiet foo", "unknown parameter: foo"),
     ],
 )
 async def test_motifs_errors_name_the_problem(raw: RawEngine, command: str, message: str) -> None:
@@ -64,6 +65,17 @@ async def test_motifs_errors_name_the_problem(raw: RawEngine, command: str, mess
     data = _payload((await raw.expect("error "))[0], "error")
     assert data["command"] == "motifs"
     assert message in str(data["message"])
+
+
+async def test_motifs_quiet_continues_the_line_to_a_quiet_leaf(engine: EngineClient) -> None:
+    # The fork without the capture of the rook is not confirmed; the quiescence search plays Nxa8.
+    plain = await engine.motifs(["b5c7", "e8e7"], fen=FORK_FEN)
+    assert plain.quiet_moves == []
+    assert plain.motifs == []
+    quiet = await engine.motifs(["b5c7", "e8e7"], fen=FORK_FEN, quiet=True)
+    assert quiet.moves == ["b5c7", "e8e7"]
+    assert quiet.quiet_moves[0] == "c7a8"
+    assert quiet.motifs == [Motif.model_validate(FORK)]
 
 
 async def test_motifs_without_moves_is_empty(raw: RawEngine) -> None:

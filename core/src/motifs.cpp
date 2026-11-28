@@ -244,21 +244,14 @@ private:
     }
 
     void hanging_piece(int k) {
+        // Only S's first move of the line: later captures of undefended pieces collect what a tactic won.
+        if (k > 1) return;
         const Step& st = steps_[k];
         if (!st.capture) return;
         const PieceType ct = st.captured;
         if (ct == PieceType::PAWN || ct == PieceType::KING || ct == PieceType::NONE) return;
-        const Color e = ~st.side;
-        if (defended(st.before, e, st.captured_sq)) return;
-        if (k > 0) {
-            const Step& prev = steps_[k - 1];
-            if (prev.capture && prev.dest == st.captured_sq) return;  // a recapture
-            const Piece there = prev.before.at(Square(st.captured_sq));
-            const bool already = there != Piece::NONE && there.color() == e &&
-                                 defended(prev.before, st.side, st.captured_sq) &&
-                                 !defended(prev.before, e, st.captured_sq);
-            if (already) return;  // S's own earlier move won it, E's last move did not leave it hanging
-        }
+        if (defended(st.before, ~st.side, st.captured_sq)) return;
+        if (k == 1 && steps_[0].capture && steps_[0].dest == st.captured_sq) return;  // a recapture
         if (confirms(k, 200)) add(MotifKind::HANGING_PIECE, k, {st.captured_sq});
     }
 
@@ -281,22 +274,42 @@ private:
         const Step& st = steps_[k];
         const std::vector<int> t = targets(st);
         if (t.size() < 2 || !confirms(k, 200)) return;
+        // One of the forked pieces (not the king) is taken by S at its next or second next move.
+        const bool wins = std::any_of(t.begin(), t.end(), [&](int sq) {
+            return st.after.at(Square(sq)).type() != PieceType::KING && captured_soon(k, sq);
+        });
+        if (!wins) return;
         std::vector<int> squares{st.dest};
         squares.insert(squares.end(), t.begin(), t.end());
         add(MotifKind::FORK, k, squares);
     }
 
+    // S captures on `sq` at ply k+2 or k+4.
+    [[nodiscard]] bool captured_soon(int k, int sq) const {
+        for (const int j : {k + 2, k + 4})
+            if (has_step(j) && steps_[j].capture && steps_[j].captured_sq == sq) return true;
+        return false;
+    }
+
     void pin(int k) {
         const Step& st = steps_[k];
-        const std::vector<Pin> now = pins_of(st.after, st.side);
+        std::vector<Pin> now = pins_of(st.after, st.side);
+        // A pinned pawn is not what a coach names.
+        now.erase(std::remove_if(now.begin(), now.end(),
+                                 [&](const Pin& p) { return st.after.at(Square(p.pinned)).type() == PieceType::PAWN; }),
+                  now.end());
         if (now.empty() || !confirms(k, 100)) return;
         const std::vector<Pin> before = pins_of(st.before, st.side);
+        // (a) A new pin whose piece is won soon after, or that E cannot break with its reply.
+        const std::vector<Pin> later = has_step(k + 1) ? pins_of(steps_[k + 1].after, st.side) : std::vector<Pin>{};
         for (const Pin& p : now) {
-            if (std::find(before.begin(), before.end(), p) == before.end()) {
+            const bool stands = std::find(later.begin(), later.end(), p) != later.end();
+            if (std::find(before.begin(), before.end(), p) == before.end() && (captured_soon(k, p.pinned) || stands)) {
                 add(MotifKind::PIN, k, {p.pinner, p.pinned, p.behind});
                 return;
             }
         }
+        // (b) The moved piece attacks a pinned piece that is worth more or not defended.
         const Color e = ~st.side;
         const int mover = value_of(st.after.at(Square(st.dest)).type());
         const Bitboard attacked = piece_attacks(st.after, st.dest);
@@ -305,6 +318,21 @@ private:
             if (value_of(st.after.at(Square(p.pinned)).type()) > mover || !defended(st.after, e, p.pinned)) {
                 add(MotifKind::PIN, k, {p.pinner, p.pinned, p.behind});
                 return;
+            }
+        }
+        // (c) The moved piece stands where only a piece pinned to the king could take it.
+        if (!attackers_of(st.after, e, st.dest).empty()) {
+            Movelist replies;
+            movegen::legalmoves(replies, st.after);
+            const bool takes =
+                std::any_of(replies.begin(), replies.end(), [&](const Move& m) { return m.to().index() == st.dest; });
+            if (takes) return;
+            for (const Pin& p : now) {
+                const bool royal = st.after.at(Square(p.behind)).type() == PieceType::KING;
+                if (royal && attackers_of(st.after, e, st.dest).check(p.pinned)) {
+                    add(MotifKind::PIN, k, {p.pinner, p.pinned, p.behind});
+                    return;
+                }
             }
         }
     }
@@ -379,6 +407,7 @@ private:
         if (x == st.captured_sq || target == Piece::NONE || target.color() != e || target.type() == PieceType::KING)
             return;
         if (!piece_attacks(st.before, st.captured_sq).check(x)) return;
+        if (value_of(st.moved) < value_of(st.captured)) return;  // winning the defender outright is not the point
         if (attackers_of(st.before, e, x) != Bitboard::fromSquare(st.captured_sq)) return;
         if (confirms(k, 200)) add(MotifKind::REMOVAL_OF_DEFENDER, k, {st.captured_sq, x});
     }
@@ -388,9 +417,11 @@ private:
         if (!has_step(k + 2)) return;
         const Step& reply = steps_[k + 1];
         const Step& next = steps_[k + 2];
-        if (!reply.capture || reply.captured_sq != st.dest || reply.moved == PieceType::KING) return;
+        // A forcing move (a check or a capture); a king that takes the sacrifice is attracted, not deflected.
+        if (!st.capture && !st.after.inCheck()) return;
+        if (reply.moved == PieceType::KING && reply.capture && reply.captured_sq == st.dest) return;
         const int z = next.dest;
-        if (z == st.dest) return;
+        if (z == st.dest || z == reply.dest) return;
         if (!piece_attacks(reply.before, reply.from).check(z) || piece_attacks(reply.after, reply.dest).check(z))
             return;
         if (!next.capture && !next.after.inCheck()) return;
@@ -445,6 +476,10 @@ private:
                 }
             }
             if (escape || !confirms(k, 200)) continue;
+            // The piece is taken at S's next move, where it stands or where it went.
+            if (!has_step(k + 2)) continue;
+            const int there = has_step(k + 1) && steps_[k + 1].from == x ? steps_[k + 1].dest : x;
+            if (!steps_[k + 2].capture || steps_[k + 2].captured_sq != there) continue;
             trapped_.emplace_back(x, static_cast<int>(pt));
             add(MotifKind::TRAPPED_PIECE, k, {x});
             return;
@@ -469,7 +504,9 @@ private:
             int rank_checker = -1;
             for (const int c : checkers) {
                 const PieceType pt = b.at(Square(c)).type();
-                if ((pt == PieceType::ROOK || pt == PieceType::QUEEN) && (c >> 3) == back) rank_checker = c;
+                const bool adjacent = attacks::king(Square(king)).check(c);
+                if ((pt == PieceType::ROOK || pt == PieceType::QUEEN) && (c >> 3) == back && !adjacent)
+                    rank_checker = c;
             }
             const int second = e == Color::WHITE ? 1 : 6;
             bool blocked = rank_checker >= 0;
@@ -480,7 +517,7 @@ private:
                 const Piece p = b.at(Square(sq));
                 const bool own = p != Piece::NONE && p.color() == e;
                 occupied = occupied || own;
-                blocked = own || defended(b, st.side, sq);
+                blocked = own;
             }
             if (blocked && occupied) add(MotifKind::BACK_RANK_MATE, k, {king, rank_checker});
         }
