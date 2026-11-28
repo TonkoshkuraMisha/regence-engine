@@ -2,15 +2,22 @@
 
     uv run python -m tools.motifbench build [--puzzles URL|FILE] [--count 3000]   # tests/data/motif_puzzles.json
     uv run python -m tools.motifbench run [--write-baseline FILE]                  # recall and precision per motif
+    uv run python -m tools.motifbench run --analyze-depth 10 [--jobs 4]           # the same through analyze_move
 
 `run` sends every puzzle's position and its whole solution line (the opponent's move that allowed the tactic, then
 the solution) to the engine's `motifs` command and counts, per motif, the puzzles where the solver's side shows the
 motif and the puzzles Lichess tagged with the matching theme. One engine process, no search: a few seconds.
+
+With `--analyze-depth` the engine finds the line itself, as when coaching a game: `analyze_move` of the opponent's
+move at that depth, then (a) the motifs the solver's side makes in the played line and (b) the motifs the coach
+names for it (`tactics` of kind threat or allowed; a forced mate against the mover counts as `mate`). This depends
+on the search, so it has no baseline; the numbers are recorded in TODO.md (M16).
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import datetime
 import json
 import subprocess
@@ -20,8 +27,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from regence_sdk import CoachInterpreter, EngineClient
 from regence_sdk.engine_client import find_engine_binary
-from regence_sdk.schemas import MotifsResult
+from regence_sdk.schemas import AnalyzeMoveResult, MotifsResult
 from tools.coachbench import (
     MAX_RATING,
     MIN_PLAYS,
@@ -30,6 +38,7 @@ from tools.coachbench import (
     PUZZLE_URL,
     open_puzzles,
     parse_puzzle,
+    run_pool,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -157,13 +166,39 @@ def run_engine(puzzles: Sequence[MotifPuzzle], engine: Path) -> list[MotifsResul
     return results
 
 
+def analysis_motifs(raw: AnalyzeMoveResult) -> set[str]:
+    """Motifs the solver's side (the opponent of the move judged) makes in the played line of an analysis."""
+    if raw.motifs is None:
+        return set()
+    return {m.motif for m in raw.motifs.played if m.side != raw.side_to_move}
+
+
+def coach_motifs(raw: AnalyzeMoveResult) -> set[str]:
+    """Motifs the coach names for the move: threats and allowed tactics; a forced mate against the mover."""
+    e = CoachInterpreter().interpret(raw)
+    named: set[str] = {t.motif for t in e.tactics if t.kind in ("threat", "allowed") and t.motif is not None}
+    if raw.played.mate is not None and raw.played.mate < 0:
+        named.add("mate")
+    return named
+
+
+async def analyze_all(puzzles: Sequence[MotifPuzzle], depth: int, jobs: int, engine: Path) -> list[AnalyzeMoveResult]:
+    """`analyze_move` of each puzzle's first move (the mistake), after `ucinewgame`, over `jobs` engines."""
+
+    async def work(client: EngineClient, p: MotifPuzzle) -> AnalyzeMoveResult:
+        await client.new_game()
+        return await client.analyze_move(p.moves[0], p.fen, depth=depth, multipv=1)
+
+    return await run_pool(puzzles, work, jobs=jobs, engine=engine, hash_mb=16, label="analyze_move")
+
+
 def _cell(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.1f} %"
 
 
-def table(bench: MotifBench) -> str:
+def table(bench: MotifBench, source: str = "solution lines") -> str:
     lines = [
-        f"Motifs on {bench.puzzles:,} Lichess puzzles (solution lines):",
+        f"Motifs on {bench.puzzles:,} Lichess puzzles ({source}):",
         "",
         "| Motif | Lichess theme | Tagged | Found | Recall | Precision |",
         "|---|---|---|---|---|---|",
@@ -207,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--set", type=Path, default=PUZZLES)
     r.add_argument("--engine", type=Path, default=None)
     r.add_argument("--write-baseline", type=Path, default=None)
+    r.add_argument("--analyze-depth", type=int, default=None, help="find the lines with analyze_move at this depth")
+    r.add_argument("--jobs", type=int, default=4, help="engine processes for --analyze-depth")
     args = parser.parse_args(argv)
 
     if args.command == "build":
@@ -229,6 +266,13 @@ def main(argv: list[str] | None = None) -> int:
 
     puzzle_set = read_set(args.set)
     engine = args.engine or find_engine_binary()
+    if args.analyze_depth is not None:
+        raws = asyncio.run(analyze_all(puzzle_set.puzzles, args.analyze_depth, args.jobs, engine))
+        depth = f"analyze_move depth {args.analyze_depth}"
+        print(table(score(puzzle_set.puzzles, [analysis_motifs(r) for r in raws]), f"{depth}, played line"))
+        print()
+        print(table(score(puzzle_set.puzzles, [coach_motifs(r) for r in raws]), f"{depth}, named by the coach"))
+        return 0
     results = run_engine(puzzle_set.puzzles, engine)
     bench = score(puzzle_set.puzzles, [solver_motifs(x) for x in results])
     print(table(bench))

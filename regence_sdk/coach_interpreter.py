@@ -73,9 +73,19 @@ def _piece(letter: str | None) -> PieceName:
     return _PIECE_NAMES.get(letter.lower(), "piece") if letter else "piece"
 
 
+# Within one ply the more specific motif is named: a double or discovered check is also a discovered attack.
+_SPECIFIC_FIRST = ("double_check", "discovered_check")
+
+
+def _rank(m: Motif) -> tuple[int, int, int, int]:
+    specific = _SPECIFIC_FIRST.index(m.motif) if m.motif in _SPECIFIC_FIRST else len(_SPECIFIC_FIRST)
+    return (0 if m.motif in MATE_PATTERNS else 1, m.ply, specific, MOTIF_NAMES.index(m.motif))
+
+
 def _first(motifs: Iterable[Motif], keep: Callable[[Motif], bool]) -> Motif | None:
+    """The motif the coach names (ARCHITECTURE §7): a mate pattern first, then by ply and specificity."""
     chosen = [m for m in motifs if m.motif in COACH_MOTIFS and keep(m)]
-    return min(chosen, key=lambda m: (m.ply, MOTIF_NAMES.index(m.motif)), default=None)
+    return min(chosen, key=_rank, default=None)
 
 
 __all__ = [
@@ -280,7 +290,8 @@ class CoachInterpreter:
         reply = raw.played.pv[1] if len(raw.played.pv) > 1 else None
         if t is None or t.gain_cp < self.t.threat_min_cp or reply != t.move:
             return None
-        motif = _first(t.motifs, lambda m: m.ply == 0)
+        mover = raw.side_to_move
+        motif = _first(t.motifs, lambda m: m.side != mover and (m.ply == 0 or m.motif in MATE_PATTERNS))
         return TacticInsight(
             motif=motif.motif if motif else None,
             kind="threat",

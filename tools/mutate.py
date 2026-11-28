@@ -317,6 +317,14 @@ MUTANTS: tuple[Mutant, ...] = (
         (UNIT,),
         "a piece that was already attacked counts as trapped by the next move",
     ),
+    Mutant(
+        "coach-specific-check-first",
+        "regence_sdk/coach_interpreter.py",
+        '_SPECIFIC_FIRST = ("double_check", "discovered_check")',
+        "_SPECIFIC_FIRST: tuple[str, ...] = ()",
+        ("tests/test_coach_tactics.py",),
+        "a double check is named as a plain discovered attack",
+    ),
 )
 
 

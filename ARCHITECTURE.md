@@ -524,15 +524,18 @@ threat of the position before the move (null-move search).
     (a mate itself is the mate insight above). *Allowed*: the first such motif of the played line made by the
     opponent at ply 1 or 3 (the two replies to the played move; mate patterns at any ply). *Missed*: the first such
     motif of the best line made by the mover at ply 0 or 2, unless the played line has the same motif made by the
-    mover. "First" orders by ply, then by the table of §6.7. The message names the move, the squares and the
+    mover. "First": a mate pattern (`back_rank_mate`, `smothered_mate`) before anything else (the line ends in it),
+    then by ply, then the more specific motif first (`double_check`, then `discovered_check`, which are also
+    discovered attacks), then the table of §6.7 (measured through `analyze_move`, §11.4: by table order alone the coach
+    never named a discovered or double check). The message names the move, the squares and the
     pieces (`coach_texts.py`, both languages). When no mate is involved and `tactics` is not empty, the second
     sentence of `summary` is the first tactic's message instead of the first insight's: the motif comes first, the
     `delta_trace` domains stay in `insights` as supporting detail. The classification, `motif` (tactical /
     positional) and `insights` do not change, so the M15 metrics (§11.2) do not either.
   - **Ignored threat** (kind `"threat"`, listed first): the played move is an inaccuracy or worse, `threat.gain_cp`
     ≥ 100 and the opponent's reply in the played line (`played.pv[1]`) is the threat move. The message names the
-    threat move and, when the threat line has one at ply 0, the named motif of it ("the move ignores the threat
-    Nc7+ (a fork)"). An *allowed* motif made by that same move is then not listed again.
+    threat move and, when the threat line has one, the named motif the opponent makes at ply 0 or a mate pattern
+    it ends in ("the move ignores the threat Nc7+ (a fork)"; same order as above). An *allowed* motif made by that same move is then not listed again.
   - Language: `CoachInterpreter(language="ru" | "en")`, Russian by default. The language changes only the words: the
     classification, motif, root causes and their order are the same. Every phrase lives in `regence_sdk/coach_texts.py`
     (`RussianTexts`, `EnglishTexts`, one method per phrase, the `CoachTexts` protocol). English writes pawns with a

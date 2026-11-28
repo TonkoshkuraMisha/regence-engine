@@ -431,6 +431,7 @@ uv run python -m tools.coachbench build --games .cache/humanlike/positions4000.j
 uv run python -m tools.motifbench run                     # таблица полноты и точности по мотивам
 uv run python -m tools.motifbench run --write-baseline tests/data/motifbench_baseline.json   # после изменения правил
 uv run python -m tools.motifbench build                   # пересобрать набор из базы задач Lichess
+uv run python -m tools.motifbench run --analyze-depth 10  # то же, но вариант ищет сам движок (analyze_move), около 40 с
 ```
 
 `tests/test_motifbench.py` падает, когда числа отличаются от `tests/data/motifbench_baseline.json`: изменение правил мотивов всегда осознанное.

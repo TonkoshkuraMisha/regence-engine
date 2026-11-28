@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from pathlib import Path
 
@@ -120,3 +121,17 @@ def test_detector_matches_the_committed_baseline(engine_path: Path) -> None:
 def test_score_model_rejects_unknown_fields() -> None:
     with pytest.raises(ValueError, match="extra"):
         MotifScore.model_validate({"motif": "fork", "theme": "fork", "tagged": 1, "found": 1, "both": 1, "x": 0})
+
+
+def test_analyze_mode_finds_the_fork_the_mistake_allows(engine_path: Path) -> None:
+    """`run --analyze-depth`: the engine finds the line itself; the coach names what it finds."""
+    puzzle = MotifPuzzle(
+        id="x", fen="r3k3/7p/8/1N6/8/8/8/4K3 b - - 0 1", moves=["h7h6", "b5c7"], themes=["fork"], rating=1500
+    )
+    raws = asyncio.run(motifbench.analyze_all([puzzle, puzzle], depth=6, jobs=2, engine=engine_path))
+    assert len(raws) == 2
+    assert raws[0].model_copy(update={"time_ms": 0}) == raws[1].model_copy(update={"time_ms": 0})  # after ucinewgame
+    assert "fork" in motifbench.analysis_motifs(raws[0])
+    assert motifbench.coach_motifs(raws[0]) == {"fork"}  # named as the ignored threat Nc7+ (a fork)
+    bench = score([puzzle], [motifbench.coach_motifs(raws[0])])
+    assert next(s for s in bench.scores if s.motif == "fork").recall == 100.0

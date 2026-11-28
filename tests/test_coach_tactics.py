@@ -99,6 +99,30 @@ async def test_an_engine_without_motifs_gives_no_tactics(engine: EngineClient) -
     assert e.summary == CoachInterpreter().interpret(raw).summary.split(". ")[0] + ". " + e.insights[0].message
 
 
+def test_a_mate_pattern_and_the_more_specific_check_are_named_first() -> None:
+    from regence_sdk.coach_interpreter import _first
+    from regence_sdk.schemas import Motif
+
+    def motif(name: str, ply: int) -> Motif:
+        return Motif.model_validate(
+            {"motif": name, "ply": ply, "side": "white", "move": "e4f6", "san": "Nf6+", "squares": [], "pieces": []}
+        )
+
+    same_ply = [motif("discovered_attack", 1), motif("discovered_check", 1), motif("double_check", 1)]
+    chosen = _first(same_ply, lambda m: True)
+    assert chosen is not None
+    assert chosen.motif == "double_check"
+    chosen = _first(same_ply[:2], lambda m: True)
+    assert chosen is not None
+    assert chosen.motif == "discovered_check"
+    chosen = _first([motif("fork", 1), motif("smothered_mate", 5)], lambda m: True)
+    assert chosen is not None
+    assert chosen.motif == "smothered_mate"
+    chosen = _first([motif("pin", 3), motif("fork", 1)], lambda m: True)
+    assert chosen is not None
+    assert chosen.motif == "fork"
+
+
 def test_the_coach_names_only_reliable_motifs() -> None:
     assert set(MOTIF_NAMES) >= COACH_MOTIFS
     # Below 50 % precision against the Lichess tags (ARCHITECTURE §11.4): not named.
