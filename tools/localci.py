@@ -16,7 +16,8 @@ with the commands of `tools/localci_linux.sh`: `linux` (the manylinux_2_28 image
 pytest with the coverage floor), `sanitizers` (Ubuntu 24.04, GCC, ASan + UBSan, bench and pytest) and `libfuzzer`
 (Ubuntu 24.04, Clang). The Ubuntu image `regence-localci:ubuntu-24.04` is built once from `UBUNTU_DOCKERFILE`;
 uv's cache lives in the Docker volume `regence-localci-uv`; sanitizer logs and fuzz artifacts are copied to
-`.cache/localci/<step>/`.
+`.cache/localci/<step>/`. Each Docker step first asks `docker info`: without the CLI, or with a daemon that is not
+running (Docker Desktop not started), it fails at once with that reason instead of a `docker run` error.
 When `g++`, `cmake` or `ninja` is not on PATH, the WinGet locations of CLAUDE.md §1 are added for the steps.
 Exit code: 0 every step passed, 1 a step failed, 2 a bad option.
 """
@@ -40,6 +41,7 @@ from tools.build import expected_bench
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / ".cache" / "localci"
 STEP_TIMEOUT_S = 1800.0
+DOCKER_INFO_TIMEOUT_S = 60.0  # a daemon that is still starting answers within seconds
 TAIL_LINES = 25
 PERFT5_NODES = 4865609
 EXE = ".exe" if sys.platform == "win32" else ""
@@ -258,10 +260,35 @@ def _ubuntu_image(env: Mapping[str, str]) -> Outcome:
     return Outcome(proc.returncode == 0, proc.stdout + proc.stderr)
 
 
+def docker_problem(env: Mapping[str, str], docker: Sequence[str] = ("docker",)) -> str | None:
+    """Why the Docker steps cannot run (no CLI, or a daemon that is not up), or None when `docker info` answers."""
+    if shutil.which(docker[0], path=env.get("PATH")) is None:
+        return "command not found: docker (install Docker Desktop, or run without --linux)"
+    start = "start Docker Desktop (or the docker service) and wait until `docker info` answers"
+    try:
+        proc = subprocess.run(
+            [*docker, "info", "--format", "{{.ServerVersion}}"],
+            env=dict(env),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=DOCKER_INFO_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return f"the Docker daemon does not answer `docker info` in {DOCKER_INFO_TIMEOUT_S:.0f} s: {start}"
+    if proc.returncode != 0:
+        detail = (proc.stderr.strip() or proc.stdout.strip()).splitlines()
+        return "\n".join([f"the Docker daemon is not running: {start}", *detail[-3:]])
+    return None
+
+
 def docker_job(job: str, image: str) -> Callable[[Mapping[str, str]], Outcome]:
     def run(env: Mapping[str, str]) -> Outcome:
-        if shutil.which("docker", path=env.get("PATH")) is None:
-            return Outcome(False, "command not found: docker (install Docker Desktop, or run without --linux)")
+        problem = docker_problem(env)
+        if problem is not None:
+            return Outcome(False, problem)
         log = ""
         if image == UBUNTU_IMAGE:
             built = _ubuntu_image(env)

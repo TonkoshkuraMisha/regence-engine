@@ -154,6 +154,48 @@ def test_docker_command_copies_the_tree_and_runs_the_job_script() -> None:
     assert any(a.endswith(":/out") for a in argv)  # sanitizer logs and fuzz artifacts come back
 
 
+def _fake_docker(code: str) -> tuple[str, ...]:
+    """A stand-in for the docker CLI: a Python process that runs `code` (`docker info` arguments are ignored)."""
+    return (sys.executable, "-c", code)
+
+
+def test_docker_problem_tells_a_missing_cli_from_a_stopped_daemon() -> None:
+    env = dict(os.environ)
+    assert localci.docker_problem(env, _fake_docker("print('29.9.3')")) is None
+    missing = localci.docker_problem(env, ("no-such-docker-regence",))
+    assert missing is not None
+    assert missing.startswith("command not found: docker")
+    # Docker Desktop installed but not started: `docker info` fails and its error is kept under the hint.
+    error = "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine"
+    stopped = localci.docker_problem(env, _fake_docker(f"import sys; sys.exit({error!r})"))
+    assert stopped is not None
+    assert stopped.startswith("the Docker daemon is not running")
+    assert "start Docker Desktop" in stopped
+    assert error in stopped
+
+
+def test_docker_problem_gives_up_on_a_daemon_that_does_not_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(localci, "DOCKER_INFO_TIMEOUT_S", 0.5)
+    hung = localci.docker_problem(dict(os.environ), _fake_docker("import time; time.sleep(30)"))
+    assert hung is not None
+    assert hung.startswith("the Docker daemon does not answer")
+
+
+def test_a_docker_step_without_a_daemon_fails_before_docker_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No `docker build` or `docker run` (and no raw pipe error) when the daemon is down."""
+    calls: list[str] = []
+
+    def build(env: Mapping[str, str]) -> Outcome:
+        calls.append("build")
+        return Outcome(True)
+
+    monkeypatch.setattr(localci, "docker_problem", lambda env: "the Docker daemon is not running: start it")
+    monkeypatch.setattr(localci, "_ubuntu_image", build)
+    out = localci.docker_job("sanitizers", localci.UBUNTU_IMAGE)(dict(os.environ))
+    assert out == Outcome(False, "the Docker daemon is not running: start it")
+    assert calls == []
+
+
 def test_unexpected_dlls_follow_the_static_linking_rule() -> None:
     objdump = (
         "\tDLL Name: KERNEL32.dll\n\tDLL Name: api-ms-win-crt-runtime-l1-1-0.dll\n"
