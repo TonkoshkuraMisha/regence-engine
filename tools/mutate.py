@@ -341,6 +341,14 @@ MUTANTS: tuple[Mutant, ...] = (
         ("tests/test_training.py",),
         "a wrong answer keeps the exercise in its box instead of starting again",
     ),
+    Mutant(
+        "lichess-rate-limit-wait",
+        "regence_sdk/lichess.py",
+        "            if e.code == 429 and attempt == 0:",
+        "            if e.code == 429 and attempt < 0:",
+        ("tests/test_lichess.py",),
+        "a rate-limited request fails at once instead of waiting a minute and retrying",
+    ),
 )
 
 

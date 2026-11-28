@@ -621,6 +621,15 @@ Not detected yet (planned in M16): overloaded defender, interference, clearance 
     `regence-coach review <training.pgn> --list` prints the due exercises (number, FEN, mistake) and
     `regence-coach review <training.pgn> <n> right|wrong` records the answer to the n-th due one (1-based) and
     rewrites the file.
+- **Lichess import** (M18, `regence_sdk/lichess.py`, standard library only): `fetch_games(username, max_games=20,
+  *, rated_only=True, perf=None, opener=urlopen) → str` downloads the player's latest games as PGN from the public
+  API `GET https://lichess.org/api/games/user/{username}` with `max`, `rated`, `perfType` (e.g. `blitz,rapid`),
+  `clocks=true` (the `[%clk]` comments the profile uses), `evals=false`, `opening=false`, header
+  `Accept: application/x-chess-pgn` and a generic `User-Agent`. No token, no credentials, nothing stored. The username
+  must match `[A-Za-z0-9_-]{2,30}`; HTTP 404 raises `LichessError("no such player")`; HTTP 429 (rate limit) waits
+  60 s once, as the API asks, then raises `LichessError` if limited again. This request is the only data that
+  leaves the machine. Command line: `regence-coach fetch <username> [--max 20] [--perf blitz,rapid] [--casual]
+  [-o games.pgn]` (stdout by default); exit 4 on a Lichess error.
 - Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 10] [--multipv 3] [--side white|black] [--lang ru|en]
   [--engine PATH]`
   (`regence_sdk/cli.py`, also `python -m regence_sdk.cli`): every game of the file is coached (`coach_game`), its

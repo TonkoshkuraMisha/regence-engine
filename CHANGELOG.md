@@ -29,6 +29,8 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 - Training from the player's own mistakes: `regence-coach train games.pgn --player NAME -o training.pgn` writes
   "find the best move" exercises (PGN from the position before each mistake or blunder) with spaced-repetition
   tags in the file; `regence-coach review training.pgn --list` / `<n> right|wrong` drills them.
+- `regence-coach fetch <lichess username>` downloads a player's latest games with clocks from the public Lichess
+  API (no token, standard library only, one wait and retry on a rate limit).
 - Tactical motifs (protocol 1.2, ARCHITECTURE §6.7): `analyze_move` reports the motifs of the best and of the played
   line (`motifs`), and the engine command `motifs [moves …]` those of any line: hanging piece, fork, pin, skewer,
   discovered attack and check, double check, removal of the defender, deflection, attraction, trapped piece, mate,

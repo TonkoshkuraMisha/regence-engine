@@ -5,6 +5,7 @@ regence-coach profile <games.pgn> [--player NAME] [--depth 10] [--multipv 3] [--
 regence-coach train <games.pgn> --player NAME [-o training.pgn] [--depth 10] [--multipv 3] [--lang ru|en]
                     [--engine PATH]
 regence-coach review <training.pgn> (--list | <n> right|wrong)
+regence-coach fetch <lichess username> [--max 20] [--perf blitz,rapid] [--casual] [-o games.pgn]
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pathlib import Path
 from .coach_interpreter import CoachInterpreter
 from .coach_texts import LANGUAGES, Language
 from .engine_client import EngineClient, EngineNotFoundError, find_engine_binary
+from .lichess import LichessError, fetch_games
 from .pgn import CoachedGame, PgnError, PgnGame, coach_game, parse_pgn, write_pgn
 from .profile import player_profile, player_side
 from .report import game_report, report_tags
@@ -26,6 +28,7 @@ from .training import due, exercises, merge, review
 EXIT_BAD_PGN = 1
 EXIT_NO_ENGINE = 2
 EXIT_NO_PLAYER = 3
+EXIT_LICHESS = 4
 
 
 def annotate(game: PgnGame, summary: list[str], tags: list[tuple[str, str]]) -> PgnGame:
@@ -183,8 +186,33 @@ def review_main(argv: list[str]) -> int:
     return 0
 
 
+def fetch_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="regence-coach fetch", description="a player's latest games from Lichess")
+    parser.add_argument("username", help="Lichess username")
+    parser.add_argument("--max", type=int, default=20, help="number of games (default: 20)")
+    parser.add_argument("--perf", help="game speeds, e.g. blitz,rapid (default: all)")
+    parser.add_argument("--casual", action="store_true", help="include casual games (default: rated only)")
+    parser.add_argument("-o", "--out", type=Path, help="output PGN file (default: stdout)")
+    args = parser.parse_args(argv)
+    try:
+        text = fetch_games(args.username, args.max, rated_only=not args.casual, perf=args.perf)
+    except LichessError as e:
+        print(str(e), file=sys.stderr)
+        return EXIT_LICHESS
+    if args.out is None:
+        sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]  # sys.stdout is a TextIOWrapper here
+        sys.stdout.write(text)
+    else:
+        args.out.write_text(text, encoding="utf-8", newline="\n")
+    count = text.count("[Event ")
+    print(f"{count} games of {args.username}", file=sys.stderr)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args_in = sys.argv[1:] if argv is None else argv
+    if args_in[:1] == ["fetch"]:
+        return fetch_main(args_in[1:])
     if args_in[:1] == ["profile"]:
         return profile_main(args_in[1:])
     if args_in[:1] == ["train"]:
