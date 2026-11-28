@@ -3,7 +3,7 @@
 An explainable chess engine for **coaching** and **human-like bots**:
 
 - a **C++20 core**: hand-crafted tapered evaluation whose score decomposes *exactly* into 8 positional domains (`EvalTrace`), and a PVS search with transposition table, quiescence + SEE, MultiPV and aspiration windows;
-- a **Python 3.12 async SDK** (`regence_sdk`): a coach that explains moves **in Russian or English** (`CoachInterpreter(language="en")`), and stylized bots (Tal, Petrosian, Capablanca, Kasparov, a 1400 club player) that play with their own evaluation and human-like randomness.
+- a **Python 3.12 async SDK** (`regence_sdk`): a coach that explains moves **in Russian or English** (`CoachInterpreter(language="en")`) and names the tactic behind them (fork, pin, skewer, hanging piece, ignored threat, …), player profiles and training sets built from a player's own games, and stylized bots (Tal, Petrosian, Capablanca, Kasparov, a 1400 club player) that play with their own evaluation and human-like randomness.
 
 The full specification is in [`ARCHITECTURE.md`](ARCHITECTURE.md); the roadmap and verification evidence are in [`TODO.md`](TODO.md). A complete practical guide in Russian (how it works, build, use, test, measure strength, release, deploy) is in [`docs/GUIDE.md`](docs/GUIDE.md).
 
@@ -71,7 +71,7 @@ Qe4+ — грубая ошибка: на 9,6 пешки слабее, чем Qe6
   threats: -45 сп — Qe4+ даёт сопернику больше угроз, чем Qe6+.
 ```
 
-The verdict (`MoveExplanation`) contains the classification (best / excellent / good / inaccuracy / mistake / blunder), the expected-score loss, a tactical/positional motif, per-domain `term_deltas`, root causes in words and both lines in SAN.
+The verdict (`MoveExplanation`) contains the classification (best / excellent / good / inaccuracy / mistake / blunder), the expected-score loss, a tactical/positional motif, per-domain `term_deltas`, root causes in words, the named tactics (`tactics`: the threat the move ignored, the motif it allowed, the one the best move had) and both lines in SAN. For example: *"h6 — грубая ошибка: на 4,6 пешки слабее, чем Kd7. Ход не отвечает на угрозу Nc7+ (вилка)."* The engine detects 15 tactical motifs (ARCHITECTURE §6.7); their accuracy against the Lichess puzzle themes is measured by `uv run python -m tools.motifbench run` (§11.4).
 
 ### Coach a whole game
 
@@ -84,6 +84,15 @@ Every move gets the coach's verdict (Russian by default) as a PGN comment and a 
 blunders (`??`); the game gets `WhiteAccuracy`/`BlackAccuracy` and ACPL tags and a summary such as
 "White: accuracy 93%, no mistakes. Black: accuracy 68%, 1 blunder." The same is available in Python:
 `parse_pgn`, `coach_game`, `game_report`, `write_pgn` (`regence_sdk/pgn.py`, `regence_sdk/report.py`).
+
+### Your own games: profile and training
+
+```powershell
+uv run regence-coach fetch MyNick --max 30 -o my_games.pgn              # latest games from the public Lichess API (no token)
+uv run regence-coach profile my_games.pgn --player MyNick --lang en      # errors by phase, time, tactics; main weaknesses
+uv run regence-coach train my_games.pgn --player MyNick -o training.pgn  # "find the best move" from your mistakes
+uv run regence-coach review training.pgn --list                          # due today (spaced repetition kept in the file)
+```
 
 ## Quick start: stylized bot
 
@@ -165,7 +174,9 @@ The engine speaks UCI on stdin/stdout, plus single-line JSON extensions (`<keywo
 | `uci`, `isready`, `ucinewgame`, `setoption`, `position`, `go`, `ponderhit`, `stop`, `quit` | standard UCI (`go` supports depth, movetime, nodes, clock, infinite, ponder, searchmoves, multipv, mate); standard options `Ponder`, `Move Overhead`, `Threads`, `UCI_LimitStrength`/`UCI_Elo`, `UCI_Chess960` |
 | `eval_json [weighted]` | `eval_json {EvalTrace}`: 8 domains × colour × (mg, eg), 23 features, `total == Σ cp` |
 | `analyse [depth N] [movetime MS] [nodes N] [multipv K] [traces]` | `analysis {...}`: candidates, complexity, root trace |
-| `analyze_move move <uci> [depth N] [multipv K] [movetime MS]` | `analyze_move {...}`: best vs played lines, quiet-leaf traces, `delta_trace` |
+| `analyze_move move <uci> [depth N] [multipv K] [movetime MS]` | `analyze_move {...}`: best vs played lines, quiet-leaf traces, `delta_trace`, tactical `motifs` of both lines, the `threat` before the move |
+| `motifs [quiet] [moves ...]` | `motifs {...}`: tactical motifs of any line from the current position |
+| `protocol`, `id <n> <command>` | protocol version (1.2); request ids echoed in every JSON reply |
 | `set_personality json {...}` | `personality {...}`: partial, validated, atomic hot-swap |
 | `perft N`, `divide N` | node counts |
 | `see <uci>`, `allocs`, `bench [depth N]`, `d` | diagnostics |
