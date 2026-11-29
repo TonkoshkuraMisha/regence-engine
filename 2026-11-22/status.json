@@ -1,7 +1,7 @@
 {
   "campaign": "2026-11-22",
-  "updated": "2026-11-29 05:59:35 +0200",
-  "running": null,
+  "updated": "2026-11-29 05:59:44 +0200",
+  "running": "smp-4v1",
   "concurrency": 5,
   "platform": "win32",
   "jobs": [
@@ -68,7 +68,7 @@
     {
       "id": "smp-4v1",
       "title": "M9 Lazy SMP scaling: Threads=4 vs Threads=1, same binary",
-      "state": "pending",
+      "state": "running",
       "verdict": null,
       "games": 0,
       "unpaired_games": 0,
