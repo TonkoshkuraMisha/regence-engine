@@ -1,6 +1,6 @@
 {
   "campaign": "2026-11-22",
-  "updated": "2026-11-29 04:36:46 +0200",
+  "updated": "2026-11-29 05:04:12 +0200",
   "running": "smp-nonreg",
   "concurrency": 5,
   "platform": "win32",
@@ -40,22 +40,22 @@
       "title": "M9 Lazy SMP at Threads=1 vs its parent (no slowdown of the single-thread search)",
       "state": "running",
       "verdict": null,
-      "games": 19758,
+      "games": 20158,
       "unpaired_games": 6,
-      "chunks": 52,
+      "chunks": 53,
       "pentanomial": [
-        573,
-        2233,
-        4307,
-        2222,
-        544
+        584,
+        2271,
+        4398,
+        2275,
+        551
       ],
-      "elo": -1.2133390454027957,
+      "elo": -1.0686116791520368,
       "elo_95": [
-        -4.469121263239231,
-        2.042230085516079
+        -4.288798910632803,
+        2.1513919619710977
       ],
-      "llr": 2.331296368041067,
+      "llr": 2.651172189537543,
       "llr_bounds": [
         -2.9444389791664403,
         2.9444389791664403
