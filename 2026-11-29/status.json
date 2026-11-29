@@ -1,14 +1,14 @@
 {
   "campaign": "2026-11-29",
-  "updated": "2026-11-29 19:31:10 +0200",
-  "running": null,
+  "updated": "2026-11-29 19:31:16 +0200",
+  "running": "smp-merge-nonreg",
   "concurrency": 5,
   "platform": "win32",
   "jobs": [
     {
       "id": "smp-merge-nonreg",
       "title": "M9 Lazy SMP merged into master (with M12 and M16) at Threads=1 vs master before the merge",
-      "state": "pending",
+      "state": "running",
       "verdict": null,
       "games": 3916,
       "unpaired_games": 2,
