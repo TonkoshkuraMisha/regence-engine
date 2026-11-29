@@ -1,7 +1,7 @@
 {
   "campaign": "2026-11-22",
-  "updated": "2026-11-29 10:30:39 +0200",
-  "running": "time-se-nonreg",
+  "updated": "2026-11-29 10:58:59 +0200",
+  "running": null,
   "concurrency": 5,
   "platform": "win32",
   "jobs": [
@@ -98,24 +98,24 @@
     {
       "id": "time-se-nonreg",
       "title": "M9 merge: time management + singular extensions vs singular extensions alone",
-      "state": "running",
-      "verdict": null,
-      "games": 2000,
+      "state": "done",
+      "verdict": "H1",
+      "games": 2400,
       "unpaired_games": 0,
-      "chunks": 5,
+      "chunks": 6,
       "pentanomial": [
-        43,
-        218,
-        419,
-        264,
-        56
+        46,
+        270,
+        506,
+        311,
+        67
       ],
-      "elo": 12.513088602553394,
+      "elo": 12.020274305835512,
       "elo_95": [
-        2.448746293499125,
-        22.598471491911415
+        2.9216288828042303,
+        21.1354341378746
       ],
-      "llr": 2.848638359753028,
+      "llr": 3.371010800845822,
       "llr_bounds": [
         -2.9444389791664403,
         2.9444389791664403

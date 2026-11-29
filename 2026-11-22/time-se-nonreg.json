@@ -1,0 +1,41 @@
+{
+  "id": "time-se-nonreg",
+  "title": "M9 merge: time management + singular extensions vs singular extensions alone",
+  "state": "done",
+  "verdict": "H1",
+  "games": 2400,
+  "unpaired_games": 0,
+  "chunks": 6,
+  "pentanomial": [
+    46,
+    270,
+    506,
+    311,
+    67
+  ],
+  "elo": 12.020274305835512,
+  "elo_95": [
+    2.9216288828042303,
+    21.1354341378746
+  ],
+  "llr": 3.371010800845822,
+  "llr_bounds": [
+    -2.9444389791664403,
+    2.9444389791664403
+  ],
+  "bounds_elo": [
+    -5.0,
+    0.0
+  ],
+  "base": "44a997fbc9df1971a42ad3d040b35547b8acd44d",
+  "dev": "b7b7d58e3873c36d8bb05dc60bb9ecd1bbd46b6a",
+  "tc": "8+0.08",
+  "options": {
+    "dev": [],
+    "base": []
+  },
+  "bench": {
+    "dev": 500127,
+    "base": 500127
+  }
+}
