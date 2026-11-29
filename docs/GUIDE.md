@@ -577,7 +577,9 @@ if (Test-Path regence-engine) { git -C regence-engine pull -q } else { git clone
 - `--syzygy <folder>`: use tables that are already downloaded. Without it, for jobs with `SyzygyPath={syzygy}` the
   3–5-piece tables (290 files, about 1 GB, SHA-256 in `tools/syzygy_345.json`) are downloaded from Lichess into
   `.cache/syzygy-345`.
-- `uv run python -m tools.campaign status`: the local progress of a campaign.
+- `uv run python -m tools.campaign status`: the local progress of a campaign. The verdict is taken at the end of a
+  200-pair chunk, so `done` appears only after it; when the count inside a chunk still being played has already crossed a
+  bound, the verdict is shown with a question mark (`running  H1?`): the chunk can still take it back.
 - `uv run python -m tools.campaign results`: on any clone fetches the `sprt-results` branch and prints a summary of all
   campaigns: verdicts, Elo with its interval, LLR, gauntlet ratings.
 - `uv run python -m tools.campaign verdict --campaign <name> --job <id> [--pr N --post]`: the result of one job in

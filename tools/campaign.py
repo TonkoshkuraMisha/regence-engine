@@ -743,16 +743,26 @@ def run(c: Campaign, cores: int, syzygy: Path | None, push: bool) -> int:
     return 0
 
 
+def status_line(job: Job | GauntletJob, job_dir: Path) -> str:
+    """One `status` line. Only the runner's `done` file makes a job done: the verdict is taken at the end of a
+    chunk, so a tally that crosses a bound inside a chunk still being played is shown as provisional (`H1?`)."""
+    finished = (job_dir / "done").exists()
+    state: Literal["pending", "running", "done"] = (
+        "done" if finished else "running" if chunk_dirs(job_dir) else "pending"
+    )
+    s = any_status(job, job_dir, state)
+    if isinstance(s, JobStatus):
+        verdict = "" if s.verdict is None else s.verdict if finished else f"{s.verdict}?"
+        elo = "" if s.elo is None else f"  Elo {s.elo:+.1f}"
+        return f"{job.id:20} {state:8} {verdict:12} games {s.games:6}  LLR {s.llr:+.2f}{elo}"
+    rating = "" if s.rating is None else f"  rating {s.rating:.0f}"
+    return f"{job.id:20} {state:8} {'gauntlet':12} games {s.games:6}  pairs/anchor {s.min_pairs}{rating}"
+
+
 def print_status(c: Campaign) -> None:
     root = CACHE / "campaigns" / c.name
     for j in c.jobs:
-        s = any_status(j, root / j.id, "pending")
-        if isinstance(s, JobStatus):
-            elo = "" if s.elo is None else f"  Elo {s.elo:+.1f}"
-            print(f"{j.id:20} {s.state:8} {s.verdict or '':12} games {s.games:6}  LLR {s.llr:+.2f}{elo}")
-        else:
-            rating = "" if s.rating is None else f"  rating {s.rating:.0f}"
-            print(f"{j.id:20} {s.state:8} {'gauntlet':12} games {s.games:6}  pairs/anchor {s.min_pairs}{rating}")
+        print(status_line(j, root / j.id))
 
 
 # --------------------------------------------------------------------------------------------- preparing

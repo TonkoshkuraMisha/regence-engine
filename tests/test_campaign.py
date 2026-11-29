@@ -36,6 +36,7 @@ from tools.campaign import (
     prepare_campaign,
     resolve_options,
     results_table,
+    status_line,
     syzygy_pins,
     syzygy_url,
     tally,
@@ -203,6 +204,18 @@ def test_job_status_decides_over_all_chunks(tmp_path: Path) -> None:
     _chunk(tmp_path / "few", 0, _pair(1, 1, 1.0) + _pair(2, 2, 1.0))
     s = job_status(_job(bounds="nonreg", max_games=4), tmp_path / "few", "running")
     assert (s.state, s.verdict) == ("done", "inconclusive")
+
+
+def test_status_line_reports_done_only_after_the_runner_finished_the_job(tmp_path: Path) -> None:
+    job = _job(id="j", max_games=10_000)
+    assert status_line(job, tmp_path).split()[:2] == ["j", "pending"]
+    # The runner decides at the end of a chunk; a chunk still being played may cross a bound and fall back.
+    _chunk(tmp_path, 0, "".join(_pair(i % 50, i, 2.0 if i % 3 else 1.0) for i in range(300)))
+    line = status_line(job, tmp_path)
+    assert line.split()[:3] == ["j", "running", "H1?"]
+    assert "games    600" in line
+    (tmp_path / "done").write_text("{}", encoding="utf-8")
+    assert status_line(job, tmp_path).split()[:3] == ["j", "done", "H1"]
 
 
 def test_fastchess_args_play_one_chunk_with_its_own_seed(tmp_path: Path) -> None:

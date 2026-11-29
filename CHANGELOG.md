@@ -119,6 +119,8 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 
 - `tools.campaign verdict` (a job's result as a PR comment, `--post` with `gh`) and `tools.campaign history`
   (`docs/MEASUREMENTS.md`, generated from the results branch).
+- `tools.campaign status` reports a job as done only once the runner finished it; a bound crossed inside a chunk
+  still being played shows as provisional (`H1?`).
 - Core code layout: the protocol handlers are split by command group, the coaching analyses are plain C++
   functions returning structs, all JSON replies go through one typed writer (byte-identical output); C++ unit tests
   (`regence_unit`, doctest) run in every pytest job.
