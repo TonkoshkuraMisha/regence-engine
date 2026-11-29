@@ -5,7 +5,7 @@ An explainable chess engine for **coaching** and **human-like bots**:
 - a **C++20 core**: hand-crafted tapered evaluation whose score decomposes *exactly* into 8 positional domains (`EvalTrace`), and a PVS search with transposition table, quiescence + SEE, MultiPV and aspiration windows;
 - a **Python 3.12 async SDK** (`regence_sdk`): a coach that explains moves **in Russian or English** (`CoachInterpreter(language="en")`) and names the tactic behind them (fork, pin, skewer, hanging piece, ignored threat, …), player profiles and training sets built from a player's own games, and stylized bots (Tal, Petrosian, Capablanca, Kasparov, a 1400 club player) that play with their own evaluation and human-like randomness.
 
-The full specification is in [`ARCHITECTURE.md`](ARCHITECTURE.md); the roadmap and verification evidence are in [`TODO.md`](TODO.md). A complete practical guide in Russian (how it works, build, use, test, measure strength, release, deploy) is in [`docs/GUIDE.md`](docs/GUIDE.md).
+The full specification is in [`ARCHITECTURE.md`](ARCHITECTURE.md); the roadmap and verification evidence are in [`TODO.md`](TODO.md). A complete practical guide (how it works, build, use, test, measure strength, release, deploy) is in [`docs/GUIDE.md`](docs/GUIDE.md).
 
 ## Requirements
 

@@ -147,7 +147,7 @@ Additional rules:
   and adds `Explain: stability S %, faithfulness F %, agreement A % (N positions)` under `Bench:`; CI fails when a
   metric drops more than 2 points below the committed baseline.
 - Report outcomes faithfully: if a gate fails, say so and show the output.
-- **`docs/GUIDE.md` is the user guide (in Russian) and must describe `master`.** Any change a user can see (options, commands, tools, CI jobs, build flags, release or deployment steps) updates it in the same commit. `tests/test_docs.py` fails when an engine option, `tools.match` subcommand, pytest marker, test file, CMake option or CI job is missing from it.
+- **`docs/GUIDE.md` is the user guide (in English since 2026-11-29) and must describe `master`.** Any change a user can see (options, commands, tools, CI jobs, build flags, release or deployment steps) updates it in the same commit. `tests/test_docs.py` fails when an engine option, `tools.match` subcommand, pytest marker, test file, CMake option or CI job is missing from it.
 
 ## 6. Repository map
 
@@ -191,7 +191,7 @@ fuzz/                     fuzz_json.cpp fuzz_uci.cpp fuzz_book.cpp (libFuzzer en
 .clang-tidy               static-analysis checks (pinned clang-tidy 23.1.4)
 .clang-format .pre-commit-config.yaml   C++ style and the pre-commit hooks (CI job Pre-commit); .github/dependabot.yml
 CONTRIBUTING.md SECURITY.md  contributor rules in short, vulnerability reporting
-docs/GUIDE.md             user guide (Russian): how it works, build, use, test, measure, release, deploy
+docs/GUIDE.md             user guide (English): how it works, build, use, test, measure, release, deploy
 LICENSE, THIRD_PARTY_NOTICES.md   MIT licence; chess-library notice and GCC runtime notes (shipped in the wheel)
 .github/workflows/ci.yml  Windows (MSYS2 UCRT64 GCC) + Linux CI running all gates; ASan/UBSan, libFuzzer, clang-tidy
 .github/workflows/nightly.yml  weekly (Sundays): pytest -m nightly, tools.mutate (issue on survivors), 30-min fuzzing
