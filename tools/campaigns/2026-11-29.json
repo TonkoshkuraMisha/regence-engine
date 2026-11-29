@@ -1,0 +1,32 @@
+{
+  "name": "2026-11-29",
+  "engines_branch": "sprt-engines",
+  "results_branch": "sprt-results",
+  "engines": {
+    "4f0b4d80004a5174f156bd552e27b70ec038c281": {
+      "bench": 500127,
+      "win32_sha256": "06db783109e1cc0a0be9bc01b70f5fb651925b789da5edf72e85b1b103b35841"
+    },
+    "b3bfea79f1fe448f2487e8b2091fb65824a03a6c": {
+      "bench": 500127,
+      "win32_sha256": "8a9626edfde7547c6fe6432f1d7460ff842385ca09ffd6e40f553855cbde7f80"
+    }
+  },
+  "anchors": {},
+  "jobs": [
+    {
+      "kind": "sprt",
+      "id": "smp-merge-nonreg",
+      "title": "M9 Lazy SMP merged into master (with M12 and M16) at Threads=1 vs master before the merge",
+      "base": "4f0b4d80004a5174f156bd552e27b70ec038c281",
+      "dev": "b3bfea79f1fe448f2487e8b2091fb65824a03a6c",
+      "bounds": "nonreg",
+      "tc": "stc",
+      "dev_options": [],
+      "base_options": [],
+      "max_games": 80000
+    }
+  ],
+  "chunk_rounds": 200,
+  "files": {}
+}
