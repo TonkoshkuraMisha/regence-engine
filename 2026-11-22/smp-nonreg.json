@@ -1,0 +1,41 @@
+{
+  "id": "smp-nonreg",
+  "title": "M9 Lazy SMP at Threads=1 vs its parent (no slowdown of the single-thread search)",
+  "state": "done",
+  "verdict": "H1",
+  "games": 20958,
+  "unpaired_games": 6,
+  "chunks": 55,
+  "pentanomial": [
+    599,
+    2354,
+    4583,
+    2370,
+    573
+  ],
+  "elo": -0.5967980427719953,
+  "elo_95": [
+    -3.7491204269782687,
+    2.5554260834176996
+  ],
+  "llr": 3.678413230026263,
+  "llr_bounds": [
+    -2.9444389791664403,
+    2.9444389791664403
+  ],
+  "bounds_elo": [
+    -5.0,
+    0.0
+  ],
+  "base": "363fd4e10d1c502c301c4adc6d7dc6612b372d96",
+  "dev": "c755c9f7accf163ec96ee9dc1b744b133dfcc559",
+  "tc": "8+0.08",
+  "options": {
+    "dev": [],
+    "base": []
+  },
+  "bench": {
+    "dev": 247731,
+    "base": 247731
+  }
+}
