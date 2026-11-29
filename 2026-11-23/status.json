@@ -1,28 +1,31 @@
 {
   "campaign": "2026-11-23",
-  "updated": "2026-11-29 10:59:13 +0200",
-  "running": "texel-gainer",
+  "updated": "2026-11-29 11:28:03 +0200",
+  "running": null,
   "concurrency": 5,
   "platform": "win32",
   "jobs": [
     {
       "id": "texel-gainer",
       "title": "M10 Texel-tuned evaluation (tools.tune --l2 1e-8, branch m10-texel) vs hand-set values",
-      "state": "running",
-      "verdict": null,
-      "games": 0,
+      "state": "done",
+      "verdict": "H1",
+      "games": 400,
       "unpaired_games": 0,
-      "chunks": 0,
+      "chunks": 1,
       "pentanomial": [
-        0,
-        0,
-        0,
-        0,
-        0
+        5,
+        21,
+        63,
+        69,
+        42
       ],
-      "elo": null,
-      "elo_95": null,
-      "llr": 0.0,
+      "elo": 109.45028283367432,
+      "elo_95": [
+        83.23433861433219,
+        136.93375193740113
+      ],
+      "llr": 3.368080511579904,
       "llr_bounds": [
         -2.9444389791664403,
         2.9444389791664403

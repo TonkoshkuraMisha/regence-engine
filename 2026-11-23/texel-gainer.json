@@ -1,0 +1,41 @@
+{
+  "id": "texel-gainer",
+  "title": "M10 Texel-tuned evaluation (tools.tune --l2 1e-8, branch m10-texel) vs hand-set values",
+  "state": "done",
+  "verdict": "H1",
+  "games": 400,
+  "unpaired_games": 0,
+  "chunks": 1,
+  "pentanomial": [
+    5,
+    21,
+    63,
+    69,
+    42
+  ],
+  "elo": 109.45028283367432,
+  "elo_95": [
+    83.23433861433219,
+    136.93375193740113
+  ],
+  "llr": 3.368080511579904,
+  "llr_bounds": [
+    -2.9444389791664403,
+    2.9444389791664403
+  ],
+  "bounds_elo": [
+    0.0,
+    5.0
+  ],
+  "base": "03ac4cf8e5f899268f740d6cfb7d61920fa3d23f",
+  "dev": "d391f02b5cd297e1bce96c646ee336176ebfdf57",
+  "tc": "8+0.08",
+  "options": {
+    "dev": [],
+    "base": []
+  },
+  "bench": {
+    "dev": 419360,
+    "base": 500127
+  }
+}
