@@ -1,7 +1,7 @@
 {
   "campaign": "2026-11-22",
-  "updated": "2026-11-29 08:08:42 +0200",
-  "running": null,
+  "updated": "2026-11-29 08:08:48 +0200",
+  "running": "time-se-nonreg",
   "concurrency": 5,
   "platform": "win32",
   "jobs": [
@@ -98,7 +98,7 @@
     {
       "id": "time-se-nonreg",
       "title": "M9 merge: time management + singular extensions vs singular extensions alone",
-      "state": "pending",
+      "state": "running",
       "verdict": null,
       "games": 0,
       "unpaired_games": 0,
