@@ -55,6 +55,7 @@ struct SearchLimits {
     std::vector<chess::Move> searchmoves;  // empty == all legal moves
     bool tablebases = true;                // probe Syzygy tables in the search (bench turns this off)
     bool tb_root = false;                  // rank the root moves with DTZ and keep the best ones (`go` only)
+    int threads = 1;                       // Lazy SMP: the searcher plus threads − 1 helpers sharing its TT
 };
 
 struct RootLine {
@@ -105,11 +106,16 @@ public:
     static constexpr int SE_MIN_DEPTH = 8;   // singular extensions (ARCHITECTURE.md §4)
     static constexpr int SE_MAX_DOUBLE = 6;  // double extensions allowed along one line
 
+    static constexpr int MAX_THREADS = 64;
+
     // `hash_mb`: initial transposition-table size (set_hash changes it later).
     explicit Searcher(std::size_t hash_mb = 16);
+    ~Searcher();
+    Searcher(const Searcher&) = delete;
+    Searcher& operator=(const Searcher&) = delete;
 
     void set_hash(std::size_t mb) {
-        tt_.resize(mb);
+        tt_->resize(mb);
         hash_mb_ = mb;
         analysis_.reset();
     }
@@ -123,7 +129,10 @@ public:
     };
     [[nodiscard]] Histories histories() const;
     void set_histories(const Histories& h);
-    void set_features(const SearchFeatures& f) { features_ = f; }
+    void set_features(const SearchFeatures& f) {
+        features_ = f;
+        for (auto& h : helpers_) h->set_features(f);
+    }
     [[nodiscard]] const SearchFeatures& features() const { return features_; }
     // This searcher's evaluation (and its tunable parameters, ARCHITECTURE.md §10.2).
     [[nodiscard]] const Evaluator& evaluator() const { return evaluator_; }
@@ -133,11 +142,16 @@ public:
         evaluator_.set_params(p);
         clear();
         pawn_cache_.clear();
+        for (auto& h : helpers_) {
+            h->evaluator_.set_params(p);
+            h->pawn_cache_.clear();
+        }
     }
     void set_personality(const Personality& p) {
         // Cached scores depend on the score-relevant fields only: an equal swap keeps the TT and the histories.
         if (!personality_.same_search_scores(p)) tt_dirty_ = true;
         personality_ = p;
+        for (auto& h : helpers_) h->set_personality(p);
     }
     [[nodiscard]] const Personality& personality() const { return personality_; }
     // The neutral searches of a coaching command (ARCHITECTURE.md §4): between begin_neutral() and end_neutral() the
@@ -147,7 +161,10 @@ public:
     void begin_neutral();
     void end_neutral();
     // Largest piece count probed (SyzygyProbeLimit); the loaded tables may hold fewer.
-    void set_tb_probe_limit(int pieces) { tb_probe_limit_ = pieces; }
+    void set_tb_probe_limit(int pieces) {
+        tb_probe_limit_ = pieces;
+        for (auto& h : helpers_) h->tb_probe_limit_ = pieces;
+    }
     [[nodiscard]] int tb_probe_limit() const { return tb_probe_limit_; }
     // Whether the last search ranked its root by the tables (SearchLimits::tb_root); `wdl` = the kept moves' result.
     [[nodiscard]] bool root_tablebase(tb::Wdl& wdl) const {
@@ -174,6 +191,10 @@ public:
     static int see(const chess::Board& board, chess::Move move);
 
 private:
+    // A Lazy SMP helper: shares `tt` with its main searcher, which clears and ages the table.
+    explicit Searcher(std::shared_ptr<TranspositionTable> tt);
+    void ensure_helpers(int count);
+
     int negamax(int alpha, int beta, int depth, int ply, bool null_allowed);
     int qsearch(int alpha, int beta, int ply);
     void search_root(int depth, int alpha, int beta, const std::vector<chess::Move>& excluded, RootLine& out);
@@ -198,11 +219,14 @@ private:
     void swap_context();
 
     chess::Board board_;
-    TranspositionTable tt_;
+    // Shared with the Lazy SMP helpers; swap_context() swaps its contents, so the helpers follow.
+    std::shared_ptr<TranspositionTable> tt_;
     std::size_t hash_mb_;
     std::unique_ptr<Context> analysis_;
     Personality saved_personality_;  // the engine's own, during the neutral searches
     bool context_swapped_ = false;
+    bool helper_ = false;
+    std::vector<std::unique_ptr<Searcher>> helpers_;
     SearchFeatures features_;
     Evaluator evaluator_;
     PawnCache pawn_cache_;  // pure function of the pawn sets and the parameters: cleared by set_eval_params()

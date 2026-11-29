@@ -109,6 +109,7 @@ private:
     Personality personality_;
     Book book_;
     int multipv_ = 1;
+    int threads_ = 1;  // Lazy SMP threads for `go` (analysis commands stay single-threaded)
     std::size_t hash_mb_ = DEFAULT_HASH_MB;
     long long move_overhead_ = DEFAULT_MOVE_OVERHEAD_MS;
     bool chess960_ = false;

@@ -39,11 +39,10 @@ from tools.campaign import (
     syzygy_pins,
     syzygy_url,
     tally,
-    threads_of,
     verify_files,
 )
 from tools.fetch import REPO_ROOT
-from tools.match import OPENING_SEED
+from tools.match import OPENING_SEED, threads_of
 from tools.pins import ANCHORS
 from tools.sprt import Pentanomial
 

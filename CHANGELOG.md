@@ -23,7 +23,11 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
   WDL probes in the search, the root ranked by DTZ so a won ending stays won under the 50-move rule, `info tbhits`.
   Self-play with the 3–5-piece tables against none: **+16.3 Elo** (95 %: +5.3 … +27.4, 1,600 games, non-regression
   SPRT H1). Off by default (no tables are shipped), and `bench` never probes, so the signature stays 500,127.
-- `Threads` stays 1: Lazy SMP and Texel-tuned evaluation weights wait for their SPRTs (0.3.0).
+- Lazy SMP (M9): UCI option `Threads` 1–64 (default 1) for `go`; helper threads share only a lock-free
+  transposition table. 4 threads against 1: **+180.6 Elo** (95 %: +154.3 … +208.9, 400 games); at `Threads=1`
+  no slowdown (non-regression SPRT H1, −0.6 Elo, 20,958 games). `bench`, `analyse`, `analyze_move`, `explain`
+  and `eval_json` stay single-threaded and deterministic.
+- Texel-tuned evaluation weights wait for their SPRT (0.3.0).
 
 ### Coaching
 

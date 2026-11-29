@@ -1,9 +1,14 @@
 #pragma once
-// Zobrist-keyed transposition table (single-threaded search).
+// Zobrist-keyed transposition table, shared by all search threads (Lazy SMP).
+//
+// Each slot is two 64-bit words read and written with relaxed atomics: the packed entry data and
+// `key ^ data`. A probe accepts a slot only when the two words still agree with the probed key, so an
+// entry torn by a concurrent store is treated as a miss instead of returning mixed data.
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
-#include <vector>
+#include <memory>
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #include <intrin.h>
@@ -28,20 +33,23 @@ public:
 
     void resize(std::size_t mb) {
         const std::size_t bytes = std::max<std::size_t>(mb, 1) * 1024 * 1024;
-        std::size_t count = bytes / sizeof(TTEntry);
-        table_.assign(count, TTEntry{});
-        generation_ = 0;
+        count_ = bytes / sizeof(Slot);
+        slots_ = std::make_unique<Slot[]>(count_);
+        clear();
     }
 
     void clear() {
-        std::fill(table_.begin(), table_.end(), TTEntry{});
+        for (std::size_t i = 0; i < count_; ++i) {
+            slots_[i].check.store(0, std::memory_order_relaxed);
+            slots_[i].data.store(0, std::memory_order_relaxed);
+        }
         generation_ = 0;
     }
 
     void new_search() { ++generation_; }
 
     [[nodiscard]] bool probe(std::uint64_t key, TTEntry& out) const {
-        const TTEntry& e = table_[index(key)];
+        const TTEntry e = read(slots_[index(key)]);
         if (e.key == key && e.bound != BOUND_NONE) {
             out = e;
             return true;
@@ -50,7 +58,8 @@ public:
     }
 
     void store(std::uint64_t key, int depth, int score, Bound bound, std::uint16_t move) {
-        TTEntry& e = table_[index(key)];
+        Slot& slot = slots_[index(key)];
+        const TTEntry e = read(slot);
         // Replace when: empty slot, different position from an older search,
         // same position (keep its move if we have none), or deeper/exact data.
         const bool same = e.key == key;
@@ -59,34 +68,62 @@ public:
             return;
         if (same && move == 0) move = e.move;
         if (same && bound != BOUND_EXACT && e.depth > depth + 1 && e.generation == generation_) return;
-        e.key = key;
-        e.score = static_cast<std::int16_t>(score);
-        e.move = move;
-        e.depth = static_cast<std::int8_t>(depth);
-        e.bound = bound;
-        e.generation = generation_;
+        const std::uint64_t data =
+            pack(static_cast<std::int16_t>(score), move, static_cast<std::int8_t>(depth), bound, generation_);
+        slot.data.store(data, std::memory_order_relaxed);
+        slot.check.store(key ^ data, std::memory_order_relaxed);
     }
 
     // Permille of the first 1000 slots filled during the current search.
     [[nodiscard]] int hashfull() const {
         int used = 0;
-        const std::size_t n = std::min<std::size_t>(1000, table_.size());
-        for (std::size_t i = 0; i < n; ++i)
-            if (table_[i].bound != BOUND_NONE && table_[i].generation == generation_) ++used;
+        const std::size_t n = std::min<std::size_t>(1000, count_);
+        for (std::size_t i = 0; i < n; ++i) {
+            const TTEntry e = read(slots_[i]);
+            if (e.bound != BOUND_NONE && e.generation == generation_) ++used;
+        }
         return static_cast<int>(used * std::size_t{1000} / n);
     }
 
 private:
+    struct Slot {
+        std::atomic<std::uint64_t> check{0};  // key ^ data
+        std::atomic<std::uint64_t> data{0};
+    };
+    static_assert(sizeof(Slot) == 16, "two 64-bit words per slot");
+
+    // data: score (bits 0-15), move (16-31), depth (32-39), bound (40-47), generation (48-55).
+    [[nodiscard]] static std::uint64_t pack(std::int16_t score, std::uint16_t move, std::int8_t depth, Bound bound,
+                                            std::uint8_t generation) {
+        return static_cast<std::uint64_t>(static_cast<std::uint16_t>(score)) | static_cast<std::uint64_t>(move) << 16 |
+               static_cast<std::uint64_t>(static_cast<std::uint8_t>(depth)) << 32 |
+               static_cast<std::uint64_t>(bound) << 40 | static_cast<std::uint64_t>(generation) << 48;
+    }
+
+    [[nodiscard]] static TTEntry read(const Slot& slot) {
+        const std::uint64_t data = slot.data.load(std::memory_order_relaxed);
+        const std::uint64_t check = slot.check.load(std::memory_order_relaxed);
+        TTEntry e;
+        e.key = check ^ data;
+        e.score = static_cast<std::int16_t>(static_cast<std::uint16_t>(data & 0xFFFF));
+        e.move = static_cast<std::uint16_t>(data >> 16 & 0xFFFF);
+        e.depth = static_cast<std::int8_t>(static_cast<std::uint8_t>(data >> 32 & 0xFF));
+        e.bound = static_cast<std::uint8_t>(data >> 40 & 0xFF);
+        e.generation = static_cast<std::uint8_t>(data >> 48 & 0xFF);
+        return e;
+    }
+
     [[nodiscard]] std::size_t index(std::uint64_t key) const {
 #if defined(_MSC_VER) && !defined(__clang__)
-        return static_cast<std::size_t>(__umulh(key, static_cast<std::uint64_t>(table_.size())));
+        return static_cast<std::size_t>(__umulh(key, static_cast<std::uint64_t>(count_)));
 #else
         __extension__ using u128 = unsigned __int128;  // GCC/Clang extension, silenced under -Wpedantic
-        return static_cast<std::size_t>((static_cast<u128>(key) * table_.size()) >> 64);
+        return static_cast<std::size_t>((static_cast<u128>(key) * count_) >> 64);
 #endif
     }
 
-    std::vector<TTEntry> table_;
+    std::unique_ptr<Slot[]> slots_;
+    std::size_t count_ = 0;
     std::uint8_t generation_ = 0;
 };
 

@@ -303,3 +303,52 @@ async def test_search_does_not_depend_on_earlier_searches(engine: EngineClient) 
     for fen in reversed(FEN_CORPUS):
         await engine.new_game()
         assert signature(await engine.go(fen, depth=6)) == first[fen], fen
+
+
+# --------------------------------------------------------------------------- Lazy SMP (M9)
+SMP_THREADS = 4
+
+
+@pytest.mark.parametrize(("name", "fen", "n"), MATES, ids=[m[0] for m in MATES])
+async def test_lazy_smp_finds_forced_mate(engine: EngineClient, name: str, fen: str, n: int) -> None:
+    await engine.set_option("Threads", SMP_THREADS)
+    best = await engine.go(fen, depth=2 * n + 4)
+    final = [i for i in best.info if i.multipv == 1][-1]
+    assert final.mate is not None, f"{name}: no mate score ({final})"
+    assert 0 < final.mate <= n, f"{name}: mate {final.mate}, expected <= {n}"
+    plies = 2 * final.mate - 1
+    assert await _is_checkmate(engine, fen, final.pv[:plies]), f"{name}: PV {final.pv[:plies]} is not mate"
+
+
+async def test_lazy_smp_infinite_search_stops_at_once(engine: EngineClient) -> None:
+    await engine.set_option("Threads", SMP_THREADS)
+    await engine.go_infinite(KIWIPETE)
+    await asyncio.sleep(0.3)
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    best = await engine.stop()
+    assert loop.time() - start < 0.5
+    assert best.move != "0000"
+
+
+async def test_lazy_smp_survives_many_short_searches(engine: EngineClient) -> None:
+    """Helpers are started and joined for every `go`; none may hang, crash or leak a running thread."""
+    await engine.set_option("Threads", SMP_THREADS)
+    for i, fen in enumerate(FEN_CORPUS[:30]):
+        best = await (engine.go(fen, depth=5) if i % 2 else engine.go(fen, movetime=30))
+        assert best.move != "0000"
+    await engine.new_game()
+    assert (await engine.go(KIWIPETE, depth=6)).move != "0000"
+
+
+async def test_threads_leave_bench_and_coaching_deterministic(engine: EngineClient) -> None:
+    """`bench` and `analyze_move` stay single-threaded: their output does not depend on `Threads`."""
+    single_bench = await engine.bench(depth=7)
+    single_move = await engine.analyze_move("e1g1", KIWIPETE, depth=6, multipv=3)
+    await engine.set_option("Threads", SMP_THREADS)
+    await engine.new_game()
+    assert (await engine.bench(depth=7)).nodes == single_bench.nodes
+    threaded_move = await engine.analyze_move("e1g1", KIWIPETE, depth=6, multipv=3)
+    assert threaded_move.candidates == single_move.candidates
+    assert threaded_move.delta_trace == single_move.delta_trace
+    assert threaded_move.nodes == single_move.nodes

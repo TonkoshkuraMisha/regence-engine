@@ -105,6 +105,15 @@ def engine_options(options: Sequence[str]) -> list[str]:
     return out
 
 
+def threads_of(options: Sequence[str]) -> int:
+    """The `Threads=N` value among UCI options (1 when absent)."""
+    for opt in options:
+        name, _, value = opt.partition("=")
+        if name.strip().lower() == "threads":
+            return max(1, int(value))
+    return 1
+
+
 def _engine_args(engine: BuiltEngine | Path, name: str, options: Sequence[str] = ()) -> list[str]:
     path = engine.path if isinstance(engine, BuiltEngine) else engine
     return ["-engine", f"cmd={path}", f"name={name}", *engine_options(options)]
@@ -147,6 +156,10 @@ def cmd_sprt(a: argparse.Namespace) -> int:
     with_options = "-opt" if a.dev_option or a.base_option else ""
     out = _match_dir(f"sprt-{a.tc}{with_options}-{dev.sha[:8]}-vs-{base.sha[:8]}")
     pgn, log = out / "games.pgn", out / "fastchess.log"
+    cores = psutil.cpu_count(logical=False) or 1
+    threads = max(threads_of(a.dev_option), threads_of(a.base_option))
+    if a.concurrency * threads > cores:
+        print(f"warning: {a.concurrency} games x {threads} threads > {cores} cores", file=sys.stderr)
     args = [
         *_engine_args(dev, "dev", a.dev_option),
         *_engine_args(base, "base", a.base_option),

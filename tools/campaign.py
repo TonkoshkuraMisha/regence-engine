@@ -42,6 +42,7 @@ from tools.match import (
     OPENING_SEED,
     TIME_CONTROLS,
     default_concurrency,
+    threads_of,
 )
 from tools.match import engine_options as fastchess_options
 from tools.pgn import pair_points, parse_pgn
@@ -215,15 +216,6 @@ def campaign_files(name: str | None = None, directory: Path = CAMPAIGNS) -> list
 
 def campaign_finished(c: Campaign, root: Path) -> bool:
     return all((root / c.name / j.id / "done").exists() for j in c.jobs)
-
-
-def threads_of(options: Sequence[str]) -> int:
-    """The `Threads=N` value among UCI options (1 when absent)."""
-    for opt in options:
-        name, _, value = opt.partition("=")
-        if name.strip().lower() == "threads":
-            return max(1, int(value))
-    return 1
 
 
 def job_concurrency(job: Job | GauntletJob, cores: int) -> int:

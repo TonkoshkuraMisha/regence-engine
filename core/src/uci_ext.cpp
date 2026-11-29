@@ -316,6 +316,7 @@ void UciEngine::cmd_go(const std::vector<std::string>& t) {
     if (!limited) lim.infinite = true;
     lim.move_overhead = move_overhead_;
     lim.tb_root = true;
+    lim.threads = threads_;
     if (lim.multipv == 1) lim.multipv = multipv_;
     const bool bot = personality_.bot_mode;
     if (bot && !lim.infinite && !lim.ponder && lim.searchmoves.empty() && play_book_move()) return;

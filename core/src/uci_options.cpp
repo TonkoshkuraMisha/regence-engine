@@ -40,7 +40,7 @@ void UciEngine::cmd_uci() {
     emit("option name Ponder type check default false");
     emit("option name Move Overhead type spin default " + std::to_string(DEFAULT_MOVE_OVERHEAD_MS) + " min 0 max " +
          std::to_string(MAX_MOVE_OVERHEAD_MS));
-    emit("option name Threads type spin default 1 min 1 max 1");
+    emit("option name Threads type spin default 1 min 1 max " + std::to_string(Searcher::MAX_THREADS));
     emit("option name UCI_LimitStrength type check default false");
     emit("option name UCI_Elo type spin default 3200 min 400 max 3200");
     emit("option name UCI_Chess960 type check default false");
@@ -156,8 +156,7 @@ void UciEngine::cmd_setoption(const std::vector<std::string>& t) {
         return;
     }
     if (key == "threads") {
-        // One search thread until Lazy SMP (TODO.md M9); a GUI asking for more still gets a working engine.
-        if (v != 1) emit("info string Threads " + std::to_string(v) + " not supported; using 1");
+        threads_ = static_cast<int>(std::clamp<long long>(v, 1, Searcher::MAX_THREADS));
         return;
     }
 
