@@ -1,14 +1,14 @@
 {
   "campaign": "2026-11-23",
-  "updated": "2026-11-29 10:59:06 +0200",
-  "running": null,
+  "updated": "2026-11-29 10:59:13 +0200",
+  "running": "texel-gainer",
   "concurrency": 5,
   "platform": "win32",
   "jobs": [
     {
       "id": "texel-gainer",
       "title": "M10 Texel-tuned evaluation (tools.tune --l2 1e-8, branch m10-texel) vs hand-set values",
-      "state": "pending",
+      "state": "running",
       "verdict": null,
       "games": 0,
       "unpaired_games": 0,
