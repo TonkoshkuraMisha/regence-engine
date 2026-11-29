@@ -388,6 +388,19 @@ the work PC is free for campaigns.
 
 The numeric targets above are first proposals; each is fixed in `ARCHITECTURE.md` before its milestone starts.
 
+**Priorities after 0.2.0 (user decision 2026-11-29, TODOME 16).** Regence stays the core of explanations and bots: no
+ready-made engine gives an evaluation that splits exactly into `EvalTrace` domains, or style weights inside the
+search. Playing strength is no longer a goal of its own: about 2970 CCRL Blitz is far more than any amateur coach
+needs, every further +10 Elo costs more than the last and gives the user almost nothing, and Stockfish stays
+hundreds of Elo ahead anyway. So, after the 0.2.0 tag:
+
+1. Strength work (M9 leftovers, M12, M19 SPSA, anchors, the worker pool, the ablation campaign) is **frozen**: the
+   SPRTs already queued or running are finished and recorded, and no new strength task starts.
+2. The order of work is: the external referee (M15) and new evaluation terms the coach can explain (M19, last
+   but one task), then bot calibration (M11, M17, with the Maia baseline), then coaching by level (M18 leftovers).
+3. A search or evaluation change is still accepted only with its SPRT (non-regression at least), so the freeze
+   never means a weaker engine.
+
 ---
 
 ## Milestone 13 — Delivery and professional process
@@ -462,6 +475,17 @@ The coach is the product's main promise and today it is checked by 32 fixtures t
   - 2026-11-24 on master: **77.9 %** (puzzles 84.3 %, games 67.5 %). Main disagreements (reference → depth 10): blunder → mistake 30, inaccuracy → good 27, mistake → inaccuracy 19, mistake → good 14, inaccuracy → mistake 14
 - [x] `tools.coachbench`: prints `Explain: stability S %, faithfulness F %, agreement A %` like `bench`; a search or eval commit records it in its message next to `Bench:`; CI fails when a metric drops by more than its tolerance against `master`
   - 2026-11-24: `tools.coachbench run|compare|build`; one run takes 40 s on 4 engine processes (every analysis after `ucinewgame`, results independent of `--jobs`, tested). Baseline `tests/data/coachbench_baseline.json`, CI step `Coaching quality gate` in the Linux job (tolerance 2.0 points); `CLAUDE.md` §5 asks for `Explain:` under `Bench:`. `tests/test_coachbench.py` 19 tests; seven mutants of the metric, gate, sampling and fresh-game code all killed
+- [ ] **External referee** (TODOME 16, first priority after 0.2.0): an optional strong UCI engine run as a separate
+  process (any UCI binary the user points to, e.g. Stockfish; nothing is linked or bundled) checks what Regence
+  explains: is the played move really an error of that class, and which move is best. Regence still says *why*.
+  When they disagree (verdict class off by more than one step, or the referee's best move scores far above the
+  move Regence calls best) the explanation is marked uncertain or its causes are not shown. Spec in ARCHITECTURE §7
+  and §11 first: the referee options (path, nodes or depth), the disagreement rule, the field in `MoveExplanation`,
+  and a new coachbench metric "agreement with the referee" next to the three metrics above. Licence: running a GPL
+  engine as a separate program does not touch the MIT code; if a Stockfish binary is ever shipped with the
+  platform, its source and GPL licence ship with it (`THIRD_PARTY_NOTICES.md`)
+  - Why: a tactical oversight of our own search would make the coach explain a wrong conclusion with confidence,
+    which is worse for a student than a weak bot. Today verdict agreement with the depth-20 reference is 88.8 %
 - [x] Replace the depth-sensitive fixtures with golden-set assertions "by motif" (closes the technical-debt item on coaching fixtures)
   - 2026-11-28: `tests/test_coach_fixtures.py` (24 tests): the seven fixture positions of the golden set, checked at every depth from 7 to 12 on facts instead of wording: verdict, named tactic (motif, kind, squares, pieces) and main cause; e.g. Qe4+ is a blunder with the queen on e4 left hanging and material as the cause at all six depths. Six fixtures are stable at 7–12; `g4` (long diagonal) is "good" at depth 7 and a mistake from 8, its cause moving from king safety (8–9) to material (10–12), so only those facts are checked there. The phrase tests of `test_coach_explanations.py` stay as the check of the wording at one depth
   - 2026-11-24 partly: the seven judged fixture positions are in the golden set and its gate, so a search change that moves their verdict shows up as a metric change with the position named. The text assertions of `test_coach_explanations.py` stay (they check the Russian and English phrases); they are replaced by golden-set assertions when M16 adds motif labels
@@ -517,6 +541,12 @@ human moves are outside its candidate set.
 - [ ] Calibration campaign 800–2800 (step 200) with the new model and the book, table with 95 % intervals in this file and `README.md`; the M11 DoD (±100 Elo per level) is checked on this table
 - [ ] Optional, after user approval (TODOME 9): Lichess BOT accounts for a few levels to collect real human games and ratings; their rating is an independent check of the calibration, their games feed the model
 - [ ] Personalities on top of the human model: `tal_attacker`, `petrosian_iron`, … keep their style at every level; the Tal vs Petrosian test passes at 1200, 1800 and 2400
+- [ ] **Maia baseline** (TODOME 16): Maia (open networks trained on Lichess games, one per rating band) is the
+  reference for "plays like a human of this level". `tools.humanlike` scores Maia on the same held-out positions
+  and bands as our model (move-matching rate, Brier, log-loss); the fitted model above must be **no worse than
+  Maia** in every band where both exist, and the table goes into this file and `README.md`. Maia runs only as an
+  external measuring tool (it needs a neural-network runtime); it is not linked, bundled or required by the SDK,
+  and its licence is checked and noted in `THIRD_PARTY_NOTICES.md` before the first run
 
 **DoD:** levels 800–2800 within ±100 Elo; Brier and coverage targets of the north star met; style test green at three levels; spec updated with the fitted model.
 
@@ -545,6 +575,9 @@ human moves are outside its candidate set.
 ---
 
 ## Milestone 19 — Strength throughput and explainable evaluation terms (background track)
+
+**Frozen after 0.2.0 (TODOME 16)** except the task "New evaluation terms that the coach can explain", which moves to
+the priority track. The strength tasks below stay on the list for later and start only by a new user decision.
 
 - [ ] Worker pool for campaigns: more than one machine (work PC + cloud spot instances or volunteers), jobs split into chunks across workers, results merged on `sprt-results`; the laptop rule stays (never run matches there)
 - [ ] SPSA tuning of the hand-set search constants (RFP, futility, LMR base/divisor, SE margin and depth, NMP reduction, aspiration width), then a gainer SPRT; values recorded in the spec
