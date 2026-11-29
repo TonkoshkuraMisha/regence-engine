@@ -1,0 +1,43 @@
+{
+  "id": "smp-4v1",
+  "title": "M9 Lazy SMP scaling: Threads=4 vs Threads=1, same binary",
+  "state": "done",
+  "verdict": "H1",
+  "games": 400,
+  "unpaired_games": 0,
+  "chunks": 1,
+  "pentanomial": [
+    3,
+    7,
+    42,
+    92,
+    56
+  ],
+  "elo": 180.57647790808056,
+  "elo_95": [
+    154.26862948839323,
+    208.93956657865803
+  ],
+  "llr": 7.096184939788804,
+  "llr_bounds": [
+    -2.9444389791664403,
+    2.9444389791664403
+  ],
+  "bounds_elo": [
+    0.0,
+    5.0
+  ],
+  "base": "c755c9f7accf163ec96ee9dc1b744b133dfcc559",
+  "dev": "c755c9f7accf163ec96ee9dc1b744b133dfcc559",
+  "tc": "8+0.08",
+  "options": {
+    "dev": [
+      "Threads=4"
+    ],
+    "base": []
+  },
+  "bench": {
+    "dev": 247731,
+    "base": 247731
+  }
+}

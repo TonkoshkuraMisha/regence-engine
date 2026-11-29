@@ -1,7 +1,7 @@
 {
   "campaign": "2026-11-22",
-  "updated": "2026-11-29 05:59:44 +0200",
-  "running": "smp-4v1",
+  "updated": "2026-11-29 08:08:42 +0200",
+  "running": null,
   "concurrency": 5,
   "platform": "win32",
   "jobs": [
@@ -68,21 +68,24 @@
     {
       "id": "smp-4v1",
       "title": "M9 Lazy SMP scaling: Threads=4 vs Threads=1, same binary",
-      "state": "running",
-      "verdict": null,
-      "games": 0,
+      "state": "done",
+      "verdict": "H1",
+      "games": 400,
       "unpaired_games": 0,
-      "chunks": 0,
+      "chunks": 1,
       "pentanomial": [
-        0,
-        0,
-        0,
-        0,
-        0
+        3,
+        7,
+        42,
+        92,
+        56
       ],
-      "elo": null,
-      "elo_95": null,
-      "llr": 0.0,
+      "elo": 180.57647790808056,
+      "elo_95": [
+        154.26862948839323,
+        208.93956657865803
+      ],
+      "llr": 7.096184939788804,
       "llr_bounds": [
         -2.9444389791664403,
         2.9444389791664403
