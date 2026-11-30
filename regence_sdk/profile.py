@@ -122,7 +122,7 @@ def _tally(expls: Sequence[MoveExplanation]) -> Tally:
     )
 
 
-def player_profile(games: Sequence[CoachedGame], player: str | None = None, language: Language = "ru") -> PlayerProfile:
+def player_profile(games: Sequence[CoachedGame], player: str | None = None, language: Language = "en") -> PlayerProfile:
     """The profile of `player` (a `White`/`Black` tag value) over the coached games; every move when None."""
     texts = coach_texts(language)
     mine: list[MoveExplanation] = []

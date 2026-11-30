@@ -45,7 +45,7 @@ class Sparring:
         opening: Iterable[str] = (),
         profile: BotProfile | None = None,
         seed: int | None = None,
-        language: Language = "ru",
+        language: Language = "en",
     ) -> None:
         self.client = client
         self.player_elo = player_elo
@@ -73,7 +73,7 @@ class Sparring:
         player_elo: int,
         profile: BotProfile | None = None,
         seed: int | None = None,
-        language: Language = "ru",
+        language: Language = "en",
     ) -> Sparring:
         """Starts from a training exercise (§7): its FEN, with the player to move there."""
         fen = exercise.start_fen

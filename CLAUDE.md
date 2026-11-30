@@ -118,8 +118,9 @@ Do **not** run `uv init` (already initialised). Do not commit `build/`, `build-*
 - Errors are typed: `EngineError`, `EngineCommandError` and `EngineNotFoundError`. Never swallow exceptions silently.
 - Ruff rules: `E, W, F, I, B, UP, SIM, RUF, ASYNC, PT`; line length 120; double quotes; LF.
 - Tests use `pytest` + `pytest-asyncio` (`asyncio_mode = "auto"`). Engine-backed tests use the `engine` fixture from `tests/conftest.py`. Statistical tests must use fixed RNG seeds and be deterministic.
-- User-facing coaching text is produced in **Russian** by default (Milestone 5 contract); English is available
-  (`language="en"`). Every phrase lives in `regence_sdk/coach_texts.py` and is added in both languages at once.
+- User-facing coaching text is produced in **English** by default; Ukrainian is available (`language="uk"`).
+  Every phrase lives in `regence_sdk/coach_texts.py` and is added in both languages at once. **No Russian anywhere**
+  in the repository (owner decision 2026-11-30; `tests/test_language_policy.py`).
 
 ## 5. Mandatory agent workflow (TDD + self-verification loop)
 

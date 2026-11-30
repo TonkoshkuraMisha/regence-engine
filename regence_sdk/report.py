@@ -77,7 +77,7 @@ def _side_report(moves: list[tuple[int, Side]], coached: CoachedGame, side: Side
     )
 
 
-def game_report(coached: CoachedGame, language: Language = "ru") -> GameReport:
+def game_report(coached: CoachedGame, language: Language = "en") -> GameReport:
     """Accuracy, mistakes and key moments per coached side; the summary sentences are in ``language``."""
     texts = coach_texts(language)
     first_number, first_side = _start(coached)

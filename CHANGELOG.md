@@ -52,7 +52,7 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
   nit-picks it ("e4 weakens your king's pawn shield").
 - Player profile over many games: `regence-coach profile games.pgn --player NAME` (and `player_profile` in the
   SDK) prints accuracy and errors by game phase and by time per move (Lichess `[%clk]`), the tactics the player
-  allows and misses, the evaluation domains of the errors and the three main weaknesses, in Russian or English.
+  allows and misses, the evaluation domains of the errors and the three main weaknesses, in English or Ukrainian.
 - Training from the player's own mistakes: `regence-coach train games.pgn --player NAME -o training.pgn` writes
   "find the best move" exercises (PGN from the position before each mistake or blunder) with spaced-repetition
   tags in the file; `regence-coach review training.pgn --list` / `<n> right|wrong` drills them.
@@ -66,13 +66,16 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
 - The coach names the tactic: `MoveExplanation.tactics` holds the motif the played move allowed and the one the
   best move had (fork, hanging piece, pin, skewer, discovered attack and check, double check, overloaded
   defender, deflection, attraction, trapped piece, intermezzo, x-ray, back-rank and smothered
-  mate), with the move, squares, pieces and a sentence in Russian or English; that sentence is the
+  mate), with the move, squares, pieces and a sentence in English or Ukrainian; that sentence is the
   second sentence of the summary when no mate is involved. `tools.motifbench` measures the motifs against the
   Lichess puzzle themes.
 - `analyze_move` reports the threat (`threat`): the opponent's best move if the mover could pass, with its gain
   and motifs; the coach says "the move ignores the threat Nc7+ (a fork)" when the played move lets the opponent
   carry it out at once.
-- English coaching texts (`CoachInterpreter(language="en")`, `regence-coach --lang en`); Russian stays the default.
+- Coaching in English, now the default, and Ukrainian (`CoachInterpreter(language="uk")`, `regence-coach --lang uk`).
+  **Breaking:** the Russian texts are gone (`language="ru"` is rejected), and `MoveClassification.label_ru` is
+  removed: use `classification.value` or `CLASSIFICATION_EN` / `CLASSIFICATION_UK` from `regence_sdk.coach_texts`.
+  The bot presets have English display names and descriptions.
 - Game coaching from PGN: `regence-coach` command line, `parse_pgn`, `coach_game`, `write_pgn`, game report with
   accuracy, ACPL and key moments; engine command `replay`.
 - `parse_pgn` keeps castling written with zeros (`0-0`, `0-0-0`): the move-number rule no longer strips their

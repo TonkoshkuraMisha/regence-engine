@@ -13,7 +13,7 @@ Regence is a chess engine for **teaching** and **human-like bots**. It has two p
 | Part | Language | What it does |
 |---|---|---|
 | Engine `regence_engine` | C++20 | Plays and analyses. Speaks the standard **UCI** protocol (any chess GUI understands it) and extensions with single-line JSON replies. |
-| SDK `regence_sdk` | Python 3.12, asyncio | Runs the engine as a subprocess and offers an API: a **coach** that explains moves in Russian (or English) and **stylized bots** (Tal, Petrosian, Capablanca, Kasparov, a 1400 club player). |
+| SDK `regence_sdk` | Python 3.12, asyncio | Runs the engine as a subprocess and offers an API: a **coach** that explains moves in English (or Ukrainian) and **stylized bots** (Tal, Petrosian, Capablanca, Kasparov, a 1400 club player). |
 
 The main difference from ordinary engines: the evaluation of a position **splits exactly** into 8 understandable domains (material, piece placement, pawn structure, mobility, king safety, threats, space and outposts, tempo). So the coach can say not only "the move is bad" but also why: "you lose the queen", "you create an isolated pawn", "you weaken the king's cover".
 
@@ -217,12 +217,12 @@ From the command line (after `uv sync` the command is available as `regence-coac
 ```powershell
 uv run regence-coach games.pgn -o review.pgn                      # every move of every game, depth 12
 uv run regence-coach game.pgn --side white > my_moves.pgn         # only White's moves, to stdout
-uv run regence-coach game.pgn --lang en -o annotated.pgn          # comments in English
+uv run regence-coach game.pgn --lang uk -o annotated.pgn          # comments in Ukrainian
 uv run regence-coach games.pgn --jobs 2 -o review.pgn             # games in parallel on 2 engines (default up to 4)
 uv run regence-coach game.pgn --elo 1000 -o for_beginner.pgn      # one cause, plain words
 ```
 
-Every move gets the coach's verdict in Russian (or English with `--lang en`) and the NAG of the error, and the game gets the tags `WhiteAccuracy`/`WhiteACPL` (and the same for
+Every move gets the coach's verdict in English (or Ukrainian with `--lang uk`) and the NAG of the error, and the game gets the tags `WhiteAccuracy`/`WhiteACPL` (and the same for
 Black) and a summary sentence before the first move. Exit codes: 0 done, 1 an error in the PGN (with the line number), 2
 engine not found.
 
@@ -234,10 +234,10 @@ Nothing is stored: the profile is computed from the games passed in. In the SDK:
 
 ```powershell
 uv run regence-coach profile my_games.pgn --player MyNick           # only the moves of player MyNick (by the White/Black tags)
-uv run regence-coach profile games.pgn --player MyNick --lang en      # in English
+uv run regence-coach profile games.pgn --player MyNick --lang uk      # in Ukrainian
 ```
 
-Example output (with `--lang en`):
+Example output (English, the default):
 
 ```
 Profile of player dev: 4 games, 216 moves, accuracy 95 %, average loss 14 centipawns per move.
@@ -299,10 +299,10 @@ async with EngineClient() as engine:
   and the result. Variations `( … )` are skipped. An error in the file gives `PgnError` with the line number.
 - `write_pgn` writes the game in the standard form: move numbers (a number is never separated from its move), lines no longer than 80 characters. After
   `parse_pgn` and `write_pgn` a game without variations does not change.
-- Language of the explanations: `CoachInterpreter(language="en")` writes in English; the default is `"ru"`. Only the
+- Language of the explanations: English by default; `CoachInterpreter(language="uk")` writes in Ukrainian. Only the
   words change: the verdict, the motif and the causes are the same. All phrases live in `regence_sdk/coach_texts.py`, one method per phrase
   for each language. `game_report(coached, language="en")` gives the summary sentences in English.
-- `coach_game` keeps the original comments and adds the coach's verdict to every reviewed move (Russian by default).
+- `coach_game` keeps the original comments and adds the coach's verdict to every reviewed move (English by default).
   Inaccuracy, mistake and blunder get the NAGs `$6`, `$2` and `$4`, so a GUI shows them as `?!`, `?`
   and `??`. Reviewing one move at depth 10 takes a fraction of a second.
 - `replay_game(engine, game)` and `EngineClient.replay(moves, fen)` give the UCI moves and the positions of the game.
@@ -366,7 +366,7 @@ The Syzygy tests are skipped until the `REGENCE_SYZYGY_PATH` variable is set. Th
 | `test_eval_trace.py` | exactness and symmetry of the evaluation, features |
 | `test_search.py` | SEE, mates, WAC, MultiPV, TT, no allocations in the search |
 | `test_uci_extensions.py` | `analyze_move`, `set_personality`, JSON schemas |
-| `test_coach_explanations.py` | classification and the Russian explanations |
+| `test_coach_explanations.py` | classification and the explanations in both languages (English is the default) |
 | `test_bot_personalities.py` | softmax, temperature, time, the Tal versus Petrosian style |
 | `test_uci_compliance.py` | pondering, options, Chess960, input validation |
 | `test_syzygy.py` | the Syzygy options, WDL in the search, DTZ at the root and the 50-move rule, `bench` independent of the tables |
@@ -380,7 +380,7 @@ The Syzygy tests are skipped until the `REGENCE_SYZYGY_PATH` variable is set. Th
 | `test_training.py` | training: exercises only from the player's mistakes and blunders, tags and moves, reading the file back unchanged, merging by FEN keeping the schedule, repetition boxes, the `train` and `review` commands |
 | `test_profile.py` | player profile: game phases, `[%clk]` clocks and the increment from `TimeControl`, time groups, the profile of one player and of all moves, the order of weaknesses (number of errors, then ΔW), one motif per error, texts in both languages, the `regence-coach profile` command and its exit codes |
 | `test_cli.py` | the `regence-coach` command line: every game of the file, report tags, the summary sentence, one side to stdout, English comments, error codes |
-| `test_report.py` | summary of a reviewed game: the accuracy formula, counting errors, ACPL, turning points, move numbers when the game starts with Black's move, the Russian sentences, PGN tags |
+| `test_report.py` | summary of a reviewed game: the accuracy formula, counting errors, ACPL, turning points, move numbers when the game starts with Black's move, the sentences in both languages, PGN tags |
 | `test_properties.py` | Hypothesis properties: mirroring a FEN is an involution, the evaluation is colour-symmetric on random reachable positions, moves survive UCI → SAN → UCI, games survive `write_pgn` → `parse_pgn`, the bot's probabilities sum to 1 and never prefer a worse move, the inverse distribution function is monotonic, the engine and the SDK choose the same candidates. By default the examples are the same on every run; `HYPOTHESIS_PROFILE=nightly` checks 2,000 new examples per property (about a minute) |
 | `test_mutate.py` | `tools.mutate`: the mutant catalogue applies to the current tree, a mutant is always rolled back (also on an error), "killed"/"survived"/timeout, the report |
 | `test_nightly.py` | the nightly tier (`nightly`): properties with the nightly profile, exactness of `delta_trace` on every move of four test games |
@@ -397,6 +397,7 @@ The Syzygy tests are skipped until the `REGENCE_SYZYGY_PATH` variable is set. Th
 | `test_pgn.py` | the `replay` command (SAN/UCI, castling, promotions, en passant, outcomes, errors), reading and writing PGN, a game reviewed by the coach |
 | `test_motifbench.py` | motif precision (`tools.motifbench`): mapping motifs to Lichess themes, puzzle filter and order, counting only the solver's moves, recall and precision, the set format, the pinned set and agreement with the reference |
 | `test_coachbench.py` | coach metrics (`tools.coachbench`): verdict groups, the main cause, the faithfulness rule, computing the three metrics, the gate tolerance, comparing builds, choosing puzzles by theme, independence from the number of processes, the pinned golden set and the reference consistent with it |
+| `test_language_policy.py` | language policy: no letter that only Russian has in any tracked file; the coach speaks English and Ukrainian only |
 | `test_repo_hygiene.py` | repository order: pre-commit with exact versions (ruff runs from `uv.lock` through `uv run`, no separate version), `.clang-format`, the CI job and Dependabot, `CONTRIBUTING.md` and `SECURITY.md` |
 | `test_wheel.py` | the platform wheel (`tools.wheel`): name and tags, the executable bit, `RECORD` with hashes, reproducibility, refusals; finding the bundled engine in the SDK; installing into a clean venv and parsing a PGN without environment variables (`slow`) |
 | `test_release.py` | release by tag (`tools.release`): the tag and the three versions, the date in the CHANGELOG, dry-run releases, notes, archive contents, the executable bit, `SHA256SUMS.txt`, reproducibility, the CI job conditions |
@@ -823,7 +824,7 @@ export REGENCE_ENGINE_PATH=/opt/regence/regence_engine
 - **CPU**: a search to depth 10–12 usually takes a fraction of a second per core. Limit `depth` or `movetime` instead of relying on speed.
 - **Timeouts and recovery**: catch `EngineError`. If a reply was not read to the end (a timeout, a cancelled task, an engine crash), the client kills the process at once and then throws `EngineError` with the original cause on any command. So a late engine reply never gets into the next request. Recovery: `await client.restart()` (a new process with the constructor's settings; set the options and the personality again). An `error {...}` reply (for example, an illegal move) does not break the client.
 - **Reproducibility**: analysis (`analyze_move`, `eval_json`, `bench`) is deterministic: the same sequence of commands in a new process gives the same results. The hash table is not cleared between analyses (reviewing a game is about a quarter faster), so the result of analysing a move may depend on what the engine analysed before it. If you need a result independent of history, send `new_game()` before the analysis. An engine with a style (`set_personality` with other weights) analyses neutrally in a separate table and with separate histories: at the first `analyze_move` or `explain` a second table of size `Hash` is allocated (twice the memory), but the analyses run with a warm table, and the bot's play after an analysis continues with its own, as if there had been no analysis. Bots are reproducible with the same `seed`.
-- **Language**: the coach's explanations come in Russian and English (`language="en"`, `--lang en`).
+- **Language**: the coach's explanations come in English (the default) and Ukrainian (`language="uk"`, `--lang uk`).
 
 ## 11. Common problems
 

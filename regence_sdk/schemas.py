@@ -432,26 +432,12 @@ class MoveClassification(StrEnum):
     def severity(self) -> int:
         return list(MoveClassification).index(self)
 
-    @property
-    def label_ru(self) -> str:
-        return _CLASSIFICATION_RU[self]
-
-
-_CLASSIFICATION_RU: dict[MoveClassification, str] = {
-    MoveClassification.BEST: "лучший ход",
-    MoveClassification.EXCELLENT: "отличный ход",
-    MoveClassification.GOOD: "хороший ход",
-    MoveClassification.INACCURACY: "неточность",
-    MoveClassification.MISTAKE: "ошибка",
-    MoveClassification.BLUNDER: "грубая ошибка",
-}
-
 
 class CoachingInsight(_Model):
     term: str = Field(description="Evaluation domain, or 'mate' for forced-mate insights")
     category: Literal["tactical", "positional"]
     impact_cp: int = Field(description="Mover-POV effect vs. the best line (negative = worse)")
-    message: str = Field(description="Russian explanation")
+    message: str = Field(description="Explanation in the coach's language")
 
 
 class TypicalMove(_Model):
@@ -483,7 +469,7 @@ class TacticInsight(_Model):
 
 
 class MoveExplanation(_Model):
-    """Coaching verdict for one move (ARCHITECTURE.md §7); all text is in Russian."""
+    """Coaching verdict for one move (ARCHITECTURE.md §7); text in the coach's language (English or Ukrainian)."""
 
     fen: str
     side_to_move: Side

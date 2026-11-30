@@ -1,7 +1,7 @@
 {
   "name": "kasparov_dynamic",
-  "display_name": "Каспаров — динамика",
-  "description": "Динамичная игра на инициативу: активные фигуры, пространство и темп, давление на короля при надёжной защите своего.",
+  "display_name": "Kasparov — dynamism",
+  "description": "Dynamic play for the initiative: active pieces, space and tempo, pressure on the enemy king while the own king stays safe.",
   "weights": {
     "material": 100,
     "psqt": 100,

@@ -1,7 +1,7 @@
 {
   "name": "capablanca_clarity",
-  "display_name": "Капабланка — ясность",
-  "description": "Простые и ясные решения: гармоничная расстановка фигур, здоровая структура и точная игра в эндшпиле.",
+  "display_name": "Capablanca — clarity",
+  "description": "Simple, clear decisions: harmonious piece placement, a healthy pawn structure and precise endgame play.",
   "weights": {
     "material": 100,
     "psqt": 110,

@@ -1,7 +1,7 @@
 {
   "name": "petrosian_iron",
-  "display_name": "Петросян — железная защита",
-  "description": "Прежде всего безопасность короля и прочная пешечная структура; предупреждает контригру и не идёт на риск.",
+  "display_name": "Petrosian — iron defence",
+  "description": "King safety and a solid pawn structure come first; prevents counterplay and takes no risks.",
   "weights": {
     "material": 110,
     "psqt": 100,

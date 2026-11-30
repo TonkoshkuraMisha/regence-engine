@@ -44,7 +44,7 @@ def _expl(side: str, san: str, cls: MoveClassification, loss: float, delta: int)
             "best_mate": None,
             "term_deltas": {},
             "insights": [],
-            "summary": f"{san}: итог",
+            "summary": f"{san}: summary",
             "best_line_san": [],
             "played_line_san": [],
         }
@@ -81,7 +81,7 @@ def test_report_counts_averages_and_key_moments() -> None:
         _expl("white", "Bc4", m, 22.0, 120),
         _expl("black", "Nc6", b, 0.0, 0),
     ]
-    r = game_report(_coached(None, expls))
+    r = game_report(_coached(None, expls), language="uk")
     white, black = r.white, r.black
     assert white is not None
     assert black is not None
@@ -95,10 +95,10 @@ def test_report_counts_averages_and_key_moments() -> None:
     assert white.accuracy == pytest.approx((move_accuracy(0) + move_accuracy(12) + move_accuracy(22)) / 3)
     assert [f"{k.move_number} {k.san}" for k in r.key_moments] == ["2... f6", "3. Bc4", "2. Nf3"]
     assert r.key_moments[0].classification == x
-    assert r.summary[0].startswith(f"Белые: точность {round(white.accuracy)} %, 1 ошибка, 1 неточность.")
-    assert r.summary[1] == f"Чёрные: точность {round(black.accuracy)} %, 1 грубая ошибка."
-    assert r.language == "ru"
-    en = game_report(_coached(None, expls), language="en")
+    assert r.summary[0].startswith(f"Білі: точність {round(white.accuracy)} %, 1 помилка, 1 неточність.")
+    assert r.summary[1] == f"Чорні: точність {round(black.accuracy)} %, 1 груба помилка."
+    assert r.language == "uk"
+    en = game_report(_coached(None, expls))  # English by default
     assert en.language == "en"
     assert en.summary == [
         f"White: accuracy {round(white.accuracy)}%, 1 mistake, 1 inaccuracy.",
@@ -118,10 +118,10 @@ def test_report_of_one_side_and_black_to_move_start() -> None:
     coached = _coached("4k3/8/8/8/8/8/8/4K3 b - - 0 30", expls)
     game = coached.game.model_copy(update={"moves": (PgnMove(san="Kd7"), PgnMove(san="Kd2"), PgnMove(san="Kc6"))})
     coached = coached.model_copy(update={"game": game, "plies": (0, 2)})  # only Black was coached
-    r = game_report(coached)
+    r = game_report(coached, language="uk")
     assert r.white is None
     assert r.black is not None
-    assert r.summary == [f"Чёрные: точность {round(r.black.accuracy)} %, без ошибок."]
+    assert r.summary == [f"Чорні: точність {round(r.black.accuracy)} %, без помилок."]
     assert [k.move_number for k in r.key_moments] == ["31...", "30..."]
     assert set(dict(report_tags(r))) == {"BlackAccuracy", "BlackACPL"}
 
@@ -135,4 +135,4 @@ async def test_report_of_a_coached_scholars_mate(engine: EngineClient) -> None:
     assert r.key_moments[0].san == "Nf6"
     assert r.key_moments[0].move_number == "3..."
     assert r.white.accuracy > r.black.accuracy
-    assert "грубая ошибка" in r.summary[1]
+    assert "1 blunder" in r.summary[1]

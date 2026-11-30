@@ -12,7 +12,7 @@ import pytest
 
 from regence_sdk import CoachInterpreter, EngineClient, MoveExplanation
 from regence_sdk.coach_interpreter import level_of
-from regence_sdk.coach_texts import EnglishTexts, RussianTexts
+from regence_sdk.coach_texts import EnglishTexts, UkrainianTexts
 
 GOLDEN = Path(__file__).parent / "data" / "coach_golden.json"
 _ALL: list[dict[str, Any]] = json.loads(GOLDEN.read_text(encoding="utf-8"))["positions"]
@@ -23,7 +23,7 @@ POSITIONS = (
     + [p for p in _ALL if p["source"] == "puzzle"][:20]
 )
 LEVELS: dict[str, int | None] = {"beginner": 800, "club": 1500, "advanced": 2000, "none": None}
-FORBIDDEN_RU = re.compile(r"форпост|пешечн|мобильност|проходн|пространств|полуоткрыт", re.IGNORECASE)
+FORBIDDEN_UK = re.compile(r"форпост|пішаков|рухлив|мобільн|прохідн|простір|простор|напіввідкрит", re.IGNORECASE)
 FORBIDDEN_EN = re.compile(r"outpost|pawn structure|pawn shield|mobility|passed pawn|passer|space|semi-open", re.I)
 
 
@@ -56,13 +56,13 @@ async def test_levels_on_the_golden_set(engine: EngineClient) -> None:
     for p in POSITIONS:
         await engine.new_game()
         raw = await engine.analyze_move(p["move"], p["fen"], depth=8, multipv=3)
-        ru = {name: CoachInterpreter(player_elo=elo).interpret(raw) for name, elo in LEVELS.items()}
-        en = {name: CoachInterpreter(language="en", player_elo=elo).interpret(raw) for name, elo in LEVELS.items()}
-        full = ru["none"]
-        assert ru["advanced"] == full, p["id"]  # no level is the advanced level, the behaviour before levels
+        uk = {name: CoachInterpreter(language="uk", player_elo=elo).interpret(raw) for name, elo in LEVELS.items()}
+        en = {name: CoachInterpreter(player_elo=elo).interpret(raw) for name, elo in LEVELS.items()}
+        full = uk["none"]
+        assert uk["advanced"] == full, p["id"]  # no level is the advanced level, the behaviour before levels
         terms = [i.term for i in full.insights]
         mates = [t for t in terms if t == "mate"]
-        for by in (ru, en):
+        for by in (uk, en):
             for name, e in by.items():
                 assert _facts(e) == _facts(full), (p["id"], name)
             # Same main cause at every level, fewer causes below advanced.
@@ -70,18 +70,18 @@ async def test_levels_on_the_golden_set(engine: EngineClient) -> None:
             assert [i.term for i in by["club"].insights] == (mates + [t for t in terms if t != "mate"][:2]), p["id"]
             # Same impacts: only the words change.
             assert [i.impact_cp for i in by["beginner"].insights] == [i.impact_cp for i in full.insights][:1]
-        for text in _texts_of(ru["beginner"]):
-            assert not FORBIDDEN_RU.search(text), (p["id"], text)
+        for text in _texts_of(uk["beginner"]):
+            assert not FORBIDDEN_UK.search(text), (p["id"], text)
         for text in _texts_of(en["beginner"]):
             assert not FORBIDDEN_EN.search(text), (p["id"], text)
-        if ru["beginner"].insights and ru["beginner"].insights[0].term != "mate":
-            simple_phrases.add(ru["beginner"].insights[0].message)
-            assert ru["beginner"].insights[0].message != full.insights[0].message, p["id"]
+        if uk["beginner"].insights and uk["beginner"].insights[0].term != "mate":
+            simple_phrases.add(uk["beginner"].insights[0].message)
+            assert uk["beginner"].insights[0].message != full.insights[0].message, p["id"]
     # The plain words really are used, and not one phrase for everything.
     assert len(simple_phrases) >= 5, simple_phrases
 
 
-SIMPLE = sorted(n for n, _ in inspect.getmembers(RussianTexts, inspect.isfunction) if n.startswith("simple_"))
+SIMPLE = sorted(n for n, _ in inspect.getmembers(UkrainianTexts, inspect.isfunction) if n.startswith("simple_"))
 
 
 def test_about_fifteen_plain_phrases_in_both_languages() -> None:
@@ -92,7 +92,7 @@ def test_about_fifteen_plain_phrases_in_both_languages() -> None:
 
 @pytest.mark.parametrize("name", SIMPLE)
 def test_plain_phrases_have_no_evaluation_terms(name: str) -> None:
-    for texts, forbidden in ((RussianTexts(), FORBIDDEN_RU), (EnglishTexts(), FORBIDDEN_EN)):
+    for texts, forbidden in ((UkrainianTexts(), FORBIDDEN_UK), (EnglishTexts(), FORBIDDEN_EN)):
         method = getattr(texts, name)
         params = list(inspect.signature(method).parameters)
         samples: dict[str, object] = {"b": "Nf3", "lost": {"knights": 1}}

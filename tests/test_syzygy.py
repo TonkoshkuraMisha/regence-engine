@@ -253,37 +253,37 @@ async def test_analyze_move_probes_below_a_root_outside_the_limit(tb_client: Eng
 @pytest.mark.parametrize(
     ("fen", "move", "lost", "fifty"),
     [
-        (KQ_K, "d1d4", "выигрыш", False),  # hangs the queen: a dead draw
-        (KQ_K_82, "d1b1", "выигрыш", True),  # still wins on the board, but not within the 50-move rule
+        (KQ_K, "d1d4", "виграш", False),  # hangs the queen: a dead draw
+        (KQ_K_82, "d1b1", "виграш", True),  # still wins on the board, but not within the 50-move rule
     ],
 )
 async def test_coach_names_a_thrown_away_tablebase_win(
     tb_client: EngineClient, fen: str, move: str, lost: str, fifty: bool
 ) -> None:
-    exp = await CoachInterpreter().explain_move(tb_client, move, fen, depth=5)
+    exp = await CoachInterpreter(language="uk").explain_move(tb_client, move, fen, depth=5)
     assert exp.classification == MoveClassification.BLUNDER
     assert exp.motif == "tactical"
     assert exp.insights[0].term == "tablebase"
     text = exp.insights[0].message
     assert "Syzygy" in text
     assert lost in text
-    assert "ничь" in text
-    assert ("50 ходов" in text) == fifty
+    assert "нічи" in text
+    assert ("50 ходів" in text) == fifty
     assert text in exp.summary
 
 
 async def test_coach_on_a_move_that_keeps_the_tablebase_win(tb_client: EngineClient) -> None:
-    exp = await CoachInterpreter().explain_move(tb_client, "a1b1", KQ_K, depth=5)
+    exp = await CoachInterpreter(language="uk").explain_move(tb_client, "a1b1", KQ_K, depth=5)
     assert exp.classification == MoveClassification.BEST
     assert exp.insights == []
     assert "Syzygy" in exp.summary
-    assert "выигран" in exp.summary
+    assert "виграна" in exp.summary
 
 
 async def test_coach_on_a_tablebase_draw(tb_client: EngineClient) -> None:
-    exp = await CoachInterpreter().explain_move(tb_client, "h1h5", KR_KB, depth=5)
+    exp = await CoachInterpreter().explain_move(tb_client, "h1h5", KR_KB, depth=5)  # English
     assert exp.classification == MoveClassification.BEST
-    assert "ничь" in exp.summary
+    assert "draw" in exp.summary
     assert "Syzygy" in exp.summary
 
 

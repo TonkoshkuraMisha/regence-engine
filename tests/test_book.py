@@ -456,7 +456,7 @@ def test_cli_info_rejects_a_malformed_book(tmp_path: Path, capsys: pytest.Captur
 # --------------------------------------------------------------------------- SDK
 def _profile(book: bool = True) -> BotProfile:
     return BotProfile(
-        name="club", display_name="Клуб", description="Тест", target_elo=1500, depth=2, multipv=3, book=book
+        name="club", display_name="Club", description="Test", target_elo=1500, depth=2, multipv=3, book=book
     )
 
 

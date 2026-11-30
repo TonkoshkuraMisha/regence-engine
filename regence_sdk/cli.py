@@ -1,13 +1,13 @@
 """regence-coach: coach every game of a PGN file and write it back annotated (ARCHITECTURE §7).
 
-regence-coach <in.pgn> [-o out.pgn] [--depth 12] [--multipv 3] [--side white|black] [--lang ru|en] [--elo N]
+regence-coach <in.pgn> [-o out.pgn] [--depth 12] [--multipv 3] [--side white|black] [--lang en|uk] [--elo N]
               [--engine PATH]
-regence-coach profile <games.pgn> [--player NAME] [--depth 12] [--multipv 3] [--lang ru|en] [--elo N] [--engine PATH]
-regence-coach train <games.pgn> --player NAME [-o training.pgn] [--depth 12] [--multipv 3] [--lang ru|en] [--elo N]
+regence-coach profile <games.pgn> [--player NAME] [--depth 12] [--multipv 3] [--lang en|uk] [--elo N] [--engine PATH]
+regence-coach train <games.pgn> --player NAME [-o training.pgn] [--depth 12] [--multipv 3] [--lang en|uk] [--elo N]
                     [--engine PATH]
 regence-coach review <training.pgn> (--list | <n> right|wrong)
 regence-coach spar --elo N [--color white|black] [--fen FEN] [--opening MOVES] [--exercise training.pgn --number K]
-                   [--seed S] [--depth 12] [--lang ru|en] [--engine PATH] [-o game.pgn]
+                   [--seed S] [--depth 12] [--lang en|uk] [--engine PATH] [-o game.pgn]
 regence-coach fetch <lichess username> [--max 20] [--perf blitz,rapid] [--casual] [-o games.pgn]
 """
 
@@ -90,7 +90,7 @@ async def coach_file(
     depth: int,
     multipv: int,
     side: Side | None,
-    language: Language = "ru",
+    language: Language = "en",
     player_elo: int | None = None,
     jobs: int = 1,
 ) -> list[PgnGame]:
@@ -112,7 +112,7 @@ async def coach_for_profile(
     depth: int,
     multipv: int,
     player: str | None,
-    language: Language = "ru",
+    language: Language = "en",
     player_elo: int | None = None,
     jobs: int = 1,
 ) -> list[CoachedGame]:
@@ -145,7 +145,7 @@ def profile_main(argv: list[str]) -> int:
     parser.add_argument("--elo", type=int, help=ELO_HELP)
     parser.add_argument("--jobs", type=int, default=default_jobs(), help=JOBS_HELP)
     parser.add_argument("--multipv", type=int, default=3)
-    parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the profile (default: ru)")
+    parser.add_argument("--lang", choices=LANGUAGES, default="en", help="language of the profile (default: en)")
     parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
     args = parser.parse_args(argv)
     try:
@@ -195,7 +195,7 @@ def train_main(argv: list[str]) -> int:
     parser.add_argument("--elo", type=int, help=ELO_HELP)
     parser.add_argument("--jobs", type=int, default=default_jobs(), help=JOBS_HELP)
     parser.add_argument("--multipv", type=int, default=3)
-    parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the comments (default: ru)")
+    parser.add_argument("--lang", choices=LANGUAGES, default="en", help="language of the comments (default: en)")
     parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
     args = parser.parse_args(argv)
     games = _read_games(args.pgn)
@@ -348,7 +348,7 @@ def spar_main(argv: list[str]) -> int:
     parser.add_argument("--number", type=int, default=1, help="which exercise of --exercise (default: 1)")
     parser.add_argument("--seed", type=int, help="the bot's random seed (default: a new one each game)")
     parser.add_argument("--depth", type=int, default=COACH_DEPTH, help=DEPTH_HELP)
-    parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language (default: ru)")
+    parser.add_argument("--lang", choices=LANGUAGES, default="en", help="language (default: en)")
     parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
     parser.add_argument("-o", "--out", type=Path, help="the reviewed game as PGN (default: stdout)")
     args = parser.parse_args(argv)
@@ -397,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=default_jobs(), help=JOBS_HELP)
     parser.add_argument("--multipv", type=int, default=3)
     parser.add_argument("--side", choices=["white", "black"], help="coach the moves of one side only")
-    parser.add_argument("--lang", choices=LANGUAGES, default="ru", help="language of the comments (default: ru)")
+    parser.add_argument("--lang", choices=LANGUAGES, default="en", help="language of the comments (default: en)")
     parser.add_argument("--engine", type=Path, help="regence_engine binary (default: $REGENCE_ENGINE_PATH, build/bin)")
     args = parser.parse_args(args_in)
 

@@ -1,7 +1,7 @@
 {
   "name": "tal_attacker",
-  "display_name": "Таль — атакующий",
-  "description": "Жертвует материалом ради инициативы и атаки на короля; ценит активность фигур и угрозы выше пешечной структуры.",
+  "display_name": "Tal — attacker",
+  "description": "Sacrifices material for the initiative and an attack on the king; values piece activity and threats above pawn structure.",
   "weights": {
     "material": 85,
     "psqt": 100,

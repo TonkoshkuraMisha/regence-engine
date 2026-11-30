@@ -1,7 +1,7 @@
 {
   "name": "club_1400",
-  "display_name": "Клубный игрок 1400",
-  "description": "Типичный любитель: в простых позициях играет разумно, в острых часто ошибается и иногда зевает фигуры.",
+  "display_name": "Club player 1400",
+  "description": "A typical amateur: plays sensibly in simple positions, often errs in sharp ones and sometimes hangs pieces.",
   "weights": {
     "material": 100,
     "psqt": 100,

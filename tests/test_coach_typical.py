@@ -25,7 +25,7 @@ STRONG = _book(2200, 1000, [("d2d4", "d4", 450), ("e2e4", "e4", 400), ("c2c4", "
 
 
 def test_typical_shares_and_the_stronger_players_move() -> None:
-    t = CoachInterpreter(player_elo=1500).typical("e2e4", OWN, STRONG)
+    t = CoachInterpreter(language="uk", player_elo=1500).typical("e2e4", OWN, STRONG)
     assert t == TypicalMove(
         band=1400,
         games=200,
@@ -34,9 +34,9 @@ def test_typical_shares_and_the_stronger_players_move() -> None:
         strong_move="d2d4",
         strong_san="d4",
         strong_share=45,
-        message="Так играют 45 % игроков вашего уровня. Игроки от 2200 (Lichess) чаще всего выбирают d4 (45 %).",
+        message="Так грають 45 % гравців вашого рівня. Гравці від 2200 (Lichess) найчастіше обирають d4 (45 %).",
     )
-    en = CoachInterpreter(language="en", player_elo=1500).typical("d2d4", OWN, STRONG)
+    en = CoachInterpreter(player_elo=1500).typical("d2d4", OWN, STRONG)
     assert en is not None
     assert (
         en.message
@@ -45,17 +45,17 @@ def test_typical_shares_and_the_stronger_players_move() -> None:
 
 
 def test_typical_edge_cases() -> None:
-    coach = CoachInterpreter(player_elo=1500)
+    coach = CoachInterpreter(language="uk", player_elo=1500)
     unknown = coach.typical("a2a3", OWN, STRONG)
     assert unknown is not None
     assert unknown.share == 0
-    assert unknown.message.startswith("Игроки вашего уровня так почти не играют.")
+    assert unknown.message.startswith("Гравці вашого рівня так майже не грають.")
     assert coach.typical("e2e4", _book(1400, 29, [("e2e4", "e4", 29)]), STRONG) is None  # too few games
     assert coach.typical("e2e4", _book(None, 0, []), _book(None, 0, [])) is None  # no book loaded
     same_band = coach.typical("e2e4", STRONG, STRONG)  # the player is in the top band already
     assert same_band is not None
     assert same_band.strong_band is None
-    assert same_band.message == "Так играют 40 % игроков вашего уровня."
+    assert same_band.message == "Так грають 40 % гравців вашого рівня."
     thin = coach.typical("e2e4", OWN, _book(2200, 10, [("d2d4", "d4", 10)]))
     assert thin is not None
     assert thin.strong_move is None  # the top band has too few games to say what it plays

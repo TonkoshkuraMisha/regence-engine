@@ -1,4 +1,4 @@
-"""Turns ``analyze_move`` results (``delta_trace`` + quiet-leaf traces) into coaching (Russian or English).
+"""Turns ``analyze_move`` results (``delta_trace`` + quiet-leaf traces) into coaching (English or Ukrainian).
 
 Implements ARCHITECTURE.md §7: win-probability classification with tablebase and mate overrides
 and a centipawn floor, root causes ranked over ``delta_trace``, and feature-diff explanations.
@@ -11,19 +11,19 @@ from collections.abc import Callable, Iterable
 from typing import Literal
 
 from .coach_texts import (
-    MOVE_FORMS_RU,
-    PAWN_FORMS_RU,
-    PIECE_FORMS_RU,
+    MOVE_FORMS_UK,
+    PAWN_FORMS_UK,
+    PIECE_FORMS_UK,
     CoachTexts,
     Language,
     PawnWeakness,
     PieceName,
     TacticKind,
     coach_texts,
-    format_pawns,
-    join_ru,
-    ru_count,
-    ru_plural,
+    format_pawns_uk,
+    join_uk,
+    uk_count,
+    uk_plural,
 )
 from .engine_client import EngineClient
 from .schemas import (
@@ -98,19 +98,19 @@ def _first(motifs: Iterable[Motif], keep: Callable[[Motif], bool]) -> Motif | No
 
 __all__ = [
     "COACH_DEPTH",
-    "MOVE_FORMS_RU",
-    "PAWN_FORMS_RU",
-    "PIECE_FORMS_RU",
+    "MOVE_FORMS_UK",
+    "PAWN_FORMS_UK",
+    "PIECE_FORMS_UK",
     "TACTICAL_TERMS",
     "CoachInterpreter",
     "Level",
     "Thresholds",
     "classify_move",
-    "format_pawns",
-    "join_ru",
+    "format_pawns_uk",
+    "join_uk",
     "level_of",
-    "ru_count",
-    "ru_plural",
+    "uk_count",
+    "uk_plural",
     "win_probability",
 ]
 
@@ -237,10 +237,10 @@ def _mate_involved(best: Candidate, played: Candidate) -> bool:
 
 
 class CoachInterpreter:
-    """Classifies a move and explains the evaluation delta in Russian (default) or English."""
+    """Classifies a move and explains the evaluation delta in English (default) or Ukrainian."""
 
     def __init__(
-        self, thresholds: Thresholds | None = None, *, language: Language = "ru", player_elo: int | None = None
+        self, thresholds: Thresholds | None = None, *, language: Language = "en", player_elo: int | None = None
     ) -> None:
         self.t = thresholds or Thresholds()
         self.language: Language = language

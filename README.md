@@ -3,7 +3,7 @@
 An explainable chess engine for **coaching** and **human-like bots**:
 
 - a **C++20 core**: hand-crafted tapered evaluation whose score decomposes *exactly* into 8 positional domains (`EvalTrace`), and a PVS search with transposition table, quiescence + SEE, MultiPV and aspiration windows;
-- a **Python 3.12 async SDK** (`regence_sdk`): a coach that explains moves **in Russian or English** (`CoachInterpreter(language="en")`) and names the tactic behind them (fork, pin, skewer, hanging piece, ignored threat, …), player profiles and training sets built from a player's own games, and stylized bots (Tal, Petrosian, Capablanca, Kasparov, a 1400 club player) that play with their own evaluation and human-like randomness.
+- a **Python 3.12 async SDK** (`regence_sdk`): a coach that explains moves **in English or Ukrainian** (`CoachInterpreter(language="uk")`) and names the tactic behind them (fork, pin, skewer, hanging piece, ignored threat, …), player profiles and training sets built from a player's own games, and stylized bots (Tal, Petrosian, Capablanca, Kasparov, a 1400 club player) that play with their own evaluation and human-like randomness.
 
 The full specification is in [`ARCHITECTURE.md`](ARCHITECTURE.md); the roadmap and verification evidence are in [`TODO.md`](TODO.md). A complete practical guide (how it works, build, use, test, measure strength, release, deploy) is in [`docs/GUIDE.md`](docs/GUIDE.md).
 
@@ -55,33 +55,34 @@ async def main() -> None:
         # Scandinavian Defence after 1.e4 d5 2.exd5 Qxd5 3.Nc3: Black plays 3...Qe4+??
         fen = "rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3"
         verdict = await coach.explain_move(engine, "d5e4", fen)  # depth 12 by default
-        print(verdict.classification.label_ru)  # грубая ошибка
+        print(verdict.classification.value)  # blunder
         print(verdict.summary)
         for insight in verdict.insights:
-            print(f"  {insight.term}: {insight.impact_cp:+d} сп — {insight.message}")
+            print(f"  {insight.term}: {insight.impact_cp:+d} cp: {insight.message}")
 
 
 asyncio.run(main())
 ```
 
 ```text
-грубая ошибка
-Qe4+ — грубая ошибка: на 9,6 пешки слабее, чем Qe6+. После Qe4+ и форсированного продолжения вы теряете ферзя; ход Qe6+ этого избегает.
-  material: -1002 сп — После Qe4+ и форсированного продолжения вы теряете ферзя; ход Qe6+ этого избегает.
-  threats: -45 сп — Qe4+ даёт сопернику больше угроз, чем Qe6+.
+blunder
+Qe4+ is a blunder: 9.8 pawns worse than Qe6+. Your opponent wins the queen on e4 for nothing: Nxe4.
+  material: -1114 cp: Qe4+ leads to a bad trade: you give a queen and 2 bishops for 2 knights, about 9 pawns less in total than after Qe6+.
 ```
 
-The verdict (`MoveExplanation`) contains the classification (best / excellent / good / inaccuracy / mistake / blunder), the expected-score loss, a tactical/positional motif, per-domain `term_deltas`, root causes in words, the named tactics (`tactics`: the threat the move ignored, the motif it allowed, the one the best move had) and both lines in SAN. For example: *"h6 — грубая ошибка: на 4,6 пешки слабее, чем Kd7. Ход не отвечает на угрозу Nc7+ (вилка)."* The engine detects 15 tactical motifs (ARCHITECTURE §6.7); their accuracy against the Lichess puzzle themes is measured by `uv run python -m tools.motifbench run` (§11.4).
+The verdict (`MoveExplanation`) contains the classification (best / excellent / good / inaccuracy / mistake / blunder), the expected-score loss, a tactical/positional motif, per-domain `term_deltas`, root causes in words, the named tactics (`tactics`: the threat the move ignored, the motif it allowed, the one the best move had) and both lines in SAN. For example: *"h6 is a blunder: 4.1 pawns worse than Kd7. The move ignores the threat Nc7+ (a fork)."* With
+`CoachInterpreter(language="uk")` the same verdict is in Ukrainian: *"h6 — груба помилка: на 4,1 пішака слабше, ніж Kd7.
+Хід не відповідає на загрозу Nc7+ (вилка)."* The engine detects 15 tactical motifs (ARCHITECTURE §6.7); their accuracy against the Lichess puzzle themes is measured by `uv run python -m tools.motifbench run` (§11.4).
 
 ### Coach a whole game
 
 ```powershell
 uv run regence-coach game.pgn -o game_coached.pgn          # depth 12 by default; --depth 10 is about 3x faster
-uv run regence-coach game.pgn --elo 1000 --lang en         # for a beginner: one cause, in plain words
-uv run regence-coach game.pgn -o game_coached.pgn --lang en   # English comments
+uv run regence-coach game.pgn --elo 1000                   # for a beginner: one cause, in plain words
+uv run regence-coach game.pgn -o game_coached.pgn --lang uk   # Ukrainian comments
 ```
 
-Every move gets the coach's verdict (Russian by default) as a PGN comment and a NAG for inaccuracies (`?!`), mistakes (`?`) and
+Every move gets the coach's verdict (English by default, Ukrainian with `--lang uk`) as a PGN comment and a NAG for inaccuracies (`?!`), mistakes (`?`) and
 blunders (`??`); the game gets `WhiteAccuracy`/`BlackAccuracy` and ACPL tags and a summary such as
 "White: accuracy 93%, no mistakes. Black: accuracy 68%, 1 blunder." The same is available in Python:
 `parse_pgn`, `coach_game`, `game_report`, `write_pgn` (`regence_sdk/pgn.py`, `regence_sdk/report.py`).
@@ -90,7 +91,7 @@ blunders (`??`); the game gets `WhiteAccuracy`/`BlackAccuracy` and ACPL tags and
 
 ```powershell
 uv run regence-coach fetch MyNick --max 30 -o my_games.pgn              # latest games from the public Lichess API (no token)
-uv run regence-coach profile my_games.pgn --player MyNick --lang en      # errors by phase, time, tactics; main weaknesses
+uv run regence-coach profile my_games.pgn --player MyNick              # errors by phase, time, tactics; main weaknesses
 uv run regence-coach train my_games.pgn --player MyNick -o training.pgn  # "find the best move" from your mistakes
 uv run regence-coach spar --elo 1200 --opening "e4 e5"                   # a game against a bot of your level, then a review
 uv run regence-coach review training.pgn --list                          # due today (spaced repetition kept in the file)

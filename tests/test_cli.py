@@ -40,7 +40,7 @@ def test_coaches_every_game_and_adds_the_report(engine_path: Path, tmp_path: Pat
     assert float(tags["WhiteAccuracy"]) > float(tags["BlackAccuracy"])
     assert int(tags["BlackACPL"]) > 0
     assert scholar.comment is not None
-    assert scholar.comment.startswith("Белые: точность")
+    assert scholar.comment.startswith("White: accuracy")  # English by default
     assert scholar.comment.endswith("old")
     assert scholar.moves[5].san == "Nf6"
     assert 4 in scholar.moves[5].nags  # ?? for the blunder
@@ -74,16 +74,16 @@ def test_invalid_pgn_and_missing_engine(engine_path: Path, tmp_path: Path) -> No
     assert proc.returncode == 2
 
 
-def test_english_comments(engine_path: Path, tmp_path: Path) -> None:
+def test_ukrainian_comments(engine_path: Path, tmp_path: Path) -> None:
     src = tmp_path / "in.pgn"
     src.write_text(SCHOLAR, encoding="utf-8")
-    proc = _run(str(src), "--depth", "4", "--multipv", "2", "--lang", "en", engine_path=engine_path)
+    proc = _run(str(src), "--depth", "4", "--multipv", "2", "--lang", "uk", engine_path=engine_path)
     assert proc.returncode == 0, proc.stderr
     (game,) = parse_pgn(proc.stdout)
     assert game.comment is not None
-    assert game.comment.startswith("White: accuracy")
-    assert "Nf6 is a blunder" in game.moves[5].comments[-1]
-    assert not any("а" <= ch <= "я" for m in game.moves for c in m.comments for ch in c.lower())
+    assert game.comment.startswith("Білі: точність")
+    assert "Nf6 — груба помилка" in game.moves[5].comments[-1]
+    assert all(any("\u0400" <= ch <= "\u04ff" for ch in c) for m in game.moves for c in m.comments)
     bad = _run(str(src), "--lang", "de", engine_path=engine_path)
     assert bad.returncode != 0
 

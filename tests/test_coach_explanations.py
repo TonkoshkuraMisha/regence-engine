@@ -1,4 +1,4 @@
-"""Milestone 5: coach interpreter — classification, root causes and Russian (and English) explanations on real
+"""Milestone 5: coach interpreter — classification, root causes and English (and Ukrainian) explanations on real
 positions."""
 
 from __future__ import annotations
@@ -12,16 +12,17 @@ from regence_sdk import EngineClient
 from regence_sdk.coach_interpreter import (
     CoachInterpreter,
     classify_move,
-    format_pawns,
-    join_ru,
-    ru_plural,
+    format_pawns_uk,
+    join_uk,
+    uk_plural,
     win_probability,
 )
 from regence_sdk.coach_texts import (
+    CLASSIFICATION_UK,
     LANGUAGES,
     CoachTexts,
     EnglishTexts,
-    RussianTexts,
+    UkrainianTexts,
     coach_texts,
     en_count,
     en_plural,
@@ -57,30 +58,30 @@ def test_win_probability_model() -> None:
 @pytest.mark.parametrize(
     ("n", "expected"),
     [
-        (1, "ход"),
-        (2, "хода"),
-        (4, "хода"),
-        (5, "ходов"),
-        (11, "ходов"),
-        (12, "ходов"),
-        (21, "ход"),
-        (22, "хода"),
-        (25, "ходов"),
-        (101, "ход"),
-        (111, "ходов"),
-        (0, "ходов"),
+        (1, "хід"),
+        (2, "ходи"),
+        (4, "ходи"),
+        (5, "ходів"),
+        (11, "ходів"),
+        (12, "ходів"),
+        (21, "хід"),
+        (22, "ходи"),
+        (25, "ходів"),
+        (101, "хід"),
+        (111, "ходів"),
+        (0, "ходів"),
     ],
 )
-def test_russian_plural(n: int, expected: str) -> None:
-    assert ru_plural(n, ("ход", "хода", "ходов")) == expected
+def test_ukrainian_plural(n: int, expected: str) -> None:
+    assert uk_plural(n, ("хід", "ходи", "ходів")) == expected
 
 
-def test_russian_formatting_helpers() -> None:
-    assert format_pawns(812) == "8,1 пешки"
-    assert format_pawns(35) == "0,3 пешки"
-    assert join_ru(["ферзя"]) == "ферзя"
-    assert join_ru(["ферзя", "коня"]) == "ферзя и коня"
-    assert join_ru(["ферзя", "коня", "2 пешки"]) == "ферзя, коня и 2 пешки"
+def test_ukrainian_formatting_helpers() -> None:
+    assert format_pawns_uk(812) == "8,1 пішака"
+    assert format_pawns_uk(35) == "0,3 пішака"
+    assert join_uk(["ферзя"]) == "ферзя"
+    assert join_uk(["ферзя", "коня"]) == "ферзя і коня"
+    assert join_uk(["ферзя", "коня", "2 пішаки"]) == "ферзя, коня і 2 пішаки"
 
 
 def _cand(normalized: int, mate: int | None = None) -> Candidate:
@@ -144,15 +145,15 @@ def test_mate_overrides() -> None:
     assert slower_mate[0] == MoveClassification.EXCELLENT
 
 
-# --------------------------------------------------------------------------- Russian text
-_CYRILLIC = re.compile(r"[а-яё]", re.IGNORECASE)
+# --------------------------------------------------------------------------- Ukrainian text
+_CYRILLIC = re.compile(r"[а-яєіїґ]", re.IGNORECASE)
 
 
 _SQUARE = re.compile(r"\b[a-h][1-8]\b")
 
 
-def _assert_russian(text: str, sans: list[str]) -> None:
-    """Russian prose: Cyrillic present, and no Latin letters outside move notation and squares (e4)."""
+def _assert_ukrainian(text: str, sans: list[str]) -> None:
+    """Ukrainian prose: Cyrillic present, and no Latin letters outside move notation and squares (e4)."""
     assert _CYRILLIC.search(text), text
     stripped = text
     for san in sorted(set(sans), key=len, reverse=True):
@@ -161,25 +162,25 @@ def _assert_russian(text: str, sans: list[str]) -> None:
     assert not re.search(r"[A-Za-z]", stripped), (text, stripped)
 
 
-def _assert_all_russian(e: MoveExplanation) -> None:
+def _assert_all_ukrainian(e: MoveExplanation) -> None:
     sans = [*e.best_line_san, *e.played_line_san, e.best_san, e.played_san, *(t.san for t in e.tactics)]
-    _assert_russian(e.summary, sans)
+    _assert_ukrainian(e.summary, sans)
     for insight in e.insights:
-        _assert_russian(insight.message, sans)
+        _assert_ukrainian(insight.message, sans)
     for tactic in e.tactics:
-        _assert_russian(tactic.message, sans)
+        _assert_ukrainian(tactic.message, sans)
 
 
 async def _explain(engine: EngineClient, fen: str, move: str) -> MoveExplanation:
     raw = await engine.analyze_move(move, fen, depth=DEPTH, multipv=3)
-    e = CoachInterpreter().interpret(raw)
+    e = CoachInterpreter(language="uk").interpret(raw)
     # The verdict is a faithful view of the engine data.
     assert e.term_deltas == raw.delta_trace.terms
     assert e.delta_cp == raw.delta_cp
     assert e.best_move == raw.best.move
     assert e.played_move == move
     assert e.best_line_san == raw.best.pv_san
-    _assert_all_russian(e)
+    _assert_all_ukrainian(e)
     return e
 
 
@@ -192,8 +193,8 @@ async def test_blunder_hanging_queen(engine: EngineClient) -> None:
     assert e.delta_cp >= 700
     assert e.insights[0].term == "material"
     assert e.insights[0].category == "tactical"
-    assert "теряете ферзя" in e.insights[0].message
-    assert e.summary.startswith("Qe4+ — грубая ошибка: на ")
+    assert "втрачаєте ферзя" in e.insights[0].message
+    assert e.summary.startswith("Qe4+ — груба помилка: на ")
     assert "ферзя" in e.summary
     assert e.best_san in e.summary
 
@@ -206,14 +207,14 @@ async def test_missed_mate_in_one(engine: EngineClient) -> None:
     assert e.best_mate == 1
     assert e.motif == "tactical"
     assert e.insights[0].term == "mate"
-    assert "Вы упустили форсированный мат в 1 ход: Qxf7#" in e.insights[0].message
-    assert e.summary == f"d3 — грубая ошибка. {e.insights[0].message}"
+    assert "Ви пропустили форсований мат у 1 хід: Qxf7#" in e.insights[0].message
+    assert e.summary == f"d3 — груба помилка. {e.insights[0].message}"
 
 
 async def test_missed_mate_while_winning_is_a_mistake(engine: EngineClient) -> None:
     e = await _explain(engine, BACK_RANK, "h2h3")
     assert e.classification == MoveClassification.MISTAKE  # still a rook up, but Rd8# was mate
-    assert "мат в 1 ход: Rd8#" in e.summary
+    assert "мат у 1 хід: Rd8#" in e.summary
 
 
 async def test_best_move_mate(engine: EngineClient) -> None:
@@ -223,15 +224,15 @@ async def test_best_move_mate(engine: EngineClient) -> None:
     assert e.insights == []
     assert e.delta_cp == 0
     assert e.win_prob_loss == 0.0
-    assert e.summary == "Qxf7# — лучший ход: он ведёт к мату в 1 ход."
+    assert e.summary == "Qxf7# — найкращий хід: він веде до мату в 1 хід."
 
 
 async def test_best_quiet_move(engine: EngineClient) -> None:
     raw = await engine.analyze_move("e2d3", QUIET_MIDDLEGAME, depth=DEPTH, multipv=3)
     assert raw.is_best  # Bd3 is the engine's choice at this depth
-    e = CoachInterpreter().interpret(raw)
+    e = CoachInterpreter(language="uk").interpret(raw)
     assert e.classification == MoveClassification.BEST
-    assert e.summary == "Bd3 — лучший ход."
+    assert e.summary == "Bd3 — найкращий хід."
 
 
 async def test_positional_mistake_pawn_structure(engine: EngineClient) -> None:
@@ -241,9 +242,9 @@ async def test_positional_mistake_pawn_structure(engine: EngineClient) -> None:
     assert e.motif == "positional"
     assert e.insights[0].term == "pawn_structure"
     assert e.insights[0].category == "positional"
-    assert e.insights[0].message == "bxc3 создаёт в вашем лагере изолированную пешку."
-    assert e.summary.startswith(f"bxc3 — {e.classification.label_ru}: на ")
-    assert "слабее, чем Bxc3" in e.summary
+    assert e.insights[0].message == "bxc3 створює у вашому таборі ізольованого пішака."
+    assert e.summary.startswith(f"bxc3 — {CLASSIFICATION_UK[e.classification]}: на ")
+    assert "слабше, ніж Bxc3" in e.summary
 
 
 async def test_positional_mistake_king_shelter(engine: EngineClient) -> None:
@@ -253,8 +254,8 @@ async def test_positional_mistake_king_shelter(engine: EngineClient) -> None:
     assert e.motif == "positional"
     assert e.term_deltas["king_safety"] < 0
     assert e.insights[0].term == "king_safety"
-    assert e.insights[0].message == "g4 ослабляет пешечное прикрытие вашего короля."
-    assert "ослабляет пешечное прикрытие вашего короля" in e.summary
+    assert e.insights[0].message == "g4 послаблює пішакове прикриття вашого короля."
+    assert "послаблює пішакове прикриття вашого короля" in e.summary
 
 
 async def test_root_causes_are_ranked_by_loss(engine: EngineClient) -> None:
@@ -278,13 +279,13 @@ async def test_excellent_moves_get_no_causes(engine: EngineClient) -> None:
     def scored(cp: int) -> MoveExplanation:
         played = raw.played.model_copy(update={"normalized_cp": cp, "score_cp": cp, "mate": None})
         changed = raw.model_copy(update={"best": best, "played": played, "delta_cp": 30 - cp})
-        return CoachInterpreter().interpret(changed)
+        return CoachInterpreter(language="uk").interpret(changed)
 
     excellent = scored(25)
     assert excellent.classification == MoveClassification.EXCELLENT
     assert excellent.insights == []
     assert excellent.tactics == []
-    assert excellent.summary == f"{raw.played.san} — отличный ход: на {format_pawns(5)} слабее, чем {raw.best.san}."
+    assert excellent.summary == f"{raw.played.san} — чудовий хід: на {format_pawns_uk(5)} слабше, ніж {raw.best.san}."
     good = scored(-20)
     assert good.classification == MoveClassification.GOOD
     assert good.insights
@@ -310,8 +311,13 @@ def test_english_formatting_helpers() -> None:
     assert format_pawns_en(35) == "0.3 pawns"
 
 
+def test_english_is_the_default_language() -> None:
+    assert LANGUAGES == ("en", "uk")
+    assert CoachInterpreter().language == "en"
+    assert isinstance(CoachInterpreter().texts, EnglishTexts)
+
+
 def test_unknown_language_is_rejected() -> None:
-    assert LANGUAGES == ("ru", "en")
     with pytest.raises(ValueError, match="language"):
         coach_texts("de")  # type: ignore[arg-type]  # deliberately outside the Literal
     with pytest.raises(ValueError, match="language"):
@@ -377,13 +383,13 @@ _PHRASES = sorted(name for name in vars(CoachTexts) if not name.startswith("_") 
 
 @pytest.mark.parametrize("name", _PHRASES)
 def test_every_phrase_exists_in_both_languages(name: str) -> None:
-    ru, en = getattr(RussianTexts(), name), getattr(EnglishTexts(), name)
+    uk, en = getattr(UkrainianTexts(), name), getattr(EnglishTexts(), name)
     params = list(inspect.signature(getattr(CoachTexts, name)).parameters)[1:]
-    assert list(inspect.signature(ru).parameters) == params
+    assert list(inspect.signature(uk).parameters) == params
     assert list(inspect.signature(en).parameters) == params
     args = [_SAMPLE_ARGS[p] for p in params]
-    ru_text, en_text = ru(*args), en(*args)
-    assert _CYRILLIC.search(ru_text), ru_text
+    uk_text, en_text = uk(*args), en(*args)
+    assert _CYRILLIC.search(uk_text), uk_text
     assert not _CYRILLIC.search(en_text), en_text
     assert en_text[0].isupper() or en_text[0] in "abcdefghKQRBNO", en_text  # sentences may start with a move
     assert en_text.endswith(".") or name in ("side_name", "profile_weaknesses_title"), en_text  # headings
@@ -415,15 +421,15 @@ def _assert_english(e: MoveExplanation) -> None:
 async def test_english_explanations_on_real_positions(engine: EngineClient) -> None:
     async def explain(fen: str, move: str) -> MoveExplanation:
         raw = await engine.analyze_move(move, fen, depth=DEPTH, multipv=3)
-        ru, en = CoachInterpreter().interpret(raw), CoachInterpreter(language="en").interpret(raw)
+        uk, en = CoachInterpreter(language="uk").interpret(raw), CoachInterpreter().interpret(raw)
         # The language changes only the words: verdict, motif and root causes are the same.
         words = {"summary", "insights", "tactics"}
-        assert en.model_dump(exclude=words) == ru.model_dump(exclude=words)
+        assert en.model_dump(exclude=words) == uk.model_dump(exclude=words)
         assert [(i.term, i.category, i.impact_cp) for i in en.insights] == [
-            (i.term, i.category, i.impact_cp) for i in ru.insights
+            (i.term, i.category, i.impact_cp) for i in uk.insights
         ]
         assert [t.model_dump(exclude={"message"}) for t in en.tactics] == [
-            t.model_dump(exclude={"message"}) for t in ru.tactics
+            t.model_dump(exclude={"message"}) for t in uk.tactics
         ]
         _assert_english(en)
         return en
@@ -443,7 +449,7 @@ async def test_english_explanations_on_real_positions(engine: EngineClient) -> N
     assert king.insights[0].message == "g4 weakens the pawn shield of your king."
 
 
-async def test_english_has_no_russian_on_many_moves(engine: EngineClient) -> None:
+async def test_english_has_no_cyrillic_on_many_moves(engine: EngineClient) -> None:
     """Every legal move of a few positions, so that most explanation branches are exercised."""
     coach_en = CoachInterpreter(language="en")
     for fen in [SCANDINAVIAN, RECAPTURE_CHOICE, LONG_DIAGONAL, BACK_RANK]:

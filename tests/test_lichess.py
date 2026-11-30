@@ -73,7 +73,7 @@ def test_the_request_asks_for_pgn_with_clocks_and_no_credentials() -> None:
     assert "rated" not in urllib.parse.urlsplit(games_url("someone", rated_only=False)).query
 
 
-@pytest.mark.parametrize("name", ["", "a", "x" * 31, "bad name", "../etc", "имя"])
+@pytest.mark.parametrize("name", ["", "a", "x" * 31, "bad name", "../etc", "ім’я"])
 def test_usernames_are_checked_before_any_request(name: str) -> None:
     opener = FakeOpener()
     with pytest.raises(LichessError, match="not a Lichess username"):

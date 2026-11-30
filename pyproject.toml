@@ -57,10 +57,10 @@ select = [
     "PT",   # pytest style
 ]
 
-# User-facing coaching text is Russian (CLAUDE.md §4). RUF001-003 stay enabled for every other
-# confusable; only the Cyrillic letters that resemble Latin ones are allowed.
-allowed-confusables = ["а", "в", "е", "к", "м", "н", "о", "р", "с", "т", "у", "х",
-                       "А", "В", "Е", "К", "М", "Н", "О", "Р", "С", "Т", "У", "Х"]
+# User-facing coaching text is English and Ukrainian (CLAUDE.md §4). RUF001-003 stay enabled for every other
+# confusable; only the Cyrillic letters that resemble Latin ones or digits, and the Ukrainian apostrophe, are allowed.
+allowed-confusables = ["а", "б", "в", "г", "е", "і", "к", "м", "н", "о", "р", "с", "т", "у", "х",
+                       "А", "В", "Е", "З", "І", "К", "М", "Н", "О", "Р", "С", "Т", "У", "Х", "’"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["regence_sdk", "tools"]

@@ -42,7 +42,7 @@ Status: **normative**. Code, tests and this document must agree. Change this doc
 |---|---|---|
 | `core/` | Move generation (via chess.hpp), evaluation, search, protocol I/O | Contain any natural-language coaching text or randomness that the SDK cannot seed |
 | `regence_sdk/engine_client.py` | Process lifecycle and the wire protocol | Contain chess logic |
-| `regence_sdk/coach_interpreter.py` | Classification, root-cause ranking, Russian or English text | Search or evaluate by itself |
+| `regence_sdk/coach_interpreter.py` | Classification, root-cause ranking, English or Ukrainian text | Search or evaluate by itself |
 | `regence_sdk/bot_selector.py` | Temperature, sampling, think-time model | Modify engine evaluation except through `set_personality` |
 
 **Threading model (engine):** the main thread reads stdin. Search-type commands (`go`, `analyse`, `analyze_move`) run on one worker `std::thread`; any other command (except `isready`, `stop`, `quit`, `uci`) first joins the worker. `stop` sets an atomic flag that the searcher polls every 1024 nodes. All output passes through one mutex-guarded `emit()` writing `line + '\n' + flush`.
@@ -522,13 +522,13 @@ Not detected: interference, and clearance (tried in M16: 64.6 % recall at 9.2 % 
   - Tablebase override (when `tablebase` is present, applied before everything else): outcomes are ordered loss < draw < win, where `cursed_win` and `blessed_loss` count as draws (the 50-move rule decides). A played outcome worse than the best outcome ⇒ **blunder**, motif **tactical**, and the first insight (term `tablebase`) says in Russian what the move gave away (a win, or a draw), naming the 50-move rule for a cursed win or blessed loss. An equal outcome keeps the score-based classification (both scores are the same tablebase value, so the move is normally **best**); the summary of a best move then states the tablebase result.
   - Root causes (`insights`), for a move classified good or worse (none for **best** and **excellent**: a move within 2 points of expected score is not nit-picked, TODOME 7): the `delta_trace` terms with a loss of at least 15 cp (tempo excluded), most negative first, at most 3, each explained in Russian from leaf feature differences (pieces lost or not won, hanging/threatened pieces, pawn-shield and open files, king attack units, isolated/doubled/backward/passed pawns, mobility, outposts, open files, space). Mate insights come first.
   - The motif is **tactical** when a mate is involved, or when material + threats account for ≥ 50 % of the summed losses (negative delta_trace terms, tempo excluded: the leaf tempo flips with the parity of the PV length); **positional** otherwise; **none** for the best move.
-  - `summary` is one or two Russian sentences: the classification, the loss in pawns versus the best move, and the main root cause; for an excellent move only the first sentence.
+  - `summary` is one or two sentences in the coach's language: the classification, the loss in pawns versus the best move, and the main root cause; for an excellent move only the first sentence.
   - **Player level** (M18, TODOME 13, 2026-11-28): `CoachInterpreter(player_elo=…)` adapts the presentation, never
     the judgement. The classification, its thresholds, the tactics and the *term* of every insight are the same at
     every level (so the main cause of §11.2 is too); the level sets how many causes are listed and in which words.
     | Level | `player_elo` | Causes (`insights`) | Words |
     |---|---|---|---|
-    | beginner | below 1200 | at most one in all (a mate insight, else the main domain) | the plain phrases (`simple_*` in `coach_texts.py`): what is lost, unprotected or attacked, no evaluation terms: never "outpost", "pawn structure", "pawn shield", "mobility", "passed pawn", "space", "semi-open" (Russian: «форпост», «пешечн…», «мобильност…», «проходн…», «пространств…», «полуоткрыт…») |
+    | beginner | below 1200 | at most one in all (a mate insight, else the main domain) | the plain phrases (`simple_*` in `coach_texts.py`): what is lost, unprotected or attacked, no evaluation terms: never "outpost", "pawn structure", "pawn shield", "mobility", "passed pawn", "space", "semi-open" (Ukrainian: «форпост», «пішаков…», «рухлив…», «мобільн…», «прохідн…», «простір» / «простор…», «напіввідкрит…») |
     | club | 1200–1799 | mate insights and at most two domains | as for advanced |
     | advanced | 1800 and above, or no `player_elo` | mate insights and at most three domains (the behaviour before levels) | the full phrases |
 
@@ -542,12 +542,12 @@ Not detected: interference, and clearance (tried in M16: 64.6 % recall at 9.2 % 
     `typical = {band, games, share, strong_band, strong_move, strong_san, strong_share, message}`: `share` = percent
     (rounded) of those games in which the played move was chosen (0 when it is not in the book), and, when the top
     band is another band with at least 30 games, its most frequent move and that move's share. The `message` is
-    appended to `summary` as its last sentence: "Так играют 35 % игроков вашего уровня. Игроки от 2200 (Lichess)
-    чаще всего выбирают e4 (55 %)." The bands are Lichess ratings, as in the book; `player_elo` is taken as given.
+    appended to `summary` as its last sentence: "At your level 35 % of players play this. Players rated 2200+
+    (Lichess) most often choose e4 (55 %)." The bands are Lichess ratings, as in the book; `player_elo` is taken as given.
     Without `player_elo`, without a book, or out of book: `typical` is `null` and no `book` command is sent.
 - **Sparring** (M18, `regence_sdk/sparring.py`; the M17 human model will replace the bot later): a game against a
   bot of the player's level that starts from a chosen position and ends with a review of the player's moves.
-  - `Sparring(client, *, player_elo, color="white", fen=None, opening=(), profile=None, seed=None, language="ru")`:
+  - `Sparring(client, *, player_elo, color="white", fen=None, opening=(), profile=None, seed=None, language="en")`:
     the start is `fen` (default the initial position) followed by the `opening` moves (UCI or SAN, checked with
     `replay`); the bot is `profile` (default the `club_1400` preset) with `target_elo = player_elo`, through
     `BotSelector` with `seed` (so it opens from the human book of that level, §5.6). `Sparring.from_exercise(client,
@@ -562,7 +562,7 @@ Not detected: interference, and clearance (tried in M16: 64.6 % recall at 9.2 % 
     `await review() -> CoachedGame`: `coach_game` on the moves played after the opening, the player's side only, with
     `CoachInterpreter(language, player_elo)`, so the review speaks to the player's level (§7 above).
   - Command line `regence-coach spar --elo N [--color white|black] [--fen FEN] [--opening "e4 e5 Nf3"]
-    [--exercise training.pgn --number K] [--seed S] [--lang ru|en] [--engine PATH] [-o game.pgn]`: prints the board
+    [--exercise training.pgn --number K] [--seed S] [--lang en|uk] [--engine PATH] [-o game.pgn]`: prints the board
     (text, from the player's side) and reads the player's moves from stdin (`resign` gives up, end of input stops
     the game unfinished); at the end it prints the result and the review's summaries and writes the reviewed game
     as PGN to `-o` (or stdout). Exit codes as the other subcommands (1 bad PGN, 2 no engine) and 5 for a bad start
@@ -592,10 +592,12 @@ Not detected: interference, and clearance (tried in M16: 64.6 % recall at 9.2 % 
     ≥ 100 and the opponent's reply in the played line (`played.pv[1]`) is the threat move. The message names the
     threat move and, when the threat line has one, the named motif the opponent makes at ply 0 or a mate pattern
     it ends in ("the move ignores the threat Nc7+ (a fork)"; same order as above). An *allowed* motif made by that same move is then not listed again.
-  - Language: `CoachInterpreter(language="ru" | "en")`, Russian by default. The language changes only the words: the
-    classification, motif, root causes and their order are the same. Every phrase lives in `regence_sdk/coach_texts.py`
-    (`RussianTexts`, `EnglishTexts`, one method per phrase, the `CoachTexts` protocol). English writes pawns with a
-    decimal point (`1.2 pawns`, `1.0 pawn`); Russian with a comma (`1,2 пешки`).
+  - Language: `CoachInterpreter(language="en" | "uk")`, English by default (owner decision 2026-11-30: English and
+    Ukrainian only, no Russian anywhere). The language changes only the words: the classification, motif, root causes
+    and their order are the same. Every phrase lives in `regence_sdk/coach_texts.py` (`EnglishTexts`,
+    `UkrainianTexts`, one method per phrase, the `CoachTexts` protocol). English writes pawns with a decimal point
+    (`1.2 pawns`, `1.0 pawn`); Ukrainian with a comma and the genitive (`1,2 пішака`). The Ukrainian chess terms are
+    those of the Regence platform's Ukrainian catalog (тура, лінійний удар, зв’язка, спертий мат).
 - `BotSelector.decide(analysis) → BotDecision`: implements §5.2–5.4 exactly. Presets live in `regence_sdk/personalities/*.json`, validated by `BotProfile`.
 - `EngineClient.replay(moves, fen=None) → ReplayResult`: the `replay` command (§6.2).
 - `EngineClient.motifs(line, fen=None, moves=None) → MotifsResult`: the `motifs` command (§6.7) on the position
@@ -624,20 +626,20 @@ Not detected: interference, and clearance (tried in M16: 64.6 % recall at 9.2 % 
     position).
   - `coach_game(client, game, *, depth=12, multipv=3, side=None) → CoachedGame`: `CoachInterpreter` on every move
     (of one side when `side` is given), with the history of the game as `position … moves`. The returned game
-    keeps the original comments and appends the Russian summary as one more comment; inaccuracy, mistake and
+    keeps the original comments and appends the summary (in the coach's language) as one more comment; inaccuracy, mistake and
     blunder add the NAGs `$6`, `$2` and `$4`.
   - `game_report(coached) → GameReport` (`regence_sdk/report.py`): per side that was coached, the number of
     moves, the count of every classification, the average centipawn loss (mean `delta_cp`, ACPL), the average
     expected-score loss ΔW, and the **accuracy**: the mean over the moves of
     `clamp(103.1668·e^(−0.04354·ΔW) − 3.1669, 0, 100)` (ΔW in percentage points; a best move scores 100, a move
     losing 30 points about 24). `key_moments`: the three moves with the largest ΔW (ties: earlier first), with
-    their move number (`12.` / `12...`), SAN, classification and summary. `game_report(coached, language="ru")`:
+    their move number (`12.` / `12...`), SAN, classification and summary. `game_report(coached, language="en")`:
     `language` and `summary`, one sentence per
-    side, e.g. «Белые: точность 87 %, 1 грубая ошибка, 2 неточности.» or "White: accuracy 87%, 1 blunder,
-    2 inaccuracies." (mistakes and inaccuracies are named only when present; «без ошибок» / "no mistakes"
+    side, e.g. "White: accuracy 87%, 1 blunder, 2 inaccuracies." or «Білі: точність 87 %, 1 груба помилка,
+    2 неточності.» (mistakes and inaccuracies are named only when present; "no mistakes" / «без помилок»
     otherwise). `report_tags(report)` gives the PGN tags `WhiteAccuracy`/`BlackAccuracy`
     (one decimal) and `WhiteACPL`/`BlackACPL` (integers) for the sides that were coached.
-- **Player profile** (M18, `regence_sdk/profile.py`): `player_profile(games, player=None, language="ru") →
+- **Player profile** (M18, `regence_sdk/profile.py`): `player_profile(games, player=None, language="en") →
   PlayerProfile` over coached games (`CoachedGame`, from `coach_game`). Nothing is stored: the profile is computed
   from the games given.
   - The player's moves: in each game the coached moves of the side whose `White` or `Black` tag equals `player`
@@ -656,12 +658,12 @@ Not detected: interference, and clearance (tried in M16: 64.6 % recall at 9.2 % 
   - `weaknesses`: at most three, the categories with the most errors among "allowed motif M", "missed motif M"
     and "domain D", each with at least 2 errors; ties by the summed expected-score loss ΔW of those errors, then
     by name. Each has a sentence in `language` (`coach_texts.py`). `summary`: the lines the command prints.
-  - Command line `regence-coach profile <games.pgn> [--player NAME] [--depth 12] [--multipv 3] [--lang ru|en]
+  - Command line `regence-coach profile <games.pgn> [--player NAME] [--depth 12] [--multipv 3] [--lang en|uk]
     [--engine PATH]`: coaches the games (the player's side only when `--player` is given) and prints the profile
     as text (UTF-8) on stdout. Exit codes as below; 3 when `--player` occurs in none of the games.
 - **Training set** (M18, `regence_sdk/training.py`): the player's own mistakes as "find the best move" exercises in
   a PGN file; the schedule lives in the file's tags, there is no database.
-  - `exercises(games, player=None, language="ru", today) → list[PgnGame]`: one game per move of the player (as in
+  - `exercises(games, player=None, *, today=None) → list[PgnGame]`: one game per move of the player (as in
     the profile) classified mistake or blunder: tags `Event "Regence training"`, `Site` = the source game's `Site`,
     `Date` = its `Date`, `White`/`Black` as in the source, `Result "*"`, `SetUp "1"`, `FEN` = the position before
     the move, `PlyCount`, then `Mistake` (the SAN played), `Solution` (the best move's SAN), `Due` (today,
@@ -686,11 +688,11 @@ Not detected: interference, and clearance (tried in M16: 64.6 % recall at 9.2 % 
   60 s once, as the API asks, then raises `LichessError` if limited again. This request is the only data that
   leaves the machine. Command line: `regence-coach fetch <username> [--max 20] [--perf blitz,rapid] [--casual]
   [-o games.pgn]` (stdout by default); exit 4 on a Lichess error.
-- Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 12] [--multipv 3] [--side white|black] [--lang ru|en]
+- Command line `regence-coach <in.pgn> [-o out.pgn] [--depth 12] [--multipv 3] [--side white|black] [--lang en|uk]
   [--engine PATH]`
   (`regence_sdk/cli.py`, also `python -m regence_sdk.cli`): every game of the file is coached (`coach_game`), its
   report's tags are added (replacing tags of the same name), and the report's summary (in `--lang`, default
-  Russian) becomes the comment
+  English) becomes the comment
   before the first move (followed by the original one, if any). The result is written as UTF-8 PGN to `-o` or
   stdout; progress goes to stderr. `--jobs N` (default up to 4, one per processor) coaches the games on N engine
   processes (`EnginePool`); every game starts with `ucinewgame` on its engine, so the output does not depend on N or
@@ -706,7 +708,7 @@ Not detected: interference, and clearance (tried in M16: 64.6 % recall at 9.2 % 
 | Mirror symmetry (50 FENs), exact decomposition, feature detection | `test_eval_trace.py` |
 | SEE, mates, WAC tactics, MultiPV, TT reuse, allocation discipline, searches independent of earlier searches (pawn cache) | `test_search.py` |
 | `analyze_move` schema and `delta_trace` exactness, complexity formula, `set_personality` validation and hot-swap, reply latency | `test_uci_extensions.py` |
-| Classification on real FENs, tactical vs positional motif, Russian summaries, English with the same verdicts (tablebase verdicts: `test_syzygy.py`) | `test_coach_explanations.py` |
+| Classification on real FENs, tactical vs positional motif, Ukrainian summaries, English (the default) with the same verdicts (tablebase verdicts: `test_syzygy.py`) | `test_coach_explanations.py` |
 | Softmax maths, Elo/complexity monotonicity, Tal vs Petrosian divergence (seeded) | `test_bot_personalities.py` |
 | `bench` determinism and signature; 8 concurrent clients × 50 mixed commands; 10,000-search soak with RSS sampling | `test_stress.py` |
 | Syzygy options, WDL probes in search (`tbhits`, tablebase scores), DTZ root ranking under the 50-move rule, `SyzygyProbeLimit`, bench independent of `SyzygyPath`, `analyze_move` `tablebase` and the coach's tablebase override (skipped without `REGENCE_SYZYGY_PATH`) | `test_syzygy.py` |
@@ -720,7 +722,7 @@ Not detected: interference, and clearance (tried in M16: 64.6 % recall at 9.2 % 
 | Evaluation parameters: groups and defaults, linear model of `eval_coeffs` within 8 cp on 50 positions, mirrored coefficients, each group moves `total` by count·Δ, caches cleared on change, bad values rejected | `test_eval_params.py` |
 | Tuner: sigmoid, tapered linear model, analytic gradient vs finite differences, K fit, recovery of known parameters, engine coefficients within 8 cp, defaults file round trip and consistency with the engine | `test_tune.py` |
 | Search feature switches: every pruning prunes at a fixed depth, SE only from depth 8, no null move without pieces, tactics under every switch set, bench independent of the option, state cleared on change | `test_search_features.py` |
-| Game report: accuracy formula, counts, ACPL, key moments and their move numbers, Russian summaries, PGN tags, report of a coached game | `test_report.py` |
+| Game report: accuracy formula, counts, ACPL, key moments and their move numbers, summaries in both languages, PGN tags, report of a coached game | `test_report.py` |
 | `regence-coach`: every game coached, report tags and summary comment, one side to stdout, exit codes | `test_cli.py` |
 | Coach metrics (§11): verdict groups, main cause, the three metrics, puzzle sampling, golden-set pin, baseline gate, results independent of the number of engine processes | `test_coachbench.py` |
 | `docs/GUIDE.md` mentions every UCI option, `tools.match` subcommand, pytest marker, test file, CMake option and CI job | `test_docs.py` |

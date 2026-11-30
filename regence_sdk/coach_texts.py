@@ -1,9 +1,9 @@
 """Coaching phrases in each supported language (ARCHITECTURE §7).
 
 `CoachInterpreter` decides *what* to say (classification, root causes, which feature changed); a `CoachTexts`
-implementation decides *how* to say it. Russian is the reference language; English says the same things.
-Moves (`b` best, `p` played) are SAN strings; piece counts are by piece type (`queens`, `rooks`, `bishops`,
-`knights`, `pawns`).
+implementation decides *how* to say it. English is the reference language and the default; Ukrainian says the same
+things. Moves (`b` best, `p` played) are SAN strings; piece counts are by piece type (`queens`, `rooks`, `bishops`,
+`knights`, `pawns`). The Ukrainian chess terms follow the platform's Ukrainian catalog (тура, лінійний удар, зв’язка).
 """
 
 from __future__ import annotations
@@ -12,40 +12,42 @@ from typing import Literal, Protocol
 
 from .schemas import MoveClassification, TablebaseWdl
 
-Language = Literal["ru", "en"]
-LANGUAGES: tuple[Language, ...] = ("ru", "en")
+Language = Literal["en", "uk"]
+LANGUAGES: tuple[Language, ...] = ("en", "uk")
 PawnWeakness = Literal["isolated_pawns", "doubled_pawns", "backward_pawns"]
 # Tactics (M16): whether the played move allowed the motif or the best move had it; piece names by type.
 TacticKind = Literal["allowed", "missed"]
 PieceName = Literal["king", "queen", "rook", "bishop", "knight", "pawn", "piece"]
 
-# --------------------------------------------------------------------------- Russian helpers
-# Accusative forms (one / few / many) for "вы теряете ..." and "забирает ...".
-PIECE_FORMS_RU: dict[str, tuple[str, str, str]] = {
-    "queens": ("ферзя", "ферзя", "ферзей"),
-    "rooks": ("ладью", "ладьи", "ладей"),
-    "bishops": ("слона", "слона", "слонов"),
-    "knights": ("коня", "коня", "коней"),
-    "pawns": ("пешку", "пешки", "пешек"),
+# --------------------------------------------------------------------------- Ukrainian helpers
+# Accusative forms (one / few / many) for "ви втрачаєте ..." and "забирає ...".
+PIECE_FORMS_UK: dict[str, tuple[str, str, str]] = {
+    "queens": ("ферзя", "ферзі", "ферзів"),
+    "rooks": ("туру", "тури", "тур"),
+    "bishops": ("слона", "слони", "слонів"),
+    "knights": ("коня", "коні", "коней"),
+    "pawns": ("пішака", "пішаки", "пішаків"),
 }
-MOVE_FORMS_RU = ("ход", "хода", "ходов")
-# One piece in the cases the tactic phrases need: nominative, genitive, dative, accusative, instrumental.
-PIECE_CASES_RU: dict[PieceName, tuple[str, str, str, str, str]] = {
-    "king": ("король", "короля", "королю", "короля", "королём"),
-    "queen": ("ферзь", "ферзя", "ферзю", "ферзя", "ферзём"),
-    "rook": ("ладья", "ладьи", "ладье", "ладью", "ладьёй"),
+MOVE_FORMS_UK = ("хід", "ходи", "ходів")
+# One piece in the cases the tactic phrases need: nominative, genitive, dative (also the locative after "по"),
+# accusative, instrumental.
+PIECE_CASES_UK: dict[PieceName, tuple[str, str, str, str, str]] = {
+    "king": ("король", "короля", "королю", "короля", "королем"),
+    "queen": ("ферзь", "ферзя", "ферзю", "ферзя", "ферзем"),
+    "rook": ("тура", "тури", "турі", "туру", "турою"),
     "bishop": ("слон", "слона", "слону", "слона", "слоном"),
-    "knight": ("конь", "коня", "коню", "коня", "конём"),
-    "pawn": ("пешка", "пешки", "пешке", "пешку", "пешкой"),
-    "piece": ("фигура", "фигуры", "фигуре", "фигуру", "фигурой"),
+    "knight": ("кінь", "коня", "коню", "коня", "конем"),
+    "pawn": ("пішак", "пішака", "пішаку", "пішака", "пішаком"),
+    "piece": ("фігура", "фігури", "фігурі", "фігуру", "фігурою"),
 }
 _GEN, _DAT, _ACC, _INS = 1, 2, 3, 4
-_FEMININE_RU: frozenset[PieceName] = frozenset({"rook", "pawn", "piece"})
-PAWN_FORMS_RU = ("пешку", "пешки", "пешек")
+_FEMININE_UK: frozenset[PieceName] = frozenset({"rook", "piece"})
+# A material amount ("на 2 пішаки менше"): the nominative-like forms, unlike the accusative of a lost pawn.
+PAWN_FORMS_UK = ("пішак", "пішаки", "пішаків")
 
 
-def ru_plural(n: int, forms: tuple[str, str, str]) -> str:
-    """Russian plural form for ``n``: (1 ход, 2 хода, 5 ходов)."""
+def uk_plural(n: int, forms: tuple[str, str, str]) -> str:
+    """Ukrainian plural form for ``n``: (1 хід, 2 ходи, 5 ходів)."""
     n = abs(n)
     if n % 10 == 1 and n % 100 != 11:
         return forms[0]
@@ -54,21 +56,21 @@ def ru_plural(n: int, forms: tuple[str, str, str]) -> str:
     return forms[2]
 
 
-def ru_count(n: int, forms: tuple[str, str, str]) -> str:
-    """``"ферзя"`` for 1, ``"2 ладьи"``, ``"5 пешек"``."""
-    return forms[0] if n == 1 else f"{n} {ru_plural(n, forms)}"
+def uk_count(n: int, forms: tuple[str, str, str]) -> str:
+    """``"ферзя"`` for 1, ``"2 тури"``, ``"5 пішаків"``."""
+    return forms[0] if n == 1 else f"{n} {uk_plural(n, forms)}"
 
 
-def join_ru(items: list[str]) -> str:
-    """``["ферзя", "коня", "пешку"]`` -> ``"ферзя, коня и пешку"``."""
+def join_uk(items: list[str]) -> str:
+    """``["ферзя", "коня", "пішака"]`` -> ``"ферзя, коня і пішака"``."""
     if len(items) <= 1:
         return "".join(items)
-    return f"{', '.join(items[:-1])} и {items[-1]}"
+    return f"{', '.join(items[:-1])} і {items[-1]}"
 
 
-def format_pawns(cp: int) -> str:
-    """Centipawns as pawns with a decimal comma: 812 -> ``"8,1 пешки"``."""
-    return f"{cp / 100:.1f}".replace(".", ",") + " пешки"
+def format_pawns_uk(cp: int) -> str:
+    """Centipawns as pawns with a decimal comma (a fraction takes the genitive): 812 -> ``"8,1 пішака"``."""
+    return f"{cp / 100:.1f}".replace(".", ",") + " пішака"
 
 
 # --------------------------------------------------------------------------- English helpers
@@ -228,22 +230,22 @@ class CoachTexts(Protocol):
 
 
 # The motif an ignored threat carries out, as a noun phrase.
-_MOTIF_NOUNS_RU: dict[str, str] = {
-    "hanging_piece": "взятие незащищённой фигуры",
+_MOTIF_NOUNS_UK: dict[str, str] = {
+    "hanging_piece": "взяття незахищеної фігури",
     "fork": "вилка",
-    "pin": "связка",
-    "deflection": "отвлечение",
-    "trapped_piece": "ловля фигуры",
-    "skewer": "сквозной удар",
-    "discovered_attack": "вскрытое нападение",
-    "discovered_check": "вскрытый шах",
-    "double_check": "двойной шах",
-    "attraction": "завлечение",
-    "back_rank_mate": "мат по последней горизонтали",
-    "smothered_mate": "спёртый мат",
-    "intermezzo": "промежуточный ход",
+    "pin": "зв’язка",
+    "deflection": "відволікання",
+    "trapped_piece": "ловля фігури",
+    "skewer": "лінійний удар",
+    "discovered_attack": "відкритий напад",
+    "discovered_check": "відкритий шах",
+    "double_check": "подвійний шах",
+    "attraction": "заманювання",
+    "back_rank_mate": "мат на останній горизонталі",
+    "smothered_mate": "спертий мат",
+    "intermezzo": "проміжний хід",
     "x_ray": "рентген",
-    "overloaded_defender": "перегрузка защитника",
+    "overloaded_defender": "перевантаження захисника",
 }
 _MOTIF_NOUNS_EN: dict[str, str] = {
     "hanging_piece": "winning an undefended piece",
@@ -264,24 +266,24 @@ _MOTIF_NOUNS_EN: dict[str, str] = {
 }
 
 # Player profile (M18): motifs as plural nouns (what one keeps allowing or missing), domains, phases, time.
-_MOTIF_PLURAL_RU: dict[str, str] = {
-    "hanging_piece": "потерю незащищённых фигур",
+_MOTIF_PLURAL_UK: dict[str, str] = {
+    "hanging_piece": "втрату незахищених фігур",
     "fork": "вилки",
-    "pin": "связки",
-    "skewer": "сквозные удары",
-    "discovered_attack": "вскрытые нападения",
-    "discovered_check": "вскрытые шахи",
-    "double_check": "двойные шахи",
-    "removal_of_defender": "уничтожение защитника",
-    "deflection": "отвлечения",
-    "attraction": "завлечения",
-    "trapped_piece": "ловлю фигур",
-    "mate": "маты",
-    "back_rank_mate": "маты по последней горизонтали",
-    "smothered_mate": "спёртые маты",
-    "intermezzo": "промежуточные ходы",
-    "x_ray": "удары рентгеном",
-    "overloaded_defender": "перегрузку защитников",
+    "pin": "зв’язки",
+    "skewer": "лінійні удари",
+    "discovered_attack": "відкриті напади",
+    "discovered_check": "відкриті шахи",
+    "double_check": "подвійні шахи",
+    "removal_of_defender": "знищення захисника",
+    "deflection": "відволікання",
+    "attraction": "заманювання",
+    "trapped_piece": "ловлю фігур",
+    "mate": "мати",
+    "back_rank_mate": "мати на останній горизонталі",
+    "smothered_mate": "сперті мати",
+    "intermezzo": "проміжні ходи",
+    "x_ray": "удари рентгеном",
+    "overloaded_defender": "перевантаження захисників",
 }
 _MOTIF_PLURAL_EN: dict[str, str] = {
     "hanging_piece": "hanging pieces",
@@ -302,16 +304,16 @@ _MOTIF_PLURAL_EN: dict[str, str] = {
     "x_ray": "x-rays",
     "overloaded_defender": "overloaded defenders",
 }
-_DOMAINS_RU: dict[str, str] = {
-    "material": "материал",
-    "psqt": "расстановка фигур",
-    "pawn_structure": "пешечная структура",
-    "mobility": "подвижность фигур",
-    "king_safety": "безопасность короля",
-    "threats": "угрозы",
-    "space_and_outposts": "пространство и форпосты",
+_DOMAINS_UK: dict[str, str] = {
+    "material": "матеріал",
+    "psqt": "розстановка фігур",
+    "pawn_structure": "пішакова структура",
+    "mobility": "рухливість фігур",
+    "king_safety": "безпека короля",
+    "threats": "загрози",
+    "space_and_outposts": "простір і форпости",
     "tempo": "темп",
-    "mate": "маты",
+    "mate": "мати",
 }
 _DOMAINS_EN: dict[str, str] = {
     "material": "material",
@@ -324,380 +326,388 @@ _DOMAINS_EN: dict[str, str] = {
     "tempo": "tempo",
     "mate": "mates",
 }
-_PHASES_RU = {"opening": "Дебют", "middlegame": "Миттельшпиль", "endgame": "Эндшпиль"}
+_PHASES_UK = {"opening": "Дебют", "middlegame": "Мітельшпіль", "endgame": "Ендшпіль"}
 _PHASES_EN = {"opening": "Opening", "middlegame": "Middlegame", "endgame": "Endgame"}
 _RANGE = chr(0x2013)  # en dash between the numbers of a range
-_TIME_RU = {
-    "fast": "Быстрые ходы (меньше 10 с)",
-    "normal": f"Ходы за 10{_RANGE}60 с",
-    "slow": "Долгие ходы (больше 60 с)",
+_TIME_UK = {
+    "fast": "Швидкі ходи (менше 10 с)",
+    "normal": f"Ходи за 10{_RANGE}60 с",
+    "slow": "Довгі ходи (понад 60 с)",
 }
 _TIME_EN = {"fast": "Fast moves (under 10 s)", "normal": f"Moves of 10{_RANGE}60 s", "slow": "Long moves (over 60 s)"}
-_ERROR_FORMS_RU = ("ошибка", "ошибки", "ошибок")
-_GAME_FORMS_RU = ("партия", "партии", "партий")
+_ERROR_FORMS_UK = ("помилка", "помилки", "помилок")
+_GAME_FORMS_UK = ("партія", "партії", "партій")
 
 
 def _pct(value: float | None) -> str:
     return "—" if value is None else f"{value:.0f} %"
 
 
-# --------------------------------------------------------------------------- Russian
-_WEAKNESS_RU: dict[PawnWeakness, str] = {
-    "isolated_pawns": "изолированную пешку",
-    "doubled_pawns": "сдвоенные пешки",
-    "backward_pawns": "отсталую пешку",
+# --------------------------------------------------------------------------- Ukrainian
+CLASSIFICATION_UK: dict[MoveClassification, str] = {
+    MoveClassification.BEST: "найкращий хід",
+    MoveClassification.EXCELLENT: "чудовий хід",
+    MoveClassification.GOOD: "добрий хід",
+    MoveClassification.INACCURACY: "неточність",
+    MoveClassification.MISTAKE: "помилка",
+    MoveClassification.BLUNDER: "груба помилка",
 }
-_ERRORS_RU: tuple[tuple[MoveClassification, tuple[str, str, str]], ...] = (
-    (MoveClassification.BLUNDER, ("грубая ошибка", "грубые ошибки", "грубых ошибок")),
-    (MoveClassification.MISTAKE, ("ошибка", "ошибки", "ошибок")),
-    (MoveClassification.INACCURACY, ("неточность", "неточности", "неточностей")),
+_WEAKNESS_UK: dict[PawnWeakness, str] = {
+    "isolated_pawns": "ізольованого пішака",
+    "doubled_pawns": "здвоєних пішаків",
+    "backward_pawns": "відсталого пішака",
+}
+_ERRORS_UK: tuple[tuple[MoveClassification, tuple[str, str, str]], ...] = (
+    (MoveClassification.BLUNDER, ("груба помилка", "грубі помилки", "грубих помилок")),
+    (MoveClassification.MISTAKE, ("помилка", "помилки", "помилок")),
+    (MoveClassification.INACCURACY, ("неточність", "неточності", "неточностей")),
 )
 
 
-FIFTY_MOVE_RULE_RU = "по правилу 50 ходов"
-_TB_RESULT_RU: dict[TablebaseWdl, str] = {
-    "win": "позиция выиграна",
-    "cursed_win": f"это ничья {FIFTY_MOVE_RULE_RU} (выигрыш не успеть оформить)",
-    "draw": "это ничья",
-    "blessed_loss": f"это ничья {FIFTY_MOVE_RULE_RU} (проигрыш не успеют оформить)",
-    "loss": "позиция проиграна при любом ходе",
+FIFTY_MOVE_RULE_UK = "за правилом 50 ходів"
+_TB_RESULT_UK: dict[TablebaseWdl, str] = {
+    "win": "позиція виграна",
+    "cursed_win": f"це нічия {FIFTY_MOVE_RULE_UK} (виграш не встигнути реалізувати)",
+    "draw": "це нічия",
+    "blessed_loss": f"це нічия {FIFTY_MOVE_RULE_UK} (програш не встигнуть реалізувати)",
+    "loss": "позиція програна за будь-якого ходу",
 }
-_TB_AFTER_RU: dict[TablebaseWdl, str] = {
-    "win": "позиция выиграна",
-    "cursed_win": f"выигрыш уже не успеть оформить: ничья {FIFTY_MOVE_RULE_RU}",
-    "draw": "ничья",
-    "blessed_loss": "позиция проиграна, и спасает только правило 50 ходов: ничья",
-    "loss": "проигрыш",
+_TB_AFTER_UK: dict[TablebaseWdl, str] = {
+    "win": "позиція виграна",
+    "cursed_win": f"виграш уже не встигнути реалізувати: нічия {FIFTY_MOVE_RULE_UK}",
+    "draw": "нічия",
+    "blessed_loss": "позиція програна, і рятує лише правило 50 ходів: нічия",
+    "loss": "програш",
 }
 
 
-class RussianTexts:
+class UkrainianTexts:
     def _pieces(self, counts: dict[str, int]) -> str:
-        return join_ru([ru_count(n, PIECE_FORMS_RU[k]) for k, n in counts.items()])
+        return join_uk([uk_count(n, PIECE_FORMS_UK[k]) for k, n in counts.items()])
 
     def _pawns(self, n: int) -> str:
-        return f"{n} {ru_plural(n, PAWN_FORMS_RU)}"
+        return f"{n} {uk_plural(n, PAWN_FORMS_UK)}"
 
     def material_bishop_pair(self, b: str, p: str) -> str:
-        return f"{p} лишает вас преимущества двух слонов, которое сохраняет {b}."
+        return f"{p} позбавляє вас переваги двох слонів, яку зберігає {b}."
 
     def material_worse_trades(self, b: str, p: str) -> str:
-        return f"Размены после {p} менее выгодны для вас, чем после {b}."
+        return f"Розміни після {p} менш вигідні для вас, ніж після {b}."
 
     def material_missed_win(self, b: str, p: str, pawns: int) -> str:
-        return f"{p} упускает выигрыш материала: после {b} вы были бы в плюсе ещё примерно на {self._pawns(pawns)}."
+        return f"{p} упускає виграш матеріалу: після {b} ви були б у плюсі ще приблизно на {self._pawns(pawns)}."
 
     def material_bad_trade(self, b: str, p: str, given: dict[str, int], got: dict[str, int], pawns: int) -> str:
         return (
-            f"{p} ведёт к невыгодному размену: вы отдаёте {self._pieces(given)} за {self._pieces(got)} — "
-            f"в сумме примерно на {self._pawns(pawns)} меньше, чем после {b}."
+            f"{p} веде до невигідного розміну: ви віддаєте {self._pieces(given)} за {self._pieces(got)} — "
+            f"загалом приблизно на {self._pawns(pawns)} менше, ніж після {b}."
         )
 
     def material_loss(self, b: str, p: str, lost: dict[str, int]) -> str:
-        return f"После {p} и форсированного продолжения вы теряете {self._pieces(lost)}; ход {b} этого избегает."
+        return f"Після {p} і форсованого продовження ви втрачаєте {self._pieces(lost)}; хід {b} цього уникає."
 
     def missed_mate(self, n: int, line: list[str]) -> str:
-        return f"Вы упустили форсированный мат в {n} {ru_plural(n, MOVE_FORMS_RU)}: {' '.join(line)}."
+        return f"Ви пропустили форсований мат у {n} {uk_plural(n, MOVE_FORMS_UK)}: {' '.join(line)}."
 
     def allows_mate(self, p: str, n: int, line: list[str]) -> str:
-        return f"После {p} соперник ставит мат в {n} {ru_plural(n, MOVE_FORMS_RU)}: {' '.join(line)}."
+        return f"Після {p} суперник ставить мат у {n} {uk_plural(n, MOVE_FORMS_UK)}: {' '.join(line)}."
 
     def threats_hanging(self, p: str, n: int) -> str:
-        return f"После {p} у вас незащищённых фигур под ударом: {n}."
+        return f"Після {p} у вас незахищених фігур під ударом: {n}."
 
     def threats_attacked_by_cheaper(self, p: str) -> str:
-        return f"После {p} ваши фигуры попадают под удар более дешёвых фигур соперника."
+        return f"Після {p} ваші фігури потрапляють під удар дешевших фігур суперника."
 
     def threats_missed_hanging(self, b: str, p: str) -> str:
-        return f"{b} использовал бы незащищённые фигуры соперника, а после {p} он успевает их укрепить."
+        return f"{b} використав би незахищені фігури суперника, а після {p} він встигає їх укріпити."
 
     def threats_generic(self, b: str, p: str) -> str:
-        return f"{p} даёт сопернику больше угроз, чем {b}."
+        return f"{p} дає суперникові більше загроз, ніж {b}."
 
     def king_shield(self, p: str) -> str:
-        return f"{p} ослабляет пешечное прикрытие вашего короля."
+        return f"{p} послаблює пішакове прикриття вашого короля."
 
     def king_open_files(self, p: str) -> str:
-        return f"{p} открывает линии перед вашим королём."
+        return f"{p} відкриває лінії перед вашим королем."
 
     def king_pressure(self, p: str, attackers: int) -> str:
-        return f"После {p} фигуры соперника усиливают давление на вашего короля (атакующих фигур: {attackers})."
+        return f"Після {p} фігури суперника посилюють тиск на вашого короля (атакувальних фігур: {attackers})."
 
     def king_less_pressure(self, b: str, p: str) -> str:
-        return f"{p} ослабляет давление на короля соперника, которое сохраняет {b}."
+        return f"{p} послаблює тиск на короля суперника, який зберігає {b}."
 
     def king_generic(self, b: str, p: str) -> str:
-        return f"После {p} ваш король в меньшей безопасности, чем после {b}."
+        return f"Після {p} ваш король у меншій безпеці, ніж після {b}."
 
     def pawn_weakness(self, p: str, weakness: PawnWeakness) -> str:
-        return f"{p} создаёт в вашем лагере {_WEAKNESS_RU[weakness]}."
+        return f"{p} створює у вашому таборі {_WEAKNESS_UK[weakness]}."
 
     def pawn_lost_passer(self, b: str, p: str) -> str:
-        return f"{p} теряет проходную пешку, которую сохраняет {b}."
+        return f"{p} втрачає прохідного пішака, якого зберігає {b}."
 
     def pawn_allows_passer(self, p: str) -> str:
-        return f"{p} позволяет сопернику получить проходную пешку."
+        return f"{p} дозволяє суперникові отримати прохідного пішака."
 
     def pawn_chain(self, p: str) -> str:
-        return f"{p} ослабляет вашу пешечную цепь."
+        return f"{p} послаблює ваш пішаковий ланцюг."
 
     def pawn_generic(self, b: str, p: str) -> str:
-        return f"После {p} ваша пешечная структура хуже, чем после {b}."
+        return f"Після {p} ваша пішакова структура гірша, ніж після {b}."
 
     def mobility_cramped(self, b: str, p: str, squares: int) -> str:
-        return f"{p} сковывает ваши фигуры: доступных полей на {squares} меньше, чем после {b}."
+        return f"{p} сковує ваші фігури: доступних полів на {squares} менше, ніж після {b}."
 
     def mobility_opponent(self, b: str, p: str) -> str:
-        return f"{p} даёт фигурам соперника больше свободы, чем {b}."
+        return f"{p} дає фігурам суперника більше свободи, ніж {b}."
 
     def outpost(self, b: str, p: str) -> str:
-        return f"{b} занимает сильный форпост, а {p} — нет."
+        return f"{b} займає сильний форпост, а {p} — ні."
 
     def rook_open_file(self, b: str, p: str) -> str:
-        return f"{b} выводит ладью на открытую линию, а после {p} она остаётся пассивной."
+        return f"{b} виводить туру на відкриту лінію, а після {p} вона лишається пасивною."
 
     def space(self, p: str) -> str:
-        return f"{p} уступает сопернику пространство в центре."
+        return f"{p} поступається суперникові простором у центрі."
 
     def activity_generic(self, b: str, p: str) -> str:
-        return f"{p} уступает ходу {b} в активности и пространстве."
+        return f"{p} поступається ходу {b} в активності й просторі."
 
     def generic(self, b: str, p: str) -> str:
-        return f"{p} ухудшает расстановку фигур и пешек по сравнению с {b}."
+        return f"{p} погіршує розстановку фігур і пішаків порівняно з {b}."
 
     def simple_lose_material(self, lost: dict[str, int]) -> str:
-        return f"Вы теряете {self._pieces(lost)}."
+        return f"Ви втрачаєте {self._pieces(lost)}."
 
     def simple_missed_material(self, b: str) -> str:
-        return f"Можно было выиграть материал: {b}."
+        return f"Можна було виграти матеріал: {b}."
 
     def simple_bad_trade(self) -> str:
-        return "Размен невыгоден: вы отдаёте больше, чем получаете."
+        return "Розмін невигідний: ви віддаєте більше, ніж отримуєте."
 
     def simple_unprotected(self) -> str:
-        return "Ваша фигура осталась без защиты."
+        return "Ваша фігура лишилася без захисту."
 
     def simple_attacked(self) -> str:
-        return "Вашу фигуру атакует более слабая фигура соперника."
+        return "Вашу фігуру атакує слабша фігура суперника."
 
     def simple_missed_capture(self, b: str) -> str:
-        return f"Можно было забрать фигуру без защиты: {b}."
+        return f"Можна було забрати фігуру без захисту: {b}."
 
     def simple_safer(self, b: str) -> str:
-        return f"После {b} ваши фигуры были бы в безопасности."
+        return f"Після {b} ваші фігури були б у безпеці."
 
     def simple_king_pawns(self) -> str:
-        return "Пешки перед вашим королём стали слабее."
+        return "Пішаки перед вашим королем стали слабшими."
 
     def simple_king_line(self) -> str:
-        return "Перед вашим королём открылась линия для атаки."
+        return "Перед вашим королем відкрилася лінія для атаки."
 
     def simple_king_attack(self) -> str:
-        return "Соперник получает атаку на вашего короля."
+        return "Суперник отримує атаку на вашого короля."
 
     def simple_king_safer(self, b: str) -> str:
-        return f"Ход {b} лучше защищает вашего короля."
+        return f"Хід {b} краще захищає вашого короля."
 
     def simple_weak_pawns(self) -> str:
-        return "Ваши пешки стали слабее."
+        return "Ваші пішаки стали слабшими."
 
     def simple_lose_runner(self) -> str:
-        return "Вы теряете пешку, которая могла дойти до ферзя."
+        return "Ви втрачаєте пішака, який міг дійти до ферзя."
 
     def simple_allows_runner(self) -> str:
-        return "У соперника появляется пешка, которая может дойти до ферзя."
+        return "У суперника з’являється пішак, який може дійти до ферзя."
 
     def simple_activity(self, b: str) -> str:
-        return f"Ваши фигуры стоят хуже, чем после {b}."
+        return f"Ваші фігури стоять гірше, ніж після {b}."
 
     def typical_share(self, share: int) -> str:
-        return f"Так играют {share} % игроков вашего уровня."
+        return f"Так грають {share} % гравців вашого рівня."
 
     def typical_rare(self) -> str:
-        return "Игроки вашего уровня так почти не играют."
+        return "Гравці вашого рівня так майже не грають."
 
     def spar_hint(self) -> str:
-        return "Вводите ходы как e4, Nf3 или e2e4; resign — сдаться."
+        return "Вводьте ходи як e4, Nf3 або e2e4; resign — здатися."
 
     def spar_bot(self, san: str) -> str:
-        return f"Regence отвечает: {san}."
+        return f"Regence відповідає: {san}."
 
     def spar_illegal(self, move: str) -> str:
-        return f"Ход {move} невозможен в этой позиции."
+        return f"Хід {move} неможливий у цій позиції."
 
     def spar_result(self, result: str) -> str:
-        return f"Партия окончена: {result}."
+        return f"Партію завершено: {result}."
 
     def typical_strong(self, band: int, san: str, share: int, same: bool) -> str:
         if same:
-            return f"Игроки от {band} (Lichess) тоже чаще всего выбирают этот ход ({share} %)."
-        return f"Игроки от {band} (Lichess) чаще всего выбирают {san} ({share} %)."
+            return f"Гравці від {band} (Lichess) теж найчастіше обирають цей хід ({share} %)."
+        return f"Гравці від {band} (Lichess) найчастіше обирають {san} ({share} %)."
 
     def tablebase_insight(self, p: str, b: str, played: TablebaseWdl, was_won: bool) -> str:
-        before, kept = ("выиграна", "выигрыш") if was_won else ("ничейная", "ничью")
-        return f"По таблицам Syzygy позиция была {before}, а после {p} — {_TB_AFTER_RU[played]}. {b} сохранял {kept}."
+        before, kept = ("виграна", "виграш") if was_won else ("нічийна", "нічию")
+        return f"За таблицями Syzygy позиція була {before}, а після {p} — {_TB_AFTER_UK[played]}. {b} зберігав {kept}."
 
     def summary_best_tablebase(self, p: str, wdl: TablebaseWdl) -> str:
-        return f"{p} — лучший ход: по таблицам Syzygy {_TB_RESULT_RU[wdl]}."
+        return f"{p} — найкращий хід: за таблицями Syzygy {_TB_RESULT_UK[wdl]}."
 
     def summary_best(self, p: str) -> str:
-        return f"{p} — лучший ход."
+        return f"{p} — найкращий хід."
 
     def summary_best_mate(self, p: str, n: int) -> str:
-        return f"{p} — лучший ход: он ведёт к мату в {n} {ru_plural(n, MOVE_FORMS_RU)}."
+        return f"{p} — найкращий хід: він веде до мату в {n} {uk_plural(n, MOVE_FORMS_UK)}."
 
     def summary_head_mate(self, p: str, cls: MoveClassification) -> str:
-        return f"{p} — {cls.label_ru}."
+        return f"{p} — {CLASSIFICATION_UK[cls]}."
 
     def summary_head(self, p: str, cls: MoveClassification, delta_cp: int, b: str) -> str:
-        return f"{p} — {cls.label_ru}: на {format_pawns(delta_cp)} слабее, чем {b}."
+        return f"{p} — {CLASSIFICATION_UK[cls]}: на {format_pawns_uk(delta_cp)} слабше, ніж {b}."
 
     def summary_fallback(self, b: str) -> str:
-        return f"Ход {b} сохраняет лучшую позицию."
+        return f"Хід {b} зберігає кращу позицію."
 
     def tactic_hanging(self, kind: TacticKind, san: str, piece: PieceName, square: str) -> str:
-        what = f"{PIECE_CASES_RU[piece][_ACC]} на {square} без размена: {san}."
-        return f"Соперник забирает {what}" if kind == "allowed" else f"Можно было забрать {what}"
+        what = f"{PIECE_CASES_UK[piece][_ACC]} на {square} без розміну: {san}."
+        return f"Суперник забирає {what}" if kind == "allowed" else f"Можна було забрати {what}"
 
     def tactic_fork(self, kind: TacticKind, san: str, piece: PieceName, targets: list[tuple[PieceName, str]]) -> str:
-        hit = join_ru([f"{PIECE_CASES_RU[p][_DAT]} на {sq}" for p, sq in targets])
-        by = PIECE_CASES_RU[piece][_INS]
+        hit = join_uk([f"{PIECE_CASES_UK[p][_DAT]} на {sq}" for p, sq in targets])
+        by = PIECE_CASES_UK[piece][_INS]
         if kind == "allowed":
-            return f"Соперник отвечает вилкой {by}: {san} бьёт сразу по {hit}."
-        return f"Была вилка {by}: {san} с ударом сразу по {hit}."
+            return f"Суперник відповідає вилкою {by}: {san} б’є одразу по {hit}."
+        return f"Була вилка {by}: {san} з ударом одразу по {hit}."
 
     def tactic_skewer(
         self, kind: TacticKind, san: str, front: tuple[PieceName, str], back: tuple[PieceName, str]
     ) -> str:
-        away = f"после ухода {PIECE_CASES_RU[front[0]][_GEN]} с {front[1]}"
-        lost = f"{PIECE_CASES_RU[back[0]][_ACC]} на {back[1]}"
+        away = f"після відходу {PIECE_CASES_UK[front[0]][_GEN]} з {front[1]}"
+        lost = f"{PIECE_CASES_UK[back[0]][_ACC]} на {back[1]}"
         if kind == "allowed":
-            return f"Соперник отвечает сквозным ударом {san}: {away} вы теряете {lost}."
-        return f"Был сквозной удар {san}: {away} можно было забрать {lost}."
+            return f"Суперник відповідає лінійним ударом {san}: {away} ви втрачаєте {lost}."
+        return f"Був лінійний удар {san}: {away} можна було забрати {lost}."
 
     def tactic_pin(
         self, kind: TacticKind, san: str, pinner: tuple[PieceName, str], pinned: tuple[PieceName, str]
     ) -> str:
-        what = f"{PIECE_CASES_RU[pinned[0]][_ACC]} на {pinned[1]}"
-        line = f"с линии {PIECE_CASES_RU[pinner[0]][_GEN]} на {pinner[1]}"
+        what = f"{PIECE_CASES_UK[pinned[0]][_ACC]} на {pinned[1]}"
+        line = f"з лінії {PIECE_CASES_UK[pinner[0]][_GEN]} на {pinner[1]}"
         if kind == "allowed":
-            return f"Соперник использует связку {san}: {what} нельзя увести {line}."
-        return f"Была связка {san}: {what} нельзя было увести {line}."
+            return f"Суперник використовує зв’язку {san}: {what} не можна відвести {line}."
+        return f"Була зв’язка {san}: {what} не можна було відвести {line}."
 
     def tactic_discovered(
         self, kind: TacticKind, san: str, source: tuple[PieceName, str], target: tuple[PieceName, str]
     ) -> str:
-        hit = f"{PIECE_CASES_RU[source[0]][_GEN]} с {source[1]} по {PIECE_CASES_RU[target[0]][_DAT]} на {target[1]}"
+        hit = f"{PIECE_CASES_UK[source[0]][_GEN]} з {source[1]} по {PIECE_CASES_UK[target[0]][_DAT]} на {target[1]}"
         if kind == "allowed":
-            return f"Соперник отвечает вскрытым нападением {san}: открывается удар {hit}."
-        return f"Было вскрытое нападение {san}: открывался удар {hit}."
+            return f"Суперник відповідає відкритим нападом {san}: відкривається удар {hit}."
+        return f"Був відкритий напад {san}: відкривався удар {hit}."
 
     def tactic_discovered_check(self, kind: TacticKind, san: str) -> str:
-        return f"Соперник отвечает вскрытым шахом {san}." if kind == "allowed" else f"Был вскрытый шах {san}."
+        return f"Суперник відповідає відкритим шахом {san}." if kind == "allowed" else f"Був відкритий шах {san}."
 
     def tactic_trapped(self, kind: TacticKind, san: str, piece: PieceName, square: str) -> str:
-        what = PIECE_CASES_RU[piece][_ACC]
+        what = PIECE_CASES_UK[piece][_ACC]
         if kind == "allowed":
-            return f"Соперник ловит {what} на {square} ходом {san}: безопасных полей не остаётся."
-        return f"Можно было поймать {what} соперника на {square} ходом {san}: безопасных полей не оставалось."
+            return f"Суперник ловить {what} на {square} ходом {san}: безпечних полів не лишається."
+        return f"Можна було впіймати {what} суперника на {square} ходом {san}: безпечних полів не лишалося."
 
     def tactic_deflection(self, kind: TacticKind, san: str, defender: PieceName, square: str) -> str:
-        whom = PIECE_CASES_RU[defender][_ACC]
+        whom = PIECE_CASES_UK[defender][_ACC]
         if kind == "allowed":
-            yours = "вашу" if defender in _FEMININE_RU else "вашего"
-            return f"Соперник отвлекает {yours} {whom} ходом {san}, и поле {square} остаётся без защиты."
-        return f"Было отвлечение {san}: {whom} соперника уводило с защиты поля {square}."
+            yours = "вашу" if defender in _FEMININE_UK else "вашого"
+            return f"Суперник відволікає {yours} {whom} ходом {san}, і поле {square} лишається без захисту."
+        return f"Було відволікання {san}: воно відводило {whom} суперника від захисту поля {square}."
 
     def tactic_double_check(self, kind: TacticKind, san: str) -> str:
-        return f"Соперник отвечает двойным шахом {san}." if kind == "allowed" else f"Был двойной шах {san}."
+        return f"Суперник відповідає подвійним шахом {san}." if kind == "allowed" else f"Був подвійний шах {san}."
 
     def tactic_attraction(self, kind: TacticKind, san: str, square: str, lured: PieceName) -> str:
-        whom = PIECE_CASES_RU[lured][_ACC]
+        whom = PIECE_CASES_UK[lured][_ACC]
         if kind == "allowed":
-            yours = "вашу" if lured in _FEMININE_RU else "вашего"
-            return f"Соперник жертвует на {square} ({san}) и завлекает туда {yours} {whom}."
-        return f"Была завлекающая жертва {san}: она выводила {whom} соперника на {square} под удар."
+            yours = "вашу" if lured in _FEMININE_UK else "вашого"
+            return f"Суперник жертвує на {square} ({san}) і заманює туди {yours} {whom}."
+        return f"Була заманювальна жертва {san}: вона виводила {whom} суперника на {square} під удар."
 
     def tactic_back_rank_mate(self, kind: TacticKind, san: str) -> str:
         if kind == "allowed":
-            return f"Соперник ставит мат по последней горизонтали: {san}."
-        return f"Был мат по последней горизонтали: {san}."
+            return f"Суперник ставить мат на останній горизонталі: {san}."
+        return f"Був мат на останній горизонталі: {san}."
 
     def tactic_smothered_mate(self, kind: TacticKind, san: str) -> str:
-        return f"Соперник ставит спёртый мат: {san}." if kind == "allowed" else f"Был спёртый мат: {san}."
+        return f"Суперник ставить спертий мат: {san}." if kind == "allowed" else f"Був спертий мат: {san}."
 
     def tactic_intermezzo(self, kind: TacticKind, san: str, square: str) -> str:
         if kind == "allowed":
-            return f"Соперник не берёт на {square} сразу: сначала промежуточный ход {san}."
-        return f"Был промежуточный ход {san}: сначала он, и только потом взятие на {square}."
+            return f"Суперник не б’є на {square} одразу: спершу проміжний хід {san}."
+        return f"Був проміжний хід {san}: спершу він, і лише потім взяття на {square}."
 
     def tactic_x_ray(self, kind: TacticKind, san: str, slider: tuple[PieceName, str], square: str) -> str:
-        who = f"{PIECE_CASES_RU[slider[0]][0]} на {slider[1]}"
+        who = f"{PIECE_CASES_UK[slider[0]][0]} на {slider[1]}"
         if kind == "allowed":
-            return f"Соперник берёт на {square} с рентгеном ({san}): {who} бьёт это поле сквозь вашу фигуру."
-        hit = "била" if slider[0] in _FEMININE_RU else "бил"
-        return f"Был рентген {san}: {who} {hit} поле {square} сквозь фигуру соперника."
+            return f"Суперник б’є на {square} з рентгеном ({san}): {who} б’є це поле крізь вашу фігуру."
+        hit = "била" if slider[0] in _FEMININE_UK else "бив"
+        return f"Був рентген {san}: {who} {hit} поле {square} крізь фігуру суперника."
 
     def tactic_overloaded(
         self, kind: TacticKind, san: str, guard: tuple[PieceName, str], first: str, second: str
     ) -> str:
-        fem = guard[0] in _FEMININE_RU
-        name = PIECE_CASES_RU[guard[0]][0]
+        fem = guard[0] in _FEMININE_UK
+        name = PIECE_CASES_UK[guard[0]][0]
         if kind == "allowed":
-            yours, loaded, it = ("Ваша", "перегружена", "она") if fem else ("Ваш", "перегружен", "он")
-            return f"{yours} {name} на {guard[1]} {loaded}: после {san} {it} не может защищать и {first}, и {second}."
-        could = "могла" if fem else "мог"
+            yours, loaded, it = ("Ваша", "перевантажена", "вона") if fem else ("Ваш", "перевантажений", "він")
+            return f"{yours} {name} на {guard[1]} {loaded}: після {san} {it} не може захищати і {first}, і {second}."
+        could = "могла" if fem else "міг"
         return (
-            f"Был перегруженный защитник: после {san} {name} соперника на {guard[1]} не {could} защищать "
-            f"и {first}, и {second}."
+            f"Був перевантажений захисник: після {san} {name} суперника на {guard[1]} не {could} захищати "
+            f"і {first}, і {second}."
         )
 
     def threat_ignored(self, san: str, motif: str | None) -> str:
-        noun = _MOTIF_NOUNS_RU.get(motif or "")
-        return f"Ход не отвечает на угрозу {san} ({noun})." if noun else f"Ход не отвечает на угрозу {san}."
+        noun = _MOTIF_NOUNS_UK.get(motif or "")
+        return f"Хід не відповідає на загрозу {san} ({noun})." if noun else f"Хід не відповідає на загрозу {san}."
 
     def profile_header(self, player: str | None, games: int, moves: int, accuracy: float | None, acpl: int) -> str:
-        who = f"Профиль игрока {player}" if player else "Профиль"
+        who = f"Профіль гравця {player}" if player else "Профіль"
         return (
-            f"{who}: {games} {ru_plural(games, _GAME_FORMS_RU)}, {moves} {ru_plural(moves, MOVE_FORMS_RU)}, "
-            f"точность {_pct(accuracy)}, средняя потеря {acpl} сантипешек за ход."
+            f"{who}: {games} {uk_plural(games, _GAME_FORMS_UK)}, {moves} {uk_plural(moves, MOVE_FORMS_UK)}, "
+            f"точність {_pct(accuracy)}, середня втрата {acpl} сантипішаків за хід."
         )
 
     def profile_errors(self, counts: dict[MoveClassification, int]) -> str:
-        parts = [f"{forms[1]} — {counts.get(cls, 0)}" for cls, forms in _ERRORS_RU]
-        return "Ошибки: " + ", ".join(parts) + "."
+        parts = [f"{forms[1]} — {counts.get(cls, 0)}" for cls, forms in _ERRORS_UK]
+        return "Помилки: " + ", ".join(parts) + "."
 
     def profile_phase(self, phase: str, moves: int, errors_count: int, accuracy: float | None) -> str:
         if moves == 0:
-            return f"{_PHASES_RU[phase]}: ходов нет."
-        errs = f"{errors_count} {ru_plural(errors_count, _ERROR_FORMS_RU)}"
-        return f"{_PHASES_RU[phase]}: точность {_pct(accuracy)}, {errs} на {moves} {ru_plural(moves, MOVE_FORMS_RU)}."
+            return f"{_PHASES_UK[phase]}: ходів немає."
+        errs = f"{errors_count} {uk_plural(errors_count, _ERROR_FORMS_UK)}"
+        return f"{_PHASES_UK[phase]}: точність {_pct(accuracy)}, {errs} на {moves} {uk_plural(moves, MOVE_FORMS_UK)}."
 
     def profile_time(self, bucket: str, moves: int, errors_count: int) -> str:
-        errs = f"{errors_count} {ru_plural(errors_count, _ERROR_FORMS_RU)}"
-        return f"{_TIME_RU[bucket]}: {errs} на {moves} {ru_plural(moves, MOVE_FORMS_RU)}."
+        errs = f"{errors_count} {uk_plural(errors_count, _ERROR_FORMS_UK)}"
+        return f"{_TIME_UK[bucket]}: {errs} на {moves} {uk_plural(moves, MOVE_FORMS_UK)}."
 
     def profile_weaknesses_title(self) -> str:
-        return "Главные слабости:"
+        return "Головні слабкості:"
 
     def profile_no_weakness(self) -> str:
-        return "Повторяющихся слабостей не видно (ни одна причина не встретилась дважды)."
+        return "Повторюваних слабкостей не видно (жодна причина не трапилася двічі)."
 
     def profile_weakness(self, kind: str, name: str, count: int) -> str:
-        n = f"{count} {ru_plural(count, _ERROR_FORMS_RU)}"
+        n = f"{count} {uk_plural(count, _ERROR_FORMS_UK)}"
         if kind == "allowed":
-            return f"Вы часто допускаете {_MOTIF_PLURAL_RU.get(name, name)}: {n}."
+            return f"Ви часто допускаєте {_MOTIF_PLURAL_UK.get(name, name)}: {n}."
         if kind == "missed":
-            return f"Вы часто упускаете {_MOTIF_PLURAL_RU.get(name, name)}: {n}."
-        return f"Слабое место — {_DOMAINS_RU.get(name, name)}: {n}."
+            return f"Ви часто пропускаєте {_MOTIF_PLURAL_UK.get(name, name)}: {n}."
+        return f"Слабке місце — {_DOMAINS_UK.get(name, name)}: {n}."
 
     def side_name(self, side: Literal["white", "black"]) -> str:
-        return "Белые" if side == "white" else "Чёрные"
+        return "Білі" if side == "white" else "Чорні"
 
     def report_side(self, side: Literal["white", "black"], accuracy: int, errors: dict[MoveClassification, int]) -> str:
-        named = [f"{errors[c]} {ru_plural(errors[c], forms)}" for c, forms in _ERRORS_RU if errors.get(c)]
-        tail = ", ".join(named) if named else "без ошибок"
-        return f"{self.side_name(side)}: точность {accuracy} %, {tail}."
+        named = [f"{errors[c]} {uk_plural(errors[c], forms)}" for c, forms in _ERRORS_UK if errors.get(c)]
+        tail = ", ".join(named) if named else "без помилок"
+        return f"{self.side_name(side)}: точність {accuracy} %, {tail}."
 
 
 # --------------------------------------------------------------------------- English
@@ -1076,8 +1086,8 @@ class EnglishTexts:
 
 
 def coach_texts(language: Language) -> CoachTexts:
-    if language == "ru":
-        return RussianTexts()
     if language == "en":
         return EnglishTexts()
+    if language == "uk":
+        return UkrainianTexts()
     raise ValueError(f"unsupported language {language!r}; supported: {', '.join(LANGUAGES)}")

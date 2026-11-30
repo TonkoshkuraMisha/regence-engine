@@ -185,7 +185,8 @@ def test_preset_loads_and_validates(name: str) -> None:
     assert profile.name == name
     assert set(profile.weights) == set(TERM_NAMES)
     assert profile.display_name
-    assert any("а" <= ch <= "я" for ch in profile.description.lower())  # Russian description
+    assert profile.description
+    assert not any("\u0400" <= ch <= "\u04ff" for ch in profile.display_name + profile.description)  # English
 
 
 def test_unknown_preset_is_rejected() -> None:
@@ -257,7 +258,7 @@ async def test_sampling_frequencies_match_probabilities(engine: EngineClient) ->
 
 async def test_strong_cold_bot_always_plays_the_engine_move(engine: EngineClient) -> None:
     profile = BotProfile(
-        name="cold", display_name="Холодный", description="Всегда лучший ход", target_elo=3200, base_temperature=0.0
+        name="cold", display_name="Cold", description="Always the best move", target_elo=3200, base_temperature=0.0
     )
     analysis = await engine.analyse(MIDDLEGAME, depth=6, multipv=4)
     selector = BotSelector(profile, seed=1)

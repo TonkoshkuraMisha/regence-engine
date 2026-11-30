@@ -60,7 +60,7 @@ def coached(engine_path: Path) -> list[CoachedGame]:
 
 
 def test_profile_of_one_player(coached: list[CoachedGame]) -> None:
-    dev = player_profile(coached, "  DEV ")  # case and blanks ignored
+    dev = player_profile(coached, "  DEV ", language="uk")  # case and blanks ignored
     both = player_profile(coached)
     assert dev.games == 4
     assert both.games == 4
@@ -71,7 +71,7 @@ def test_profile_of_one_player(coached: list[CoachedGame]) -> None:
     assert dev.errors == sum(dev.counts[c] for c in errors)
     assert sum(t.moves for t in dev.phases.values()) == dev.moves
     assert dev.time is None  # fastchess writes no [%clk]
-    assert dev.summary[0].startswith("Профиль игрока   DEV : 4 партии")
+    assert dev.summary[0].startswith("Профіль гравця   DEV : 4 партії")
     assert all(w.errors >= 2 for w in dev.weaknesses)
     assert player_profile(coached, "nobody").games == 0
     en = player_profile(coached, "dev", language="en")
@@ -111,7 +111,7 @@ def test_weaknesses_rank_by_errors_then_loss(coached: list[CoachedGame]) -> None
         e.model_copy(update={"classification": MoveClassification.GOOD, "tactics": [fork]}),  # not an error
     )
     game = CoachedGame(game=base.game, plies=tuple(range(len(explanations))), explanations=explanations)
-    profile = player_profile([game])
+    profile = player_profile([game], language="uk")
     assert profile.allowed == {"fork": 2}
     assert profile.missed == {"pin": 2}
     assert profile.domains == {"material": 2, "king_safety": 3}
@@ -120,17 +120,17 @@ def test_weaknesses_rank_by_errors_then_loss(coached: list[CoachedGame]) -> None
         ("missed", "pin", 2),  # 61 points of ΔW against the fork's 47 and material's 47
         ("allowed", "fork", 2),
     ]
-    assert profile.weaknesses[0].message == "Слабое место — безопасность короля: 3 ошибки."
-    assert profile.weaknesses[1].message == "Вы часто упускаете связки: 2 ошибки."
-    assert profile.weaknesses[2].message == "Вы часто допускаете вилки: 2 ошибки."
+    assert profile.weaknesses[0].message == "Слабке місце — безпека короля: 3 помилки."
+    assert profile.weaknesses[1].message == "Ви часто пропускаєте зв’язки: 2 помилки."
+    assert profile.weaknesses[2].message == "Ви часто допускаєте вилки: 2 помилки."
     en = player_profile([game], language="en")
     assert en.weaknesses[2].message == "You often allow forks: 2 errors."
     # A cause that occurs once is not a weakness.
     single = CoachedGame(game=base.game, plies=(0,), explanations=(explanations[0],))
-    one = player_profile([single])
+    one = player_profile([single], language="uk")
     assert one.errors == 1
     assert one.weaknesses == []
-    assert one.summary[-1] == "Повторяющихся слабостей не видно (ни одна причина не встретилась дважды)."
+    assert one.summary[-1] == "Повторюваних слабкостей не видно (жодна причина не трапилася двічі)."
 
 
 def test_time_buckets_from_lichess_clocks(engine_path: Path) -> None:
@@ -142,12 +142,12 @@ def test_time_buckets_from_lichess_clocks(engine_path: Path) -> None:
         async with EngineClient(engine_path, hash_mb=16, book=False) as client:
             return await coach_game(client, game, depth=3)
 
-    profile = player_profile([asyncio.run(run())], "Bob")
+    profile = player_profile([asyncio.run(run())], "Bob", language="uk")
     assert profile.moves == 4
     # Bob: e5 has no previous clock; Nc6 30 s + 2 = 32 s, Nd4 90 + 2 = 92 s, Qg5 2 + 2 = 4 s.
     assert profile.time is not None
     assert {b: t.moves for b, t in profile.time.items()} == {"fast": 1, "normal": 1, "slow": 1}
-    assert any(line.startswith("Долгие ходы (больше 60 с): ") for line in profile.summary)
+    assert any(line.startswith("Довгі ходи (понад 60 с): ") for line in profile.summary)
 
 
 def test_profile_command(engine_path: Path, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
@@ -156,11 +156,11 @@ def test_profile_command(engine_path: Path, capsys: pytest.CaptureFixture[str], 
     args = ["profile", str(pgn), "--player", "alice", "--depth", "3", "--engine", str(engine_path)]
     assert cli_main(args) == 0
     out = capsys.readouterr().out
-    assert out.startswith("Профиль игрока alice: 1 партия, 4 хода")
+    assert out.startswith("Profile of alice: 1 game, 4 moves")  # English by default
     assert cli_main([*args[:3], "carol", *args[4:]]) == 3
     assert "no game of carol" in capsys.readouterr().err
     bad = tmp_path / "bad.pgn"
     bad.write_text("1. e4 e5 2. Qh5 {", encoding="utf-8")
     assert cli_main(["profile", str(bad)]) == 1
-    assert cli_main([*args, "--lang", "en"]) == 0
-    assert capsys.readouterr().out.startswith("Profile of alice: 1 game, 4 moves")
+    assert cli_main([*args, "--lang", "uk"]) == 0
+    assert capsys.readouterr().out.startswith("Профіль гравця alice: 1 партія, 4 ходи")
