@@ -1,6 +1,6 @@
 {
   "campaign": "2026-11-29",
-  "updated": "2026-11-30 05:56:47 +0200",
+  "updated": "2026-11-30 06:25:11 +0200",
   "running": "smp-merge-nonreg",
   "concurrency": 5,
   "platform": "win32",
@@ -10,22 +10,22 @@
       "title": "M9 Lazy SMP merged into master (with M12 and M16) at Threads=1 vs master before the merge",
       "state": "running",
       "verdict": null,
-      "games": 12716,
+      "games": 13116,
       "unpaired_games": 2,
-      "chunks": 32,
+      "chunks": 33,
       "pentanomial": [
-        235,
-        1477,
-        2996,
-        1404,
-        246
+        245,
+        1529,
+        3073,
+        1456,
+        255
       ],
-      "elo": -1.3934657023501937,
+      "elo": -1.4039483271644135,
       "elo_95": [
-        -5.105758308627254,
-        2.318508748702698
+        -5.069814670272816,
+        2.26160543500295
       ],
-      "llr": 1.5421837628270834,
+      "llr": 1.5665060314796582,
       "llr_bounds": [
         -2.9444389791664403,
         2.9444389791664403
