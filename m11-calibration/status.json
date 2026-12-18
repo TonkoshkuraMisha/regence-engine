@@ -1,6 +1,6 @@
 {
   "campaign": "m11-calibration",
-  "updated": "2026-12-19 01:12:48 +0200",
+  "updated": "2026-12-19 01:32:22 +0200",
   "running": "bot-2400",
   "concurrency": 8,
   "platform": "win32",
@@ -87,74 +87,74 @@
       "title": "M11 calibration: BotMode TargetElo 2400 with the human book vs the Stash anchors",
       "kind": "gauntlet",
       "state": "running",
-      "games": 1200,
+      "games": 1600,
       "unpaired_games": 0,
-      "chunks": 3,
-      "min_pairs": 120,
+      "chunks": 4,
+      "min_pairs": 160,
       "anchors": {
         "stash-14": {
           "rating": 2058.0,
           "pentanomial": [
             0,
             0,
-            3,
-            3,
-            114
+            6,
+            5,
+            149
           ],
-          "score": 0.98125
+          "score": 0.9734375
         },
         "stash-17": {
           "rating": 2296.0,
           "pentanomial": [
             0,
-            0,
-            14,
-            14,
-            92
+            1,
+            20,
+            17,
+            122
           ],
-          "score": 0.9125
+          "score": 0.90625
         },
         "stash-19": {
           "rating": 2472.0,
           "pentanomial": [
             0,
-            1,
-            22,
-            18,
-            79
+            2,
+            26,
+            24,
+            108
           ],
-          "score": 0.8645833333333334
+          "score": 0.871875
         },
         "stash-21": {
           "rating": 2713.0,
           "pentanomial": [
-            8,
             10,
-            29,
-            27,
-            46
+            15,
+            46,
+            34,
+            55
           ],
-          "score": 0.69375
+          "score": 0.6703125
         },
         "stash-25": {
           "rating": 2932.0,
           "pentanomial": [
-            40,
-            31,
-            36,
-            10,
-            3
+            51,
+            42,
+            46,
+            15,
+            6
           ],
-          "score": 0.3020833333333333
+          "score": 0.3171875
         }
       },
-      "rating": 2805.422949489456,
+      "rating": 2805.8631005092,
       "rating_95": [
-        2774.8191910533383,
-        2836.026707925574
+        2777.723101486173,
+        2834.003099532227
       ],
-      "sigma_stat": 12.387016959389683,
-      "sigma_anchor": 9.506463090646527,
+      "sigma_stat": 10.862952916840873,
+      "sigma_anchor": 9.387830746590517,
       "flagged": [
         "stash-14",
         "stash-17"
