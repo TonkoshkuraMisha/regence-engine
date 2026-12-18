@@ -1,7 +1,7 @@
 {
   "campaign": "m11-calibration",
-  "updated": "2026-12-18 22:34:52 +0200",
-  "running": "bot-2000",
+  "updated": "2026-12-18 22:38:02 +0200",
+  "running": null,
   "concurrency": 8,
   "platform": "win32",
   "jobs": [
@@ -9,33 +9,33 @@
       "id": "bot-2000",
       "title": "M11 calibration: BotMode TargetElo 2000 with the human book vs the Stash anchors",
       "kind": "gauntlet",
-      "state": "running",
-      "games": 0,
-      "unpaired_games": 0,
-      "chunks": 0,
-      "min_pairs": 0,
+      "state": "pending",
+      "games": 63,
+      "unpaired_games": 3,
+      "chunks": 1,
+      "min_pairs": 5,
       "anchors": {
         "stash-14": {
           "rating": 2058.0,
           "pentanomial": [
             0,
             0,
-            0,
-            0,
-            0
+            1,
+            1,
+            4
           ],
-          "score": null
+          "score": 0.875
         },
         "stash-17": {
           "rating": 2296.0,
           "pentanomial": [
             0,
             0,
-            0,
-            0,
-            0
+            2,
+            1,
+            4
           ],
-          "score": null
+          "score": 0.8214285714285714
         },
         "stash-19": {
           "rating": 2472.0,
@@ -43,39 +43,44 @@
             0,
             0,
             0,
-            0,
-            0
+            2,
+            4
           ],
-          "score": null
+          "score": 0.9166666666666666
         },
         "stash-21": {
           "rating": 2713.0,
           "pentanomial": [
             0,
             0,
-            0,
-            0,
-            0
+            2,
+            1,
+            3
           ],
-          "score": null
+          "score": 0.7916666666666666
         },
         "stash-25": {
           "rating": 2932.0,
           "pentanomial": [
+            4,
             0,
             0,
             0,
-            0,
-            0
+            1
           ],
-          "score": null
+          "score": 0.2
         }
       },
-      "rating": null,
-      "rating_95": null,
-      "sigma_stat": null,
-      "sigma_anchor": null,
-      "flagged": []
+      "rating": 2865.7191074057655,
+      "rating_95": [
+        2756.000967153087,
+        2975.437247658444
+      ],
+      "sigma_stat": 55.180261966284704,
+      "sigma_anchor": 9.426681529003657,
+      "flagged": [
+        "stash-19"
+      ]
     },
     {
       "id": "bot-2400",
