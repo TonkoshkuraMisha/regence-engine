@@ -1,7 +1,7 @@
 {
   "campaign": "m11-calibration",
-  "updated": "2026-12-18 22:33:26 +0200",
-  "running": null,
+  "updated": "2026-12-18 22:34:52 +0200",
+  "running": "bot-2000",
   "concurrency": 8,
   "platform": "win32",
   "jobs": [
@@ -9,7 +9,7 @@
       "id": "bot-2000",
       "title": "M11 calibration: BotMode TargetElo 2000 with the human book vs the Stash anchors",
       "kind": "gauntlet",
-      "state": "pending",
+      "state": "running",
       "games": 0,
       "unpaired_games": 0,
       "chunks": 0,
