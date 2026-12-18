@@ -20,6 +20,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # pytest reads the last `Bench:` line of the history (tests/test_localci.py)
 
       - name: Install MinGW-w64 toolchain (UCRT64)
         uses: msys2/setup-msys2@v2
@@ -132,6 +134,11 @@ jobs:
       UV_PYTHON: /opt/python/cp312-cp312/bin/python3.12
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # pytest reads the last `Bench:` line of the history (tests/test_localci.py)
+
+      - name: Trust the workspace for git (the container runs as another user)
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Install Ninja (cmake, uv and Python 3.12 come with the image)
         run: |
@@ -220,6 +227,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # pytest reads the last `Bench:` line of the history (tests/test_localci.py)
 
       - uses: astral-sh/setup-uv@v10.4.0
         with:
