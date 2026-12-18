@@ -4,7 +4,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 versions follow semantic versioning: a change of the protocol or a schema is a major version (minor before 1.0),
 a new command, option or tool is a minor version, a fix is a patch.
 
-## [0.2.0] — unreleased (long-time-control check and release gauntlet passed; waiting for the tag)
+## [0.2.0] — 2026-12-18
 
 The strength release: the search of 0.1.1 plus milestones M7–M9, and the first parts of M10–M12.
 
@@ -27,7 +27,8 @@ The strength release: the search of 0.1.1 plus milestones M7–M9, and the first
   transposition table. 4 threads against 1: **+180.6 Elo** (95 %: +154.3 … +208.9, 400 games); at `Threads=1`
   no slowdown (non-regression SPRT H1, −0.6 Elo, 20,958 games). `bench`, `analyse`, `analyze_move`, `explain`
   and `eval_json` stay single-threaded and deterministic.
-- Texel-tuned evaluation weights wait for their SPRT (0.3.0).
+- Texel-tuned evaluation weights passed their SPRT (+109.5 Elo in self-play, 400 games) but are not in this
+  release: they come with the next one, together with the tests that pin the old values.
 
 ### Coaching
 
