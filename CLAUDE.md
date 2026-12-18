@@ -197,3 +197,13 @@ LICENSE, THIRD_PARTY_NOTICES.md   MIT licence; chess-library notice and GCC runt
 .github/workflows/ci.yml  Windows (MSYS2 UCRT64 GCC) + Linux CI running all gates; ASan/UBSan, libFuzzer, clang-tidy
 .github/workflows/nightly.yml  weekly (Sundays): pytest -m nightly, tools.mutate (issue on survivors), 30-min fuzzing
 ```
+
+## 7. Mistakes agents already made (do not repeat)
+
+- **Start from `git fetch origin` and compare `master` with `origin/master`.** The owner works on two machines (a laptop
+  and the work PC that plays the matches), and both push to `master`. On 2026-12-18 a release commit was prepared on a
+  clone three commits behind; the push was rejected and the rebase hit a conflict in `docs/GUIDE.md`.
+- **Check a fact about the repository before stating it.** Merged or not, bench, version: `git log --grep '^Bench:' -1`,
+  `git branch -r --merged master`, `cat VERSION`. On 2026-12-18 an agent called the M11 campaign draft stale ("bench
+  changed by Texel") from memory; Texel was never merged and the bench was unchanged (`tools.campaign prepare` checks
+  the bench of every draft anyway).
