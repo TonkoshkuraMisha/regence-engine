@@ -1,0 +1,85 @@
+{
+  "id": "bot-2000",
+  "title": "M11 calibration: BotMode TargetElo 2000 with the human book vs the Stash anchors",
+  "kind": "gauntlet",
+  "state": "done",
+  "games": 2013,
+  "unpaired_games": 3,
+  "chunks": 6,
+  "min_pairs": 200,
+  "anchors": {
+    "stash-14": {
+      "rating": 2058.0,
+      "pentanomial": [
+        0,
+        0,
+        8,
+        17,
+        176
+      ],
+      "score": 0.9589552238805971
+    },
+    "stash-17": {
+      "rating": 2296.0,
+      "pentanomial": [
+        2,
+        0,
+        23,
+        28,
+        149
+      ],
+      "score": 0.8985148514851485
+    },
+    "stash-19": {
+      "rating": 2472.0,
+      "pentanomial": [
+        2,
+        3,
+        40,
+        29,
+        127
+      ],
+      "score": 0.8432835820895522
+    },
+    "stash-21": {
+      "rating": 2713.0,
+      "pentanomial": [
+        12,
+        18,
+        67,
+        46,
+        58
+      ],
+      "score": 0.6492537313432836
+    },
+    "stash-25": {
+      "rating": 2932.0,
+      "pentanomial": [
+        80,
+        43,
+        61,
+        12,
+        4
+      ],
+      "score": 0.27125
+    }
+  },
+  "rating": 2776.691269731983,
+  "rating_95": [
+    2750.8879519513785,
+    2802.4945875125877
+  ],
+  "sigma_stat": 9.409256567259494,
+  "sigma_anchor": 9.208060651900047,
+  "flagged": [
+    "stash-14"
+  ],
+  "engine": "011a69eb65e8c3e2521f048e106071d1d31958ad",
+  "options": [
+    "BotMode=true",
+    "TargetElo=2000",
+    "BookFile={repo}/regence_sdk/books/human.rgbook"
+  ],
+  "tc": "10+0.1",
+  "bench": 500127
+}
