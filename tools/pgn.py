@@ -1,7 +1,8 @@
 """Minimal PGN reader and game pairing for match statistics (ARCHITECTURE §9.3).
 
 Only the tag pairs are needed: White, Black, Result, Round and FEN. Games are paired by their
-`[FEN]` tag (EPD books), so pairing does not depend on the order fastchess writes games in.
+`[FEN]` tag (EPD books), so pairing does not depend on the order fastchess writes games in. A game
+without the tag started from the initial position (PGN standard), as in `startpos` gauntlets.
 """
 
 from __future__ import annotations
@@ -13,6 +14,9 @@ from dataclasses import dataclass, field
 
 _TAG = re.compile(r'\[(\w+)\s+"((?:[^"\\]|\\.)*)"\]')
 _RESULTS = {"1-0", "0-1", "1/2-1/2", "*"}
+
+
+START_POSITION = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
 
 class PairingError(ValueError):
@@ -117,9 +121,7 @@ def pair_points(games: Sequence[Game], engine: str) -> PairedPoints:
     for index, g in enumerate(games):
         if engine not in (g.white, g.black):
             raise PairingError(f"game without engine {engine!r}: {g.white} vs {g.black}")
-        if g.fen is None:
-            raise PairingError(f"game without a FEN tag (use an EPD book): {g.white} vs {g.black}")
-        groups[g.fen].append((index, g))
+        groups[g.fen if g.fen is not None else START_POSITION].append((index, g))
 
     out = PairedPoints()
     for fen, members in groups.items():

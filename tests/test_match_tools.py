@@ -377,9 +377,28 @@ def test_game_without_the_engine_is_an_error() -> None:
         pair_points(parse_pgn(text), "dev")
 
 
-def test_game_without_fen_is_an_error() -> None:
-    text = '[White "dev"]\n[Black "base"]\n[Result "1-0"]\n[Round "1"]\n\n1. e4 1-0\n\n'
-    with pytest.raises(PairingError, match="FEN"):
+def _startpos_game(white: str, black: str, result: str, rnd: str) -> str:
+    return f'[White "{white}"]\n[Black "{black}"]\n[Result "{result}"]\n[Round "{rnd}"]\n\n1. e4 {result}\n\n'
+
+
+def test_games_without_fen_pair_as_start_position_repeats_by_round() -> None:
+    # A `startpos` gauntlet: fastchess writes no [FEN] tag, both games of a pair share the round,
+    # and the file is in finishing order, not round order.
+    text = (
+        _startpos_game("base", "dev", "0-1", "2")
+        + _startpos_game("dev", "base", "1-0", "1")
+        + _startpos_game("base", "dev", "1/2-1/2", "1")
+        + _startpos_game("dev", "base", "0-1", "2")
+        + _startpos_game("dev", "base", "1-0", "3")
+    )
+    pairs = pair_points(parse_pgn(text), "dev")
+    assert sorted(pairs.points) == [1.0, 1.5]
+    assert pairs.unpaired == 1
+
+
+def test_games_without_fen_still_need_reversed_colours() -> None:
+    text = _startpos_game("dev", "base", "1-0", "1") + _startpos_game("dev", "base", "1-0", "1")
+    with pytest.raises(PairingError, match="colours"):
         pair_points(parse_pgn(text), "dev")
 
 
