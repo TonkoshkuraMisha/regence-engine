@@ -1,0 +1,225 @@
+{
+  "campaign": "m11-calibration",
+  "updated": "2026-12-18 22:33:26 +0200",
+  "running": null,
+  "concurrency": 8,
+  "platform": "win32",
+  "jobs": [
+    {
+      "id": "bot-2000",
+      "title": "M11 calibration: BotMode TargetElo 2000 with the human book vs the Stash anchors",
+      "kind": "gauntlet",
+      "state": "pending",
+      "games": 0,
+      "unpaired_games": 0,
+      "chunks": 0,
+      "min_pairs": 0,
+      "anchors": {
+        "stash-14": {
+          "rating": 2058.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-17": {
+          "rating": 2296.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-19": {
+          "rating": 2472.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-21": {
+          "rating": 2713.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-25": {
+          "rating": 2932.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        }
+      },
+      "rating": null,
+      "rating_95": null,
+      "sigma_stat": null,
+      "sigma_anchor": null,
+      "flagged": []
+    },
+    {
+      "id": "bot-2400",
+      "title": "M11 calibration: BotMode TargetElo 2400 with the human book vs the Stash anchors",
+      "kind": "gauntlet",
+      "state": "pending",
+      "games": 0,
+      "unpaired_games": 0,
+      "chunks": 0,
+      "min_pairs": 0,
+      "anchors": {
+        "stash-14": {
+          "rating": 2058.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-17": {
+          "rating": 2296.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-19": {
+          "rating": 2472.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-21": {
+          "rating": 2713.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-25": {
+          "rating": 2932.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        }
+      },
+      "rating": null,
+      "rating_95": null,
+      "sigma_stat": null,
+      "sigma_anchor": null,
+      "flagged": []
+    },
+    {
+      "id": "bot-2800",
+      "title": "M11 calibration: BotMode TargetElo 2800 with the human book vs the Stash anchors",
+      "kind": "gauntlet",
+      "state": "pending",
+      "games": 0,
+      "unpaired_games": 0,
+      "chunks": 0,
+      "min_pairs": 0,
+      "anchors": {
+        "stash-14": {
+          "rating": 2058.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-17": {
+          "rating": 2296.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-19": {
+          "rating": 2472.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-21": {
+          "rating": 2713.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        },
+        "stash-25": {
+          "rating": 2932.0,
+          "pentanomial": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "score": null
+        }
+      },
+      "rating": null,
+      "rating_95": null,
+      "sigma_stat": null,
+      "sigma_anchor": null,
+      "flagged": []
+    }
+  ]
+}
