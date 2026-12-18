@@ -1,6 +1,6 @@
 {
   "campaign": "m11-calibration",
-  "updated": "2026-12-19 00:14:53 +0200",
+  "updated": "2026-12-19 00:34:04 +0200",
   "running": "bot-2400",
   "concurrency": 8,
   "platform": "win32",
@@ -87,10 +87,10 @@
       "title": "M11 calibration: BotMode TargetElo 2400 with the human book vs the Stash anchors",
       "kind": "gauntlet",
       "state": "running",
-      "games": 0,
+      "games": 400,
       "unpaired_games": 0,
-      "chunks": 0,
-      "min_pairs": 0,
+      "chunks": 1,
+      "min_pairs": 40,
       "anchors": {
         "stash-14": {
           "rating": 2058.0,
@@ -98,61 +98,67 @@
             0,
             0,
             0,
-            0,
-            0
+            1,
+            39
           ],
-          "score": null
+          "score": 0.99375
         },
         "stash-17": {
           "rating": 2296.0,
           "pentanomial": [
             0,
             0,
-            0,
-            0,
-            0
+            5,
+            2,
+            33
           ],
-          "score": null
+          "score": 0.925
         },
         "stash-19": {
           "rating": 2472.0,
           "pentanomial": [
             0,
-            0,
-            0,
-            0,
-            0
+            1,
+            7,
+            7,
+            25
           ],
-          "score": null
+          "score": 0.85
         },
         "stash-21": {
           "rating": 2713.0,
           "pentanomial": [
-            0,
-            0,
-            0,
-            0,
-            0
+            3,
+            2,
+            10,
+            13,
+            12
           ],
-          "score": null
+          "score": 0.68125
         },
         "stash-25": {
           "rating": 2932.0,
           "pentanomial": [
-            0,
-            0,
-            0,
-            0,
+            13,
+            11,
+            12,
+            4,
             0
           ],
-          "score": null
+          "score": 0.29375
         }
       },
-      "rating": null,
-      "rating_95": null,
-      "sigma_stat": null,
-      "sigma_anchor": null,
-      "flagged": []
+      "rating": 2799.7673373819634,
+      "rating_95": [
+        2755.3326193096054,
+        2844.2020554543215
+      ],
+      "sigma_stat": 20.51797573698446,
+      "sigma_anchor": 9.64342150054054,
+      "flagged": [
+        "stash-14",
+        "stash-17"
+      ]
     },
     {
       "id": "bot-2800",
