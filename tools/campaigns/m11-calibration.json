@@ -1,0 +1,60 @@
+{
+  "name": "m11-calibration",
+  "engines_branch": "sprt-engines",
+  "results_branch": "sprt-results",
+  "engines": {
+    "011a69eb65e8c3e2521f048e106071d1d31958ad": {
+      "bench": 500127,
+      "win32_sha256": "606792ab8d369c8b3dab26b937d9535ca4a7c1fff3c123c3e715542358877537"
+    }
+  },
+  "anchors": {},
+  "jobs": [
+    {
+      "kind": "gauntlet",
+      "id": "bot-2000",
+      "title": "M11 calibration: BotMode TargetElo 2000 with the human book vs the Stash anchors",
+      "engine": "011a69eb65e8c3e2521f048e106071d1d31958ad",
+      "options": [
+        "BotMode=true",
+        "TargetElo=2000",
+        "BookFile={repo}/regence_sdk/books/human.rgbook"
+      ],
+      "anchors": [],
+      "pairs": 200,
+      "openings": "startpos"
+    },
+    {
+      "kind": "gauntlet",
+      "id": "bot-2400",
+      "title": "M11 calibration: BotMode TargetElo 2400 with the human book vs the Stash anchors",
+      "engine": "011a69eb65e8c3e2521f048e106071d1d31958ad",
+      "options": [
+        "BotMode=true",
+        "TargetElo=2400",
+        "BookFile={repo}/regence_sdk/books/human.rgbook"
+      ],
+      "anchors": [],
+      "pairs": 200,
+      "openings": "startpos"
+    },
+    {
+      "kind": "gauntlet",
+      "id": "bot-2800",
+      "title": "M11 calibration: BotMode TargetElo 2800 with the human book vs the Stash anchors",
+      "engine": "011a69eb65e8c3e2521f048e106071d1d31958ad",
+      "options": [
+        "BotMode=true",
+        "TargetElo=2800",
+        "BookFile={repo}/regence_sdk/books/human.rgbook"
+      ],
+      "anchors": [],
+      "pairs": 200,
+      "openings": "startpos"
+    }
+  ],
+  "chunk_rounds": 200,
+  "files": {
+    "regence_sdk/books/human.rgbook": "d9eafef49404a81b81c7ddb5fad5bc6ec22045b6ace24dee01ffc05f63f36e57"
+  }
+}
