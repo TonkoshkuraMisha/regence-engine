@@ -206,7 +206,7 @@ TEST_CASE("set_personality documents") {
     const std::string reply = personality_json(p);
     CHECK(reply.find(R"("name":"tal")") != std::string::npos);
     CHECK(reply.find(R"("king_safety":150)") != std::string::npos);
-    CHECK(reply.find(R"("bot":{"enabled":true,"target_elo":3200,"temperature":0,"multipv":6,"seed":7})") !=
+    CHECK(reply.find(R"("bot":{"enabled":true,"target_elo":3200,"temperature":10,"multipv":6,"seed":7})") !=
           std::string::npos);
 
     const auto check_error = [](const char* text, const char* expected) {

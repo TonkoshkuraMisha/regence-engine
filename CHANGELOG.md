@@ -4,6 +4,15 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 versions follow semantic versioning: a change of the protocol or a schema is a major version (minor before 1.0),
 a new command, option or tool is a minor version, a fix is a patch.
 
+## [Unreleased]
+
+### Fixed
+
+- Bot mode weakens the engine with default options: `Temperature` (and `bot.temperature` of `set_personality`)
+  defaults to 10 cp instead of 0, the SDK's `base_temperature`. With 0, `UCI_LimitStrength` + `UCI_Elo` played the
+  best move at every rating (calibration campaign: `TargetElo` 2000, 2400 and 2800 all measured about 2790).
+  `Temperature=0` still plays the best candidate.
+
 ## [0.2.0] — 2026-12-18
 
 The strength release: the search of 0.1.1 plus milestones M7–M9, and the first parts of M10–M12.

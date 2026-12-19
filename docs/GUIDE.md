@@ -136,7 +136,7 @@ Options the engine declares:
 | `Contempt` | −500…500 cp | Dislike of draws. |
 | `BotMode` | flag | Bot mode: the move is chosen at random among the candidates. |
 | `TargetElo` | 400–3200 | Target level of the bot (not calibrated, see §2.4). |
-| `Temperature` | 0–1000 | Manual choice temperature (0 means by the formula from the rating). |
+| `Temperature` | 0–1000, default 10 | Base choice temperature in centipawns at 2600 Elo; the formula raises it as `TargetElo` gets lower. 0 means the bot always plays the best candidate, at any rating. |
 | `BotMultiPV` | 1–32 | How many candidates the bot considers. |
 | `BotSeed` | 0–2147483647 | Seed of the bot's randomness. |
 | `BookFile` | path | File of the human opening book (§6.4). Empty or `<empty>` means no book. Works only in bot mode (`BotMode` or `UCI_LimitStrength`): while the position is in the book, the bot answers with a book move without searching. |

@@ -11,6 +11,10 @@
 
 namespace regence {
 
+// Default base temperature T0 (ARCHITECTURE §5.3), centipawns at 2600 Elo: the same as the SDK's
+// PersonalityProfile.base_temperature, so UCI_LimitStrength + UCI_Elo alone already weaken the bot.
+inline constexpr int DEFAULT_BASE_TEMPERATURE = 10;
+
 struct Personality {
     std::string name = "neutral";
 
@@ -29,7 +33,7 @@ struct Personality {
     // Cognitive sampling parameters.
     bool bot_mode = false;
     int target_elo = 3200;
-    int base_temperature = 0;  // centipawns, at 2600 Elo and zero complexity
+    int base_temperature = DEFAULT_BASE_TEMPERATURE;  // centipawns, at 2600 Elo and zero complexity; 0 = best move
     int bot_multipv = 6;
     unsigned seed = 0;  // 0 == non-deterministic
 

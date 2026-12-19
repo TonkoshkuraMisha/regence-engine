@@ -166,7 +166,7 @@ get probability 0 (humans do not hang a queen in a quiet position). For the rest
 
 $$P(i) = \frac{\exp\big((E_i - E_1)/T\big)}{\sum_j \exp\big((E_j - E_1)/T\big)}$$
 
-When $T \le 0.5$ the best move is played deterministically. The RNG is seedable (`BotSeed`, or the SDK's `seed`) for reproducible tests; the engine and the SDK draw with the same portable sampler (§5.5), so the same seed and the same candidates give the same move on every platform.
+When $T \le 0.5$ the best move is played deterministically. The engine's default is $T_0 = 10$ cp (option `Temperature`, `bot.temperature` of §6.5; the SDK's `base_temperature` default is the same), so a GUI that sets only `UCI_LimitStrength` and `UCI_Elo` gets a weaker bot at a lower rating; $T_0 = 0$ disables sampling at every rating. The RNG is seedable (`BotSeed`, or the SDK's `seed`) for reproducible tests; the engine and the SDK draw with the same portable sampler (§5.5), so the same seed and the same candidates give the same move on every platform.
 
 ### 5.4 Human time model (SDK)
 
@@ -300,7 +300,7 @@ timeout and cancel handling of `EngineClient`). Clients that never send the pref
 
 **Chess960.** With `UCI_Chess960` on, FENs may use Shredder/X-FEN castling letters (`HFhf`), castling moves are read and written as king-takes-rook (`e1h1`), and every move in protocol output (`bestmove`, `pv`, JSON replies) uses that notation. With it off, a FEN whose castling field is not made of `KQkq-` is rejected (`invalid FEN: … need UCI_Chess960`), and castling is written `e1g1`.
 
-Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `SearchFeatures` (§4), `PersonalityName`, `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo`, `Aggression`, `Caution`, `Contempt`, `BotMode`, `TargetElo`, `Temperature`, `BotMultiPV`, `BotSeed`, `BookFile` (string, default empty: the human opening
+Engine-specific options: `Hash`, `Clear Hash`, `MultiPV`, `SearchFeatures` (§4), `PersonalityName`, `W_Material`, `W_PSQT`, `W_PawnStructure`, `W_Mobility`, `W_KingSafety`, `W_Threats`, `W_Space`, `W_Tempo`, `Aggression`, `Caution`, `Contempt`, `BotMode`, `TargetElo`, `Temperature` (spin 0–1000, default 10: the base temperature T₀ of §5.3 in centipawns at 2600 Elo; 0 plays the best candidate at every `TargetElo`), `BotMultiPV`, `BotSeed`, `BookFile` (string, default empty: the human opening
 book of §5.6; an empty value or `<empty>` unloads it; a file that cannot be read or fails validation is answered with
 `error` and leaves no book loaded; a loaded book is announced with `info string BookFile <entries> entries, <B> bands`).
 

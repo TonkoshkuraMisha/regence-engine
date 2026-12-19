@@ -33,7 +33,7 @@ void UciEngine::cmd_uci() {
     emit("option name Contempt type spin default 0 min -500 max 500");
     emit("option name BotMode type check default false");
     emit("option name TargetElo type spin default 3200 min 400 max 3200");
-    emit("option name Temperature type spin default 0 min 0 max 1000");
+    emit("option name Temperature type spin default " + std::to_string(DEFAULT_BASE_TEMPERATURE) + " min 0 max 1000");
     emit("option name BotMultiPV type spin default 6 min 1 max 32");
     emit("option name BotSeed type spin default 0 min 0 max 2147483647");
     emit("option name BookFile type string default <empty>");

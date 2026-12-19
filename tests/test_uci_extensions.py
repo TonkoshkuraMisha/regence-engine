@@ -286,7 +286,7 @@ DEFAULT_ECHO: dict[str, Any] = {
     "ks_own": 100,
     "ks_enemy": 100,
     "contempt": 0,
-    "bot": {"enabled": False, "target_elo": 3200, "temperature": 0, "multipv": 6, "seed": 0},
+    "bot": {"enabled": False, "target_elo": 3200, "temperature": 10, "multipv": 6, "seed": 0},
 }
 
 

@@ -45,6 +45,7 @@ async def test_standard_options_are_declared(raw: RawEngine) -> None:
     assert opts["UCI_LimitStrength"] == "type check default false"
     assert opts["UCI_Elo"] == "type spin default 3200 min 400 max 3200"
     assert opts["UCI_Chess960"] == "type check default false"
+    assert opts["Temperature"] == "type spin default 10 min 0 max 1000"
 
 
 @pytest.mark.parametrize(
@@ -224,6 +225,36 @@ async def test_limited_strength_plays_sampled_moves(raw: RawEngine) -> None:
     await raw.send("go depth 6")
     _, before = await raw.expect("bestmove", 20.0)
     assert any(ln.startswith("info string bot personality") for ln in before)
+
+
+def _bot_temperature(lines: list[str]) -> float:
+    info = next(ln for ln in lines if ln.startswith("info string bot personality"))
+    fields = info.split()
+    return float(fields[fields.index("temperature") + 1])
+
+
+async def test_limit_strength_alone_weakens_the_bot(raw: RawEngine) -> None:
+    # A GUI sets only the two standard options: the default base temperature (10 cp at 2600 Elo, ARCHITECTURE §5.3)
+    # scaled to 800 Elo, not 0 (which would play the best move at every rating: the 2026-12-18 calibration campaign).
+    await raw.send("setoption name UCI_Elo value 800")
+    await raw.send("setoption name UCI_LimitStrength value true")
+    await raw.send("position startpos moves e2e4 e7e5 g1f3")
+    await raw.send("go depth 6")
+    _, before = await raw.expect("bestmove", 20.0)
+    assert _bot_temperature(before) >= 10 * 2 ** ((2600 - 800) / 400)
+
+
+async def test_explicit_zero_temperature_plays_the_best_candidate(raw: RawEngine) -> None:
+    await raw.send("setoption name UCI_Elo value 800")
+    await raw.send("setoption name UCI_LimitStrength value true")
+    await raw.send("setoption name Temperature value 0")
+    await raw.send("position startpos moves e2e4 e7e5 g1f3")
+    await raw.send("go depth 6")
+    best, before = await raw.expect("bestmove", 20.0)
+    assert _bot_temperature(before) == 0.0
+    pv = [ln for ln in before if ln.startswith("info depth 6 ") and " multipv 1 " in ln]
+    assert pv
+    assert best.split()[1] == pv[-1].split(" pv ")[1].split()[0]
 
 
 # --------------------------------------------------------------------------- Chess960
