@@ -599,7 +599,9 @@ if (Test-Path regence-engine) { git -C regence-engine pull -q } else { git clone
   Then `uv run python -m tools.campaign prepare draft.json --push`. The command builds portable binaries,
   checks their `bench` (by the commit's `Bench:` line or by the `"benches": {"ref": n}` map in the draft), writes
   `tools/campaigns/<name>.json` and commits the missing binaries to `sprt-engines` (with `--push` it pushes them too). The campaign
-  file still has to be committed and pushed to master.
+  file still has to be committed and pushed to master. A job that turns bot mode on (`BotMode=true` or
+  `UCI_LimitStrength=true`) with a `Temperature` of 0 (set in its options or the engine's default) is refused:
+  such a bot plays the best move at every `TargetElo`.
 - Besides SPRTs a campaign can run gauntlets (`"kind": "gauntlet"`): one commit with its own options plays against
   Stash anchors of known rating until `pairs` pairs (default 200) have been played against each. This is how the
   absolute rating of master or of a bot is measured (`"options": ["BotMode=true", "TargetElo=1600"]`). The anchors are taken from the

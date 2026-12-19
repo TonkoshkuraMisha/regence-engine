@@ -768,11 +768,71 @@ def print_status(c: Campaign) -> None:
 # --------------------------------------------------------------------------------------------- preparing
 
 
+UCI_TIMEOUT_S = 30
+_BOT_SWITCHES = ("botmode", "uci_limitstrength")
+
+
+def uci_option_defaults(binary: Path) -> dict[str, str]:
+    """Option name -> its declared default, from the engine's answer to `uci` (options without one are left out)."""
+    proc = subprocess.run(
+        [str(binary)], input="uci\nquit\n", capture_output=True, text=True, timeout=UCI_TIMEOUT_S, check=False
+    )
+    out: dict[str, str] = {}
+    for line in proc.stdout.splitlines():
+        if not line.startswith("option name "):
+            continue
+        name, _, rest = line[len("option name ") :].partition(" type ")
+        _, found, value = rest.partition(" default ")
+        if found:
+            out[name] = re.split(r" (?:min|max|var) ", value, maxsplit=1)[0]
+    if not out:
+        raise RuntimeError(f"{binary} declared no options:\n{proc.stdout}")
+    return out
+
+
+def _bot_options(options: Sequence[str]) -> tuple[bool, str | None]:
+    """Whether `options` turn bot mode on, and the `Temperature` they set (None: the engine's default)."""
+    values = {k.strip().lower(): v.strip() for k, _, v in (o.partition("=") for o in options)}
+    bot = any(values.get(switch, "").lower() == "true" for switch in _BOT_SWITCHES)
+    return bot, values.get("temperature")
+
+
+def check_bot_temperatures(
+    jobs: Sequence[dict[str, Any]], binaries: dict[str, Path], engine_options: Callable[[Path], dict[str, str]]
+) -> None:
+    """Refuses a job whose bot plays the best move at every rating (`Temperature` 0, ARCHITECTURE §9.6)."""
+    probed: dict[Path, dict[str, str]] = {}
+
+    def defaults(path: Path) -> dict[str, str]:
+        if path not in probed:
+            probed[path] = engine_options(path)
+        return probed[path]
+
+    for job in jobs:
+        runs = (
+            [(job["engine"], job.get("options", ()))]
+            if job.get("kind") == "gauntlet"
+            else [(job["base"], job.get("base_options", ())), (job["dev"], job.get("dev_options", ()))]
+        )
+        for sha, options in runs:
+            bot, temperature = _bot_options(options)
+            if not bot:
+                continue
+            if temperature is None:
+                temperature = defaults(binaries[sha]).get("Temperature", "0")
+            if float(temperature) == 0:
+                raise ValueError(
+                    f"job {job['id']}: bot mode with Temperature 0 plays the best move at every TargetElo; "
+                    "set Temperature (e.g. Temperature=10) or use an engine whose default is not 0"
+                )
+
+
 def prepare_campaign(
     draft: dict[str, Any],
     *,
     resolve: Callable[[str], str],
     build: Callable[[str, int | None], BuiltEngine],
+    engine_options: Callable[[Path], dict[str, str]] = uci_option_defaults,
 ) -> tuple[Campaign, dict[str, Path]]:
     """A campaign from a draft that names commits by ref (ARCHITECTURE §9.6); every commit is built once."""
     if "engines" in draft:
@@ -795,6 +855,7 @@ def prepare_campaign(
         built = build(sha, bench)
         engines[sha] = EngineSpec(bench=built.bench, win32_sha256=hashlib.sha256(built.path.read_bytes()).hexdigest())
         binaries[sha] = built.path
+    check_bot_temperatures(jobs, binaries, engine_options)
     doc = {k: v for k, v in draft.items() if k != "benches"} | {"jobs": jobs, "engines": engines}
     doc.setdefault("engines_branch", "sprt-engines")
     doc.setdefault("results_branch", "sprt-results")

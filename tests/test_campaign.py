@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from regence_sdk import find_engine_binary
 from tools.build import BuiltEngine
 from tools.campaign import (
     CAMPAIGNS,
@@ -40,6 +41,7 @@ from tools.campaign import (
     syzygy_pins,
     syzygy_url,
     tally,
+    uci_option_defaults,
     verify_files,
 )
 from tools.fetch import REPO_ROOT
@@ -384,7 +386,9 @@ def test_prepare_resolves_refs_builds_once_and_pins_binaries(tmp_path: Path) -> 
             {"kind": "gauntlet", "id": "g", "title": "t", "engine": "abc123", "options": ["BotMode=true"]},
         ],
     }
-    c, binaries = prepare_campaign(draft, resolve=shas.__getitem__, build=build)
+    c, binaries = prepare_campaign(
+        draft, resolve=shas.__getitem__, build=build, engine_options=lambda path: {"Temperature": "10"}
+    )
     assert sorted(built) == sorted([(SHA_A, None), (SHA_B, 555)])  # abc123 is the same commit as feature
     assert c.engines_branch == "sprt-engines"
     assert c.results_branch == "sprt-results"
@@ -399,6 +403,73 @@ def test_prepare_resolves_refs_builds_once_and_pins_binaries(tmp_path: Path) -> 
     assert binaries == {SHA_A: tmp_path / f"regence-{SHA_A[:12]}.exe", SHA_B: tmp_path / f"regence-{SHA_B[:12]}.exe"}
     with pytest.raises(ValueError, match="engines"):
         prepare_campaign(draft | {"engines": {}}, resolve=shas.__getitem__, build=build)
+
+
+def _bot_draft(options: list[str], *, kind: str = "gauntlet") -> dict[str, object]:
+    if kind == "gauntlet":
+        job: dict[str, object] = {"kind": "gauntlet", "id": "g", "title": "t", "engine": "x", "options": options}
+    else:
+        job = {"id": "s", "title": "t", "base": "x", "dev": "x", "bounds": "gainer", "dev_options": options}
+    return {"name": "bots", "jobs": [job]}
+
+
+@pytest.mark.parametrize(
+    ("options", "default", "kind"),
+    [
+        (["BotMode=true", "TargetElo=2000"], "0", "gauntlet"),  # the 2026-12-18 campaign: default 0, not set
+        (["UCI_LimitStrength=true", "UCI_Elo=1500", "Temperature=0"], "10", "gauntlet"),
+        (["botmode=TRUE"], "0", "gauntlet"),  # option names and check values are case-insensitive in UCI
+        (["BotMode=true"], "0", "sprt"),
+    ],
+)
+def test_prepare_refuses_a_bot_that_plays_the_best_move(
+    tmp_path: Path, options: list[str], default: str, kind: str
+) -> None:
+    built = BuiltEngine("e", SHA_A, tmp_path / "regence.exe", 500127)
+    (tmp_path / "regence.exe").write_bytes(b"x")
+    with pytest.raises(ValueError, match="Temperature"):
+        prepare_campaign(
+            _bot_draft(options, kind=kind),
+            resolve=lambda ref: SHA_A,
+            build=lambda sha, bench: built,
+            engine_options=lambda path: {"Temperature": default},
+        )
+
+
+@pytest.mark.parametrize(
+    ("options", "default"),
+    [
+        (["BotMode=true", "TargetElo=2000"], "10"),
+        (["BotMode=true", "Temperature=12"], "0"),
+        (["BotMode=false", "Temperature=0"], "0"),
+        (["Hash=64"], "0"),
+    ],
+)
+def test_prepare_accepts_bots_that_sample_and_plain_engines(tmp_path: Path, options: list[str], default: str) -> None:
+    built = BuiltEngine("e", SHA_A, tmp_path / "regence.exe", 500127)
+    (tmp_path / "regence.exe").write_bytes(b"x")
+    probed: list[Path] = []
+
+    def engine_options(path: Path) -> dict[str, str]:
+        probed.append(path)
+        return {"Temperature": default}
+
+    c, _ = prepare_campaign(
+        _bot_draft(options), resolve=lambda ref: SHA_A, build=lambda sha, bench: built, engine_options=engine_options
+    )
+    assert len(c.jobs) == 1
+    bot = any(o.lower() in ("botmode=true", "uci_limitstrength=true") for o in options)
+    explicit = any(o.lower().startswith("temperature=") for o in options)
+    assert probed == ([tmp_path / "regence.exe"] if bot and not explicit else [])  # the engine runs only when needed
+
+
+def test_uci_option_defaults_reads_the_engine_declarations() -> None:
+    defaults = uci_option_defaults(find_engine_binary())
+    assert defaults["Temperature"] == "10"
+    assert defaults["BotMode"] == "false"
+    assert defaults["Move Overhead"] == "10"
+    assert defaults["BookFile"] == "<empty>"
+    assert "Clear Hash" not in defaults  # a button has no default
 
 
 def test_commit_engines_adds_only_missing_binaries(tmp_path: Path) -> None:
@@ -471,7 +542,12 @@ def test_draft_campaigns_prepare_into_valid_campaigns(tmp_path: Path) -> None:
     (tmp_path / "regence.exe").write_bytes(b"x")
     for path in drafts:
         draft = json.loads(path.read_text(encoding="utf-8"))
-        c, _ = prepare_campaign(draft, resolve=lambda ref: SHA_A, build=lambda sha, bench: built)
+        c, _ = prepare_campaign(
+            draft,
+            resolve=lambda ref: SHA_A,
+            build=lambda sha, bench: built,
+            engine_options=lambda path: {"Temperature": "10"},
+        )
         verify_files(c)
         for job in c.jobs:
             if isinstance(job, GauntletJob):

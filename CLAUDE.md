@@ -207,3 +207,7 @@ LICENSE, THIRD_PARTY_NOTICES.md   MIT licence; chess-library notice and GCC runt
   `git branch -r --merged master`, `cat VERSION`. On 2026-12-18 an agent called the M11 campaign draft stale ("bench
   changed by Texel") from memory; Texel was never merged and the bench was unchanged (`tools.campaign prepare` checks
   the bench of every draft anyway).
+- **Before a long match campaign, run each job's options once (`go`) and check the behaviour it measures.** For a
+  bot: a non-zero `temperature` in `info string bot`. On 2026-12-18 an agent queued the M11 calibration (6,000 games,
+  6 h) with `Temperature` at its default 0, so every `TargetElo` played the best move and measured about 2790.
+  `tools.campaign prepare` now refuses such a bot job (ARCHITECTURE §9.6).

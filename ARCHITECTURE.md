@@ -840,9 +840,12 @@ Multi-hour SPRTs run on a machine nobody else needs, from one command: `uv run p
   has no `engines`; an engine's expected bench comes from the `Bench:` line of its commit message or from the
   draft's `benches` map (ref → bench). Every ref is resolved to its full SHA, built with `tools.build`
   (`REGENCE_PORTABLE=ON`, bench checked), its binary's SHA-256 recorded, and `tools/campaigns/<name>.json`
-  written (`engines_branch` defaults to `sprt-engines`, `results_branch` to `sprt-results`). Binaries the engines
-  branch does not hold yet are committed to it in a temporary worktree; `--push` also pushes that branch. The
-  campaign file itself is committed by the developer like any other change.
+  written (`engines_branch` defaults to `sprt-engines`, `results_branch` to `sprt-results`). A job that turns
+  bot mode on (`BotMode=true` or `UCI_LimitStrength=true` in its options) is refused when its effective
+  `Temperature` is 0 (the option's value, or else the default the built engine declares to `uci`): such a bot
+  plays the best move at every `TargetElo` (§5.3), so its games measure nothing (the 2026-12-18 calibration
+  campaign). Binaries the engines branch does not hold yet are committed to it in a temporary worktree; `--push`
+  also pushes that branch. The campaign file itself is committed by the developer like any other change.
 - The runner is tied to fastchess like `tools.match` (kill-on-close job / parent-death signal) and keeps Windows
   awake (`SetThreadExecutionState`) while it runs.
 
